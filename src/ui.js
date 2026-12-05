@@ -10,14 +10,14 @@ import {
   getHearthStageSpec,
   getTotalHeatPower,
   getTotalHeatRadius,
-} from './data/balance.js?v=3';
+} from './data/balance.js?v=4';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   getUpgradeCost,
-} from './data/upgrades.js?v=3';
-import { audio } from './audio.js?v=3';
+} from './data/upgrades.js?v=4';
+import { audio } from './audio.js?v=4';
 
 export class GameUI {
   constructor(game, callbacks = {}) {
@@ -46,6 +46,8 @@ export class GameUI {
     this.elCrosshairDot = document.getElementById('crosshair-dot');
     this.elCrosshairPrompt = document.getElementById('crosshair-prompt');
     this.elSnowWallHint = document.getElementById('snow-wall-hint');
+    this.elHeatVignette = document.getElementById('screen-heat-vignette');
+    this.elActionCallout = document.getElementById('hearth-action-callout');
 
     this.elCarryStatus = document.getElementById('hud-carry-status');
     this.elHearthTitle = document.getElementById('hearth-stage-title');
@@ -326,17 +328,43 @@ export class GameUI {
     if (this.elCarryStatus) {
       const trunkCap = getMaxCarryTrunks(state.upgrades.haul_capacity);
       const woodCap = getMaxCarryFirewood(state.upgrades.haul_capacity);
-      const hasCarry = p.carryTrunks.length > 0 || p.carryFirewood.length > 0;
-      this.elCarryStatus.textContent = `원목 ${p.carryTrunks.length}/${trunkCap} · 땔감 ${p.carryFirewood.length}/${woodCap}`;
+      const roundCnt = p.carryRounds?.length || 0;
+      const hasCarry = p.carryTrunks.length > 0 || roundCnt > 0 || p.carryFirewood.length > 0;
+      this.elCarryStatus.textContent = roundCnt > 0
+        ? `원목 ${p.carryTrunks.length}/${trunkCap} · 토막 ${roundCnt}/1 · 땔감 ${p.carryFirewood.length}/${woodCap}`
+        : `원목 ${p.carryTrunks.length}/${trunkCap} · 땔감 ${p.carryFirewood.length}/${woodCap}`;
       this.elCarryStatus.classList.toggle('has-items', hasCarry);
     }
 
-    // 4. 하단 중앙 열원 상태
+    // 4. 하단 중앙 열원 상태 & 폭염/반경 정체 화면 가장자리 안내
     const stage = state.hearth.stage;
     const stageSpec = getHearthStageSpec(stage);
     const isWave = state.hearth.heatWaveTimer > 0;
     const pTotal = getTotalHeatPower(stage, state.upgrades.heat_output, state.hearth.currentFuel);
-    const rTotal = getTotalHeatRadius(stage, state.upgrades.heat_radius, isWave);
+    const rTotal = getTotalHeatRadius(stage, state.upgrades.heat_radius, isWave, state.hearth.currentFuel);
+
+    const heatWaveReady = stage >= 2 && state.hearth.overdriveGauge >= 100 && !isWave;
+    const radiusCleared =
+      (state.hearth.radiusClearedRatio || 0) >= BALANCE.hearth.stagnationClearedThreshold && !isWave;
+
+    if (this.elHeatVignette) {
+      this.elHeatVignette.classList.toggle('is-ready', heatWaveReady || isWave);
+      this.elHeatVignette.classList.toggle('is-stagnant', !heatWaveReady && !isWave && radiusCleared);
+    }
+    if (this.elActionCallout) {
+      if (heatWaveReady) {
+        this.elActionCallout.textContent = '[Q] 폭염 파동 준비 완료! — 눈벽을 향해 발사하세요';
+        this.elActionCallout.classList.add('is-visible', 'is-wave');
+      } else if (radiusCleared) {
+        this.elActionCallout.textContent = stage === 1 && state.hearth.yardStonesCollected < 3
+          ? `[TAB] 복사열 반사판 강화 · 앞마당 돌(${state.hearth.yardStonesCollected}/3)로 화덕 개축`
+          : '[TAB] 복사열 반사판 / 화덕 개축으로 해빙 반경 확장';
+        this.elActionCallout.classList.add('is-visible');
+        this.elActionCallout.classList.remove('is-wave');
+      } else {
+        this.elActionCallout.classList.remove('is-visible', 'is-wave');
+      }
+    }
 
     if (this.elHearthTitle) {
       this.elHearthTitle.textContent = `STAGE ${stage} · ${stageSpec.name}`;

@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md, docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-export const VERSION = '3';
+export const VERSION = '4';
 
 export const PALETTE = Object.freeze({
   // Snow & Soil
@@ -11,11 +11,11 @@ export const PALETTE = Object.freeze({
   snowShadow: 0x8fa6c0,
   snowWallTint: 0xc5d6e8,
   snowWetEdge: 0x6d87a3,
-  thawedSoilDark: 0x2b211a,
-  thawedSoilMid: 0x3e2f23,
+  thawedSoilDark: 0x3a2b20,
+  thawedSoilMid: 0x523e2e,
 
   // Timber & Resin
-  pineBark: 0x3b281e,
+  pineBark: 0x4b3427,
   pineNeedles: 0x273c2c,
   pineNeedlesGolden: 0x5c531c,
   pineNeedlesSnow: 0x8ea4b8,
@@ -37,13 +37,13 @@ export const PALETTE = Object.freeze({
   canisterRed: 0xc93b2b,
 
   // Atmosphere & Lighting
-  skyHorizon: '#c8b8a6',
-  skyZenith: '#52657a',
+  skyHorizon: '#dfcab4',
+  skyZenith: '#5f768f',
   fogColor: 0xb8c6d4,
   fogDensity: 0.015,
   sunColor: 0xffe4b5,
-  hemiSky: 0x9bb5ce,
-  hemiGround: 0x3a2e25,
+  hemiSky: 0xb4cde4,
+  hemiGround: 0x5c4838,
 });
 
 export const PLAYER = Object.freeze({

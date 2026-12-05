@@ -33,6 +33,61 @@ html, body {
   height: 100vh;
 }
 
+/* 화면 가장자리 은은한 주황색 글로우 (폭염 준비 / 해빙 정체 안내) */
+.screen-heat-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+  opacity: 0;
+  box-shadow: inset 0 0 95px rgba(255, 130, 35, 0.42), inset 0 0 28px rgba(255, 183, 3, 0.25);
+  transition: opacity 0.35s ease;
+}
+
+.screen-heat-vignette.is-ready {
+  opacity: 1;
+  animation: vignettePulse 1.7s ease-in-out infinite;
+}
+
+.screen-heat-vignette.is-stagnant {
+  opacity: 0.72;
+}
+
+@keyframes vignettePulse {
+  0%, 100% { opacity: 0.68; }
+  50% { opacity: 1.0; }
+}
+
+.hearth-action-callout {
+  position: fixed;
+  top: 13%;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 19;
+  padding: 7px 16px;
+  border-radius: 99px;
+  background: rgba(24, 18, 12, 0.62);
+  border: 1px solid rgba(255, 165, 64, 0.65);
+  color: #ffe8b8;
+  font-size: 0.86rem;
+  font-weight: 800;
+  text-shadow: var(--shadow-strong);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.hearth-action-callout.is-visible {
+  opacity: 1;
+}
+
+.hearth-action-callout.is-wave {
+  border-color: var(--gold);
+  color: #fff3b0;
+  background: rgba(90, 34, 6, 0.68);
+}
+
 /* 화면 정중앙 초소형 크로스헤어 + 컨텍스트 1줄 프롬프트 */
 .crosshair-wrap {
   position: fixed;

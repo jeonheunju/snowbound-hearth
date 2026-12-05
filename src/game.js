@@ -32,9 +32,9 @@ import {
   getOverdriveGainPerPiece,
   getBeaconRadius,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=3';
-import { UPGRADES, HEARTH_REBUILDS, getUpgradeCost } from './data/upgrades.js?v=3';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=3';
+} from './data/balance.js?v=4';
+import { UPGRADES, HEARTH_REBUILDS, getUpgradeCost } from './data/upgrades.js?v=4';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=4';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 
@@ -61,6 +61,7 @@ export function createInitialState() {
       pitch: PLAYER.spawnPitch,
       onGround: true,
       carryTrunks: [],       // [{ tier }]
+      carryRounds: [],       // [{ tier, isGoldenGiant, hp, maxHp, grainAngle }]
       carryFirewood: [],     // [{ tier, fuel, isCrit, isGolden }]
       swingCooldown: 0,
       targetInfo: null,      // 크로스헤어가 조준 중인 대상 정보
@@ -76,6 +77,7 @@ export function createInitialState() {
       heatWaveTimer: 0,
       heatWaveDirAngle: -Math.PI * 0.5,
       yardStonesCollected: 0,
+      radiusClearedRatio: 0,
       beacons: [],
     },
 
@@ -264,6 +266,32 @@ export class SnowGridModel {
       }
     }
     return Math.min(1, Math.max(0, thawedSum / this.playableIndices.length));
+  }
+
+  /**
+   * 특정 반경 내 눈 해빙 완료율 (0..1) — 해빙 정체 감지용
+   */
+  getRadiusClearedRatio(centerX, centerZ, radius) {
+    if (radius <= 0) return 0;
+    const minC = Math.max(0, Math.floor((centerX - radius + this.halfSize) / this.cellSize));
+    const maxC = Math.min(this.cols - 1, Math.ceil((centerX + radius + this.halfSize) / this.cellSize));
+    const minR = Math.max(0, Math.floor((centerZ - radius + this.halfSize) / this.cellSize));
+    const maxR = Math.min(this.rows - 1, Math.ceil((centerZ + radius + this.halfSize) / this.cellSize));
+
+    let initSum = 0;
+    let curSum = 0;
+    for (let r = minR; r <= maxR; r++) {
+      const rowOffset = r * this.cols;
+      for (let c = minC; c <= maxC; c++) {
+        const idx = rowOffset + c;
+        const dist = Math.hypot(this.worldX[idx] - centerX, this.worldZ[idx] - centerZ);
+        if (dist > radius) continue;
+        initSum += this.initialDepth[idx];
+        curSum += this.depth[idx];
+      }
+    }
+    if (initSum <= 0.05) return 1.0;
+    return Math.min(1, Math.max(0, 1 - curSum / initSum));
   }
 }
 
@@ -611,13 +639,14 @@ export class GameController {
       hRadius, 1.9, reach
     );
     const rebuildCheck = this.canRebuildHearth();
+    const stageSpec = getHearthStageSpec(this.state.hearth.stage);
     if (tHearth < Infinity && (p.carryFirewood.length > 0 || rebuildCheck.can)) {
       if (p.carryFirewood.length > 0) {
         bestTarget = {
           kind: 'hearth',
           id: 'hearth',
           dist: tHearth,
-          prompt: `[E] 모닥불에 장작 넣기 (보유 ${p.carryFirewood.length}개)`,
+          prompt: `[E] ${stageSpec.name}에 장작 넣기 (보유 ${p.carryFirewood.length}개)`,
         };
       } else {
         bestTarget = {
@@ -631,14 +660,16 @@ export class GameController {
       return bestTarget;
     }
 
-    // 2. 모탕 위 토막 / 모탕 자체 (원목이나 토막 보유 시 배치)
+    // 2. 모탕 위 토막 / 모탕 위 원목 / 빈 모탕 배치
     const bGy = getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z);
     const roundOnBlock = this.state.entities.rounds.find((r) => r.onBlock);
+    const trunkOnBlock = this.state.entities.trunks.find((t) => t.onBlock);
+
     if (roundOnBlock) {
       const tRound = raySphereHit(
         ox, oy, oz, dx, dy, dz,
-        WORLD.blockPos.x, bGy + 0.92, WORLD.blockPos.z,
-        0.58, reach
+        WORLD.blockPos.x, bGy + 0.85, WORLD.blockPos.z,
+        0.74, reach
       );
       if (tRound < bestScore) {
         bestScore = tRound;
@@ -653,11 +684,28 @@ export class GameController {
           prompt: `[좌클릭] 모탕 위 땔감 ${pieces}등분 분할 (+25%${critReady ? ' · 결 크리티컬!' : ''})`,
         };
       }
-    } else if (p.carryTrunks.length > 0) {
+    } else if (trunkOnBlock) {
+      const tTrunkBlock = raySphereHit(
+        ox, oy, oz, dx, dy, dz,
+        WORLD.blockPos.x, bGy + 0.78, WORLD.blockPos.z,
+        1.05, reach
+      );
+      if (tTrunkBlock < bestScore) {
+        bestScore = tTrunkBlock;
+        const roundsCnt = trunkOnBlock.roundsLeft || getRoundsPerTrunk(trunkOnBlock.tier);
+        bestTarget = {
+          kind: 'trunk',
+          id: trunkOnBlock.id,
+          onBlock: true,
+          dist: tTrunkBlock,
+          prompt: `[좌클릭] 모탕 위 원목 토막 내기 (${roundsCnt}토막)`,
+        };
+      }
+    } else if (p.carryTrunks.length > 0 || (p.carryRounds && p.carryRounds.length > 0)) {
       const tBlock = raySphereHit(
         ox, oy, oz, dx, dy, dz,
         WORLD.blockPos.x, bGy + 0.55, WORLD.blockPos.z,
-        0.92, reach
+        1.25, reach
       );
       if (tBlock < bestScore) {
         bestScore = tBlock;
@@ -665,47 +713,36 @@ export class GameController {
           kind: 'block',
           id: 'block',
           dist: tBlock,
-          prompt: '[E] 모탕 옆에 원목 내려놓기',
+          prompt: p.carryTrunks.length > 0 ? '[E] 모탕 위에 원목 올리기' : '[E] 모탕 위에 토막 올리기',
         };
       }
     }
 
-    // 3. 바닥 토막(rounds) / 흩어진 땔감(woodPieces) / 쓰러진 원목(trunks)
+    // 3. 바닥 토막(rounds) / 쓰러진 원목(trunks) — woodPieces 레이캐스트는 제거해 바닥 응시 해소
+    const blockOccupied = Boolean(roundOnBlock || trunkOnBlock);
     for (const r of this.state.entities.rounds) {
       if (r.onBlock) continue;
       const rGy = getGroundElevation(r.x, r.z);
-      const t = raySphereHit(ox, oy, oz, dx, dy, dz, r.x, rGy + 0.28, r.z, 0.5, reach);
+      const t = raySphereHit(ox, oy, oz, dx, dy, dz, r.x, rGy + 0.28, r.z, 0.54, reach);
       if (t < bestScore) {
         bestScore = t;
-        const pieces = getSplitPieces(this.getActiveSplitLevel());
-        const critReady = isCriticalSplit(p.yaw, r.grainAngle, this.state.upgrades.crit_mastery);
+        const nearBlock = Math.hypot(r.x - WORLD.blockPos.x, r.z - WORLD.blockPos.z) <= 4.2;
+        const actionHint = !blockOccupied && nearBlock
+          ? '[E] 모탕에 올리기 (다중분할·크리티컬) · '
+          : (p.carryTrunks.length === 0 && (!p.carryRounds || p.carryRounds.length === 0) ? '[E] 토막 들기 · ' : '');
         bestTarget = {
           kind: 'round',
           id: r.id,
           onBlock: false,
-          critReady,
+          critReady: false,
           dist: t,
-          prompt: `[좌클릭] ${pieces}등분 분할${critReady ? ' (결 크리티컬!)' : ''} · [E] 모탕에 올리기`,
-        };
-      }
-    }
-
-    for (const wp of this.state.entities.woodPieces) {
-      if (wp.state !== 'ground') continue;
-      const t = raySphereHit(ox, oy, oz, dx, dy, dz, wp.x, wp.y + 0.12, wp.z, 0.42, reach);
-      if (t < bestScore) {
-        bestScore = t;
-        const cap = getMaxCarryFirewood(this.state.upgrades.haul_capacity);
-        bestTarget = {
-          kind: 'woodPiece',
-          id: wp.id,
-          dist: t,
-          prompt: `[E] 땔감 줍기 (${p.carryFirewood.length}/${cap})`,
+          prompt: `${actionHint}[좌클릭] 현장 2등분 (기본 장작)`,
         };
       }
     }
 
     for (const tr of this.state.entities.trunks) {
+      if (tr.onBlock) continue;
       const trGy = getGroundElevation(tr.x, tr.z);
       const c = Math.cos(tr.rotY);
       const s = Math.sin(tr.rotY);
@@ -714,7 +751,7 @@ export class GameController {
         const t = raySphereHit(
           ox, oy, oz, dx, dy, dz,
           tr.x + c * off, trGy + 0.3, tr.z + s * off,
-          0.48, reach
+          0.52, reach
         );
         if (t < minTrT) minTrT = t;
       }
@@ -725,6 +762,7 @@ export class GameController {
         bestTarget = {
           kind: 'trunk',
           id: tr.id,
+          onBlock: false,
           dist: minTrT,
           prompt: `[좌클릭] 원목 토막 내기 (${roundsCnt}토막) · [E] 들기 (${p.carryTrunks.length}/${trunkCap})`,
         };
@@ -774,14 +812,24 @@ export class GameController {
       }
     }
 
-    // 원목을 들고 있을 때 빈 지면에서 내릴 수 있는 보조 안내
-    if (!bestTarget && p.carryTrunks.length > 0) {
-      bestTarget = {
-        kind: 'drop_hint',
-        id: null,
-        dist: 0,
-        prompt: '[E] 들고 있는 원목 앞에 내려놓기',
-      };
+    // 원목/토막을 들고 있을 때 모탕 근처 또는 빈 지면 내려놓기 안내
+    if (!bestTarget && (p.carryTrunks.length > 0 || (p.carryRounds && p.carryRounds.length > 0))) {
+      const nearBlock = Math.hypot(p.x - WORLD.blockPos.x, p.z - WORLD.blockPos.z) <= 2.75;
+      if (nearBlock && !blockOccupied) {
+        bestTarget = {
+          kind: 'block',
+          id: 'block',
+          dist: 0,
+          prompt: p.carryTrunks.length > 0 ? '[E] 모탕 위에 원목 올리기' : '[E] 모탕 위에 토막 올리기',
+        };
+      } else {
+        bestTarget = {
+          kind: 'drop_hint',
+          id: null,
+          dist: 0,
+          prompt: p.carryTrunks.length > 0 ? '[E] 들고 있는 원목 앞에 내려놓기' : '[E] 들고 있는 토막 앞에 내려놓기',
+        };
+      }
     }
 
     p.targetInfo = bestTarget;
@@ -830,7 +878,8 @@ export class GameController {
       if (!trunk) return null;
       trunk.hp = Math.max(0, trunk.hp - damage);
       if (trunk.hp > 0) {
-        this.events.push({ type: 'axe_hit', kind: 'trunk', x: trunk.x, y: getGroundElevation(trunk.x, trunk.z) + 0.35, z: trunk.z, isCrit: false });
+        const ty = getGroundElevation(trunk.x, trunk.z) + (trunk.onBlock ? 0.78 : 0.35);
+        this.events.push({ type: 'axe_hit', kind: 'trunk', x: trunk.x, y: ty, z: trunk.z, isCrit: false });
         return { hit: true, bucked: false };
       }
 
@@ -839,23 +888,45 @@ export class GameController {
       if (idx >= 0) this.state.entities.trunks.splice(idx, 1);
 
       const count = trunk.roundsLeft || getRoundsPerTrunk(trunk.tier);
-      const c = Math.cos(trunk.rotY);
-      const s = Math.sin(trunk.rotY);
-      for (let i = 0; i < count; i++) {
-        const offset = (i - (count - 1) * 0.5) * 0.9;
-        this.state.entities.rounds.push({
-          id: this.nextEntityId++,
-          x: trunk.x + c * offset + (Math.random() - 0.5) * 0.25,
-          z: trunk.z + s * offset + (Math.random() - 0.5) * 0.25,
-          tier: trunk.tier,
-          isGoldenGiant: trunk.isGoldenGiant,
-          hp: getRoundMaxHp(trunk.tier),
-          maxHp: getRoundMaxHp(trunk.tier),
-          grainAngle: (Math.random() * Math.PI) - Math.PI * 0.5,
-          onBlock: false,
-        });
+      const hasRoundOnBlock = this.state.entities.rounds.some((r) => r.onBlock);
+
+      if (trunk.onBlock) {
+        for (let i = 0; i < count; i++) {
+          const seatOnBlock = i === 0 && !hasRoundOnBlock;
+          const qOffset = i - 1;
+          this.state.entities.rounds.push({
+            id: this.nextEntityId++,
+            x: seatOnBlock ? WORLD.blockPos.x : WORLD.blockPos.x - 0.88,
+            z: seatOnBlock ? WORLD.blockPos.z : WORLD.blockPos.z + 0.32 + qOffset * 0.62,
+            tier: trunk.tier,
+            isGoldenGiant: trunk.isGoldenGiant,
+            hp: getRoundMaxHp(trunk.tier),
+            maxHp: getRoundMaxHp(trunk.tier),
+            grainAngle: (Math.random() * Math.PI) - Math.PI * 0.5,
+            onBlock: seatOnBlock,
+            onBlockQueue: !seatOnBlock,
+          });
+        }
+      } else {
+        const c = Math.cos(trunk.rotY);
+        const s = Math.sin(trunk.rotY);
+        for (let i = 0; i < count; i++) {
+          const offset = (i - (count - 1) * 0.5) * 0.9;
+          this.state.entities.rounds.push({
+            id: this.nextEntityId++,
+            x: trunk.x + c * offset + (Math.random() - 0.5) * 0.25,
+            z: trunk.z + s * offset + (Math.random() - 0.5) * 0.25,
+            tier: trunk.tier,
+            isGoldenGiant: trunk.isGoldenGiant,
+            hp: getRoundMaxHp(trunk.tier),
+            maxHp: getRoundMaxHp(trunk.tier),
+            grainAngle: (Math.random() * Math.PI) - Math.PI * 0.5,
+            onBlock: false,
+            onBlockQueue: false,
+          });
+        }
       }
-      this.events.push({ type: 'trunk_bucked', count, x: trunk.x, z: trunk.z });
+      this.events.push({ type: 'trunk_bucked', count, x: trunk.x, z: trunk.z, onBlock: Boolean(trunk.onBlock) });
       return { hit: true, bucked: true, count };
     }
 
@@ -863,23 +934,29 @@ export class GameController {
       const round = this.state.entities.rounds.find((r) => r.id === target.id);
       if (!round) return null;
 
-      const isCrit = isCriticalSplit(p.yaw, round.grainAngle, this.state.upgrades.crit_mastery);
+      // 모탕 위(onBlock === true)에서만 업그레이드 다중 분할(4~8+등분) 및 결 크리티컬 발동
+      // 바닥 토막(onBlock === false)은 기본 2등분(일반 장작)으로 엄격 제한
+      const onBlock = Boolean(round.onBlock);
+      const isCrit = onBlock
+        ? isCriticalSplit(p.yaw, round.grainAngle, this.state.upgrades.crit_mastery)
+        : false;
       const effectiveDamage = isCrit ? damage * 1.5 : damage;
       round.hp = Math.max(0, round.hp - effectiveDamage);
 
       const rGy = getGroundElevation(round.x, round.z);
       if (round.hp > 0) {
-        this.events.push({ type: 'axe_hit', kind: 'round', x: round.x, y: rGy + 0.55, z: round.z, isCrit });
+        this.events.push({ type: 'axe_hit', kind: 'round', x: round.x, y: rGy + (onBlock ? 0.85 : 0.45), z: round.z, isCrit });
         return { hit: true, split: false, isCrit };
       }
 
-      // 땔감 다중 분할 성공!
       const idx = this.state.entities.rounds.indexOf(round);
       if (idx >= 0) this.state.entities.rounds.splice(idx, 1);
 
-      const pieceCount = getSplitPieces(this.getActiveSplitLevel());
-      const fuelPerPiece = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, round.onBlock);
-      const resinDrop = getResinDrop(round.tier, isCrit, round.isGoldenGiant, this.state.world.unlockedZone);
+      const pieceCount = onBlock ? getSplitPieces(this.getActiveSplitLevel()) : BALANCE.chop.groundSplitPieces;
+      const fuelPerPiece = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, onBlock);
+      const resinDrop = onBlock
+        ? getResinDrop(round.tier, isCrit, round.isGoldenGiant, this.state.world.unlockedZone)
+        : 0;
       if (resinDrop > 0) {
         this.state.resources.resin += resinDrop;
       }
@@ -888,9 +965,9 @@ export class GameController {
       if (isCrit) this.state.stats.totalCrits += 1;
 
       const stepAngle = (Math.PI * 2) / pieceCount;
-      const originX = round.onBlock ? WORLD.blockPos.x : round.x;
-      const originZ = round.onBlock ? WORLD.blockPos.z : round.z;
-      const originY = getGroundElevation(originX, originZ) + (round.onBlock ? 0.92 : 0.42);
+      const originX = onBlock ? WORLD.blockPos.x : round.x;
+      const originZ = onBlock ? WORLD.blockPos.z : round.z;
+      const originY = getGroundElevation(originX, originZ) + (onBlock ? 0.92 : 0.42);
 
       for (let i = 0; i < pieceCount; i++) {
         if (this.state.entities.woodPieces.length >= WORLD.pools.maxWoodPieces) {
@@ -919,18 +996,29 @@ export class GameController {
         });
       }
 
+      // 모탕 옆 대기 중이던 다음 토막이 있으면 자동으로 모탕 위로 슬라이드 안착
+      if (onBlock) {
+        const queued = this.state.entities.rounds.find((r) => !r.onBlock && r.onBlockQueue);
+        if (queued) {
+          queued.onBlock = true;
+          queued.onBlockQueue = false;
+          queued.x = WORLD.blockPos.x;
+          queued.z = WORLD.blockPos.z;
+        }
+      }
+
       this.events.push({
         type: 'round_split',
         pieceCount,
         isCrit,
         isGolden: round.isGoldenGiant,
-        onBlock: round.onBlock,
+        onBlock,
         resinDrop,
         x: originX,
         y: originY,
         z: originZ,
       });
-      return { hit: true, split: true, pieceCount, isCrit, resinDrop };
+      return { hit: true, split: true, pieceCount, isCrit, resinDrop, onBlock };
     }
 
     if (target.kind === 'prop') {
@@ -1026,7 +1114,7 @@ export class GameController {
     }
 
     // 4. 쓰러진 원목 어깨에 메기
-    if (target && target.kind === 'trunk') {
+    if (target && target.kind === 'trunk' && !target.onBlock) {
       const cap = getMaxCarryTrunks(this.state.upgrades.haul_capacity);
       if (p.carryTrunks.length < cap) {
         const idx = this.state.entities.trunks.findIndex((t) => t.id === target.id);
@@ -1039,55 +1127,48 @@ export class GameController {
       }
     }
 
-    // 5. 토막을 모탕 위로 올리기
+    // 5. 바닥 토막을 모탕 위로 올리거나 손에 들기
+    const blockOccupied =
+      this.state.entities.rounds.some((r) => r.onBlock) ||
+      this.state.entities.trunks.some((t) => t.onBlock);
+
     if (target && target.kind === 'round' && !target.onBlock) {
-      const hasOnBlock = this.state.entities.rounds.some((r) => r.onBlock);
-      if (!hasOnBlock) {
-        const round = this.state.entities.rounds.find((r) => r.id === target.id);
-        if (round) {
+      const roundIdx = this.state.entities.rounds.findIndex((r) => r.id === target.id);
+      if (roundIdx >= 0) {
+        const round = this.state.entities.rounds[roundIdx];
+        const nearBlock = Math.hypot(round.x - WORLD.blockPos.x, round.z - WORLD.blockPos.z) <= 4.2;
+        if (!blockOccupied && nearBlock) {
           round.onBlock = true;
+          round.onBlockQueue = false;
           round.x = WORLD.blockPos.x;
           round.z = WORLD.blockPos.z;
           this.events.push({ type: 'pickup', item: 'round' });
           return { action: 'place_round_on_block' };
         }
-      }
-    }
-
-    // 6. 땔감 줍기 (근접 반경 내 땔감 묶음 수거)
-    const firewoodCap = getMaxCarryFirewood(this.state.upgrades.haul_capacity);
-    if ((target && target.kind === 'woodPiece') || p.carryFirewood.length < firewoodCap) {
-      const pickupR = getPickupRadius(this.state.upgrades.haul_capacity);
-      let picked = 0;
-      for (let i = this.state.entities.woodPieces.length - 1; i >= 0; i--) {
-        if (p.carryFirewood.length >= firewoodCap) break;
-        const wp = this.state.entities.woodPieces[i];
-        if (wp.state !== 'ground') continue;
-        const d = Math.hypot(wp.x - p.x, wp.z - p.z);
-        if (d <= pickupR || (target && wp.id === target.id)) {
-          this.state.entities.woodPieces.splice(i, 1);
-          p.carryFirewood.push({ tier: wp.tier, fuel: wp.fuel, isCrit: wp.isCrit, isGolden: wp.isGolden });
-          picked++;
+        if (p.carryTrunks.length === 0 && (!p.carryRounds || p.carryRounds.length < 1)) {
+          this.state.entities.rounds.splice(roundIdx, 1);
+          if (!p.carryRounds) p.carryRounds = [];
+          p.carryRounds.push({
+            tier: round.tier,
+            isGoldenGiant: round.isGoldenGiant,
+            hp: round.hp,
+            maxHp: round.maxHp,
+            grainAngle: round.grainAngle,
+          });
+          this.events.push({ type: 'pickup', item: 'round' });
+          return { action: 'pickup_round' };
         }
       }
-      if (picked > 0) {
-        this.events.push({ type: 'pickup', item: 'firewood', count: picked });
-        return { action: 'pickup_firewood', count: picked };
-      }
     }
 
-    // 7. 원목을 모탕 앞 또는 플레이어 앞 땅에 내려놓기
+    // 6. 들고 있는 원목 또는 토막을 모탕 위에 올리거나 바닥에 내려놓기
+    const playerNearBlock = Math.hypot(p.x - WORLD.blockPos.x, p.z - WORLD.blockPos.z) <= 2.75;
+    const placeOnBlock = !blockOccupied && ((target && target.kind === 'block') || playerNearBlock);
+
     if (p.carryTrunks.length > 0) {
       const trunkData = p.carryTrunks.pop();
-      const dropDist = 1.65;
-      let dropX = p.x + Math.sin(p.yaw) * dropDist;
-      let dropZ = p.z + Math.cos(p.yaw) * dropDist;
-
-      // 모탕 근처에서 내리면 모탕 바로 옆 작업 자리에 가지런히 내려놓음
-      if (Math.hypot(p.x - WORLD.blockPos.x, p.z - WORLD.blockPos.z) <= 3.5) {
-        dropX = WORLD.blockPos.x - 0.15;
-        dropZ = WORLD.blockPos.z + 1.05;
-      }
+      const dropX = placeOnBlock ? WORLD.blockPos.x : p.x + Math.sin(p.yaw) * 1.65;
+      const dropZ = placeOnBlock ? WORLD.blockPos.z : p.z + Math.cos(p.yaw) * 1.65;
 
       this.state.entities.trunks.push({
         id: this.nextEntityId++,
@@ -1099,9 +1180,53 @@ export class GameController {
         roundsLeft: trunkData.roundsLeft || getRoundsPerTrunk(trunkData.tier),
         hp: getTrunkMaxHp(trunkData.tier),
         maxHp: getTrunkMaxHp(trunkData.tier),
+        onBlock: placeOnBlock,
       });
-      this.events.push({ type: 'drop', item: 'trunk' });
-      return { action: 'drop_trunk' };
+      this.events.push({ type: 'drop', item: 'trunk', onBlock: placeOnBlock });
+      return { action: placeOnBlock ? 'place_trunk_on_block' : 'drop_trunk' };
+    }
+
+    if (p.carryRounds && p.carryRounds.length > 0) {
+      const rData = p.carryRounds.pop();
+      const dropX = placeOnBlock ? WORLD.blockPos.x : p.x + Math.sin(p.yaw) * 1.35;
+      const dropZ = placeOnBlock ? WORLD.blockPos.z : p.z + Math.cos(p.yaw) * 1.35;
+
+      this.state.entities.rounds.push({
+        id: this.nextEntityId++,
+        x: dropX,
+        z: dropZ,
+        tier: rData.tier,
+        isGoldenGiant: Boolean(rData.isGoldenGiant),
+        hp: rData.hp ?? getRoundMaxHp(rData.tier),
+        maxHp: rData.maxHp ?? getRoundMaxHp(rData.tier),
+        grainAngle: rData.grainAngle ?? (Math.random() * Math.PI - Math.PI * 0.5),
+        onBlock: placeOnBlock,
+        onBlockQueue: false,
+      });
+      this.events.push({ type: 'drop', item: 'round', onBlock: placeOnBlock });
+      return { action: placeOnBlock ? 'place_round_on_block' : 'drop_round' };
+    }
+
+    // 7. 근접 반경 내 땔감 수동 즉시 수거 폴백
+    const firewoodCap = getMaxCarryFirewood(this.state.upgrades.haul_capacity);
+    if (p.carryFirewood.length < firewoodCap) {
+      const pickupR = getPickupRadius(this.state.upgrades.haul_capacity);
+      let picked = 0;
+      for (let i = this.state.entities.woodPieces.length - 1; i >= 0; i--) {
+        if (p.carryFirewood.length >= firewoodCap) break;
+        const wp = this.state.entities.woodPieces[i];
+        if (wp.state !== 'ground' && wp.state !== 'pulling') continue;
+        const d = Math.hypot(wp.x - p.x, wp.z - p.z);
+        if (d <= pickupR) {
+          this.state.entities.woodPieces.splice(i, 1);
+          p.carryFirewood.push({ tier: wp.tier, fuel: wp.fuel, isCrit: wp.isCrit, isGolden: wp.isGolden });
+          picked++;
+        }
+      }
+      if (picked > 0) {
+        this.events.push({ type: 'pickup', item: 'firewood', count: picked });
+        return { action: 'pickup_firewood', count: picked };
+      }
     }
 
     return null;
@@ -1147,7 +1272,7 @@ export class GameController {
     hearth.heatWaveDirAngle = dirAngle;
 
     const pTotal = getTotalHeatPower(hearth.stage, this.state.upgrades.heat_output, hearth.currentFuel);
-    const rTotal = getTotalHeatRadius(hearth.stage, this.state.upgrades.heat_radius, true);
+    const rTotal = getTotalHeatRadius(hearth.stage, this.state.upgrades.heat_radius, true, hearth.currentFuel);
     this.snowGrid.applyDirectionalPulse(WORLD.hearthPos.x, WORLD.hearthPos.z, dirAngle, rTotal * 1.15, pTotal * 4.2);
 
     this.events.push({
@@ -1295,12 +1420,23 @@ export class GameController {
       }
     }
 
-    // 3. 바닥 땔감 물리 & 열원 투척 포물선 이동 & 근접 자동 수거
+    // 3. 바닥 땔감 물리 & 열원 투척 포물선 & pickupRadius 자동 포물선 수거(Auto-Collect)
     const pieces = this.state.entities.woodPieces;
+    const p = this.state.player;
     const hearthX = WORLD.hearthPos.x;
     const hearthY = getGroundElevation(hearthX, WORLD.hearthPos.z) + 0.62;
     const hearthZ = WORLD.hearthPos.z;
     const firewoodCap = getMaxCarryFirewood(this.state.upgrades.haul_capacity);
+    const pickupRadius = getPickupRadius(this.state.upgrades.haul_capacity);
+
+    let pullingCount = 0;
+    for (let i = 0; i < pieces.length; i++) {
+      if (pieces[i].state === 'pulling') pullingCount++;
+    }
+
+    const carryTargetX = p.x - Math.cos(p.yaw) * 0.28 + Math.sin(p.yaw) * 0.32;
+    const carryTargetY = p.y + 1.12;
+    const carryTargetZ = p.z + Math.sin(p.yaw) * 0.28 + Math.cos(p.yaw) * 0.32;
 
     for (let i = pieces.length - 1; i >= 0; i--) {
       const wp = pieces[i];
@@ -1318,6 +1454,30 @@ export class GameController {
         wp.y = wp.tossStartY + (hearthY - wp.tossStartY) * t + Math.sin(t * Math.PI) * 0.95;
         wp.rotX += 11 * clampedDt;
         wp.rotZ += 8 * clampedDt;
+        continue;
+      }
+
+      if (wp.state === 'pulling') {
+        wp.pullT += clampedDt / BALANCE.chop.autoCollectPullDurationSec;
+        if (wp.pullT >= 1) {
+          pieces.splice(i, 1);
+          if (p.carryFirewood.length < firewoodCap) {
+            p.carryFirewood.push({
+              tier: wp.tier,
+              fuel: wp.fuel,
+              isCrit: wp.isCrit,
+              isGolden: wp.isGolden,
+            });
+            this.events.push({ type: 'pickup', item: 'firewood', count: 1 });
+          }
+          continue;
+        }
+        const t = wp.pullT;
+        wp.x = wp.pullStartX + (carryTargetX - wp.pullStartX) * t;
+        wp.z = wp.pullStartZ + (carryTargetZ - wp.pullStartZ) * t;
+        wp.y = wp.pullStartY + (carryTargetY - wp.pullStartY) * t + Math.sin(t * Math.PI) * 0.45;
+        wp.rotX += 8 * clampedDt;
+        wp.rotY += 10 * clampedDt;
         continue;
       }
 
@@ -1345,23 +1505,21 @@ export class GameController {
         }
       }
 
-      // 발밑에 떨어져 안정화된 땔감은 근접(1.25m) 시 팔/바구니로 자동 수거
-      if (wp.age > 0.45 && this.state.player.carryFirewood.length < firewoodCap) {
-        const dPlayer = Math.hypot(wp.x - this.state.player.x, wp.z - this.state.player.z);
-        if (dPlayer <= 1.25) {
-          pieces.splice(i, 1);
-          this.state.player.carryFirewood.push({
-            tier: wp.tier,
-            fuel: wp.fuel,
-            isCrit: wp.isCrit,
-            isGolden: wp.isGolden,
-          });
-          this.events.push({ type: 'pickup', item: 'firewood', count: 1 });
+      // pickupRadius(초기 2.2m) 이내로 걸어가면 포물선을 그리며 팔/바구니로 자동 수거
+      if (wp.age >= BALANCE.chop.autoCollectDelaySec && (p.carryFirewood.length + pullingCount) < firewoodCap) {
+        const dPlayer = Math.hypot(wp.x - p.x, wp.z - p.z);
+        if (dPlayer <= pickupRadius) {
+          wp.state = 'pulling';
+          wp.pullT = 0;
+          wp.pullStartX = wp.x;
+          wp.pullStartY = wp.y;
+          wp.pullStartZ = wp.z;
+          pullingCount++;
         }
       }
     }
 
-    // 4. 열원 연소 · 비콘 보조 해빙 · SnowGrid 실시간 해빙
+    // 4. 열원 연소 · 비콘 보조 해빙 · SnowGrid 실시간 해빙 (과충전 반경 보너스 포함)
     const hearth = this.state.hearth;
     const stageSpec = getHearthStageSpec(hearth.stage);
     hearth.currentFuel = Math.max(0, hearth.currentFuel - getFuelBurnRate(hearth.stage) * clampedDt);
@@ -1372,7 +1530,7 @@ export class GameController {
     }
 
     const pTotal = getTotalHeatPower(hearth.stage, this.state.upgrades.heat_output, hearth.currentFuel);
-    const rTotal = getTotalHeatRadius(hearth.stage, this.state.upgrades.heat_radius, isWaveActive);
+    const rTotal = getTotalHeatRadius(hearth.stage, this.state.upgrades.heat_radius, isWaveActive, hearth.currentFuel);
     const waveMult = isWaveActive ? stageSpec.waveMult : 1.0;
 
     this.snowGrid.applyHeatMelt(
@@ -1384,6 +1542,8 @@ export class GameController {
       waveMult,
       isWaveActive ? hearth.heatWaveDirAngle : null
     );
+
+    hearth.radiusClearedRatio = this.snowGrid.getRadiusClearedRatio(WORLD.hearthPos.x, WORLD.hearthPos.z, rTotal);
 
     for (const beacon of hearth.beacons) {
       this.snowGrid.applyHeatMelt(

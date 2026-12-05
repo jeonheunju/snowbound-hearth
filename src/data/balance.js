@@ -65,6 +65,9 @@ export const BALANCE = Object.freeze({
     fuelTierBase: 2.1,
     goldenLogResinBase: 8,
     goldenLogResinZoneGrowth: 1.6,
+    groundSplitPieces: 2,
+    autoCollectDelaySec: 0.24,
+    autoCollectPullDurationSec: 0.22,
   },
 
   hearth: {
@@ -72,6 +75,9 @@ export const BALANCE = Object.freeze({
     fuelRatioWeight: 0.65,
     heatPowerPerLevel: 0.18,
     heatRadiusPerLevel: 0.08,
+    overchargeFuelThreshold: 0.5,
+    overchargeMaxRadiusBonus: 0.22,
+    stagnationClearedThreshold: 0.95,
     waveRadiusMult: 1.35,
     falloffExponent: 1.35,
     meltRateCoeff: 0.055,
@@ -298,10 +304,22 @@ export function getTotalHeatPower(stage = 1, heatLevel = 0, currentFuel = 0) {
   return spec.basePower * (1 + BALANCE.hearth.heatPowerPerLevel * Math.max(0, heatLevel)) * fuelFactor;
 }
 
-export function getTotalHeatRadius(stage = 1, radiusLevel = 0, isWaveActive = false) {
+/**
+ * 과충전 열기 반경 보너스 배율 (연료 비율 > 0.5 일 때 최대 +22% 확장)
+ */
+export function getOverchargeRadiusMultiplier(currentFuel = 0, maxFuel = 100) {
+  const fuelRatio = Math.min(1, Math.max(0, currentFuel / Math.max(1, maxFuel)));
+  const threshold = BALANCE.hearth.overchargeFuelThreshold;
+  if (fuelRatio <= threshold) return 1.0;
+  const excess = (fuelRatio - threshold) / (1 - threshold);
+  return 1 + BALANCE.hearth.overchargeMaxRadiusBonus * excess;
+}
+
+export function getTotalHeatRadius(stage = 1, radiusLevel = 0, isWaveActive = false, currentFuel = 0) {
   const spec = getHearthStageSpec(stage);
   const waveFactor = isWaveActive ? BALANCE.hearth.waveRadiusMult : 1.0;
-  return spec.baseRadius * (1 + BALANCE.hearth.heatRadiusPerLevel * Math.max(0, radiusLevel)) * waveFactor;
+  const overchargeFactor = getOverchargeRadiusMultiplier(currentFuel, spec.maxFuel);
+  return spec.baseRadius * (1 + BALANCE.hearth.heatRadiusPerLevel * Math.max(0, radiusLevel)) * overchargeFactor * waveFactor;
 }
 
 export function getSnowMeltRateAtDistance(distance, pTotal, rTotal, waveMult = 1.0, relicMult = 1.0) {

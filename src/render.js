@@ -4,14 +4,14 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=3';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=4';
 import {
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
   getHearthStageSpec,
   getTotalHeatRadius,
   isCriticalSplit,
-} from './data/balance.js?v=3';
+} from './data/balance.js?v=4';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -83,7 +83,7 @@ export class GameRenderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.28;
 
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(PALETTE.fogColor, PALETTE.fogDensity);
@@ -158,10 +158,10 @@ export class GameRenderer {
       )
     );
 
-    this.scene.add(new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 0.68));
+    this.scene.add(new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 1.18));
 
-    this.sunLight = new THREE.DirectionalLight(PALETTE.sunColor, 1.42);
-    this.sunLight.position.set(16, 22, 14);
+    this.sunLight = new THREE.DirectionalLight(PALETTE.sunColor, 1.85);
+    this.sunLight.position.set(18, 19, 15);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 2;
@@ -174,7 +174,12 @@ export class GameRenderer {
     this.sunLight.shadow.bias = -0.0006;
     this.scene.add(this.sunLight);
 
-    this.hearthLight = new THREE.PointLight(PALETTE.hearthPointLight, 3.8, 18, 1.5);
+    // 그림자 뒤편을 부드럽게 살려주는 황혼 보조 림라이트 (그림자 없음)
+    this.rimLight = new THREE.DirectionalLight(0xffbe88, 0.52);
+    this.rimLight.position.set(-14, 11, -16);
+    this.scene.add(this.rimLight);
+
+    this.hearthLight = new THREE.PointLight(PALETTE.hearthPointLight, 4.2, 20, 1.45);
     this.hearthLight.position.set(WORLD.hearthPos.x, 1.35, WORLD.hearthPos.z);
     this.hearthLight.castShadow = true;
     this.hearthLight.shadow.bias = -0.001;
@@ -369,18 +374,53 @@ export class GameRenderer {
       roughness: 0.4,
     });
 
+    // 붉게 달아오른 바닥 숯불 엠버 층
+    this.emberBedGroup = new THREE.Group();
+    this.emberMats = [];
+    const emberSpecs = [
+      [0.0, 0.09, 0.0, 0.22, 0xff4d12],
+      [-0.18, 0.08, 0.12, 0.16, 0xff6b1a],
+      [0.19, 0.08, -0.1, 0.17, 0xff4d12],
+      [-0.1, 0.11, -0.17, 0.15, 0xffb703],
+      [0.13, 0.1, 0.18, 0.14, 0xff6b1a],
+    ];
+    for (const [ex, ey, ez, er, ecol] of emberSpecs) {
+      const mat = this._matteMat(0x2d140c, {
+        emissive: ecol,
+        emissiveIntensity: 1.5,
+        roughness: 0.78,
+      });
+      const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(er, 0), mat);
+      chunk.position.set(ex, ey, ez);
+      chunk.scale.set(1.25, 0.55, 1.1);
+      chunk.rotation.set(ex * 3, ez * 4, ex + ez);
+      this.emberBedGroup.add(chunk);
+      this.emberMats.push(mat);
+    }
+    this.hearthRoot.add(this.emberBedGroup);
+
+    // 5겹 비대칭 로우폴리 불꽃 혀(Flame Tongues) — 단일 원뿔 폐기
     this.flameGroup = new THREE.Group();
-    this.flameOuter = new THREE.Mesh(
-      new THREE.ConeGeometry(0.46, 1.05, 6),
-      this._matteMat(PALETTE.fireOuter, { emissive: PALETTE.fireOuter, emissiveIntensity: 1.5, roughness: 0.6 })
-    );
-    this.flameOuter.position.y = 0.55;
-    this.flameCore = new THREE.Mesh(
-      new THREE.ConeGeometry(0.28, 0.72, 6),
-      this._matteMat(PALETTE.fireCore, { emissive: PALETTE.fireMid, emissiveIntensity: 2.2, roughness: 0.5 })
-    );
-    this.flameCore.position.y = 0.46;
-    this.flameGroup.add(this.flameOuter, this.flameCore);
+    this.flameLayers = [];
+    const layerDefs = [
+      { r: 0.22, h: 0.62, ox: 0.0, oz: 0.0, tiltX: 0.04, tiltZ: -0.03, col: PALETTE.fireCore, em: 0xffd166, ei: 2.3, speed: 11.2, rotSpd: 1.8, phase: 0.0 },
+      { r: 0.30, h: 0.54, ox: -0.12, oz: 0.08, tiltX: 0.14, tiltZ: 0.11, col: PALETTE.fireMid, em: PALETTE.fireMid, ei: 1.9, speed: 9.4, rotSpd: -2.2, phase: 1.3 },
+      { r: 0.27, h: 0.50, ox: 0.14, oz: -0.07, tiltX: -0.12, tiltZ: -0.14, col: 0xff922b, em: 0xff7a1a, ei: 1.8, speed: 12.6, rotSpd: 2.5, phase: 2.7 },
+      { r: 0.24, h: 0.44, ox: 0.07, oz: 0.15, tiltX: 0.16, tiltZ: -0.1, col: PALETTE.fireOuter, em: PALETTE.fireOuter, ei: 1.6, speed: 10.5, rotSpd: -1.6, phase: 4.1 },
+      { r: 0.18, h: 0.66, ox: -0.05, oz: -0.11, tiltX: -0.08, tiltZ: 0.13, col: 0xffba49, em: 0xff922b, ei: 2.0, speed: 13.8, rotSpd: 2.9, phase: 5.2 },
+    ];
+    for (const def of layerDefs) {
+      const geom = new THREE.ConeGeometry(def.r, def.h, 5);
+      geom.translate(0, def.h * 0.5, 0);
+      const mesh = new THREE.Mesh(
+        geom,
+        this._matteMat(def.col, { emissive: def.em, emissiveIntensity: def.ei, roughness: 0.55 })
+      );
+      mesh.position.set(def.ox, 0.14, def.oz);
+      mesh.rotation.set(def.tiltX, def.phase, def.tiltZ);
+      this.flameGroup.add(mesh);
+      this.flameLayers.push({ mesh, def });
+    }
     this.hearthRoot.add(this.flameGroup);
 
     this.stageMeshes = {};
@@ -557,6 +597,22 @@ export class GameRenderer {
     }
     this.bundleViewGroup.visible = false;
     this.camera.add(this.bundleViewGroup);
+
+    // 4. 왼손 토막 운반 뷰모델 (멀리서 토막 가져올 때)
+    this.roundViewGroup = new THREE.Group();
+    this.roundViewGroup.position.set(-0.34, -0.32, -0.46);
+    this.roundViewGroup.rotation.set(0.22, 0.35, -0.1);
+    const carryRoundMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.14, 0.24, 10),
+      [
+        this._matteMat(PALETTE.pineBark, { roughness: 0.92 }),
+        this._matteMat(PALETTE.woodInner, { roughness: 0.86 }),
+        this._matteMat(PALETTE.woodInner, { roughness: 0.86 }),
+      ]
+    );
+    this.roundViewGroup.add(carryRoundMesh);
+    this.roundViewGroup.visible = false;
+    this.camera.add(this.roundViewGroup);
   }
 
   _initEntityContainers() {
@@ -782,7 +838,7 @@ export class GameRenderer {
     const grainMat = new THREE.MeshBasicMaterial({ color: PALETTE.goldenResin, transparent: true, opacity: 0.85 });
     const grainBar = new THREE.Mesh(new THREE.PlaneGeometry(0.78 * scale, 0.05), grainMat);
     grainBar.rotation.x = -Math.PI * 0.5;
-    grainBar.rotation.z = -round.grainAngle + Math.PI * 0.5;
+    grainBar.rotation.z = round.grainAngle - Math.PI * 0.5;
     grainBar.position.y = 0.528;
     grp.add(grainBar);
 
@@ -874,7 +930,7 @@ export class GameRenderer {
         this.trunkMeshMap.set(trunk.id, mesh);
       }
       const gy = getGroundElevation(trunk.x, trunk.z);
-      mesh.position.set(trunk.x, gy, trunk.z);
+      mesh.position.set(trunk.x, gy + (trunk.onBlock ? 0.62 : 0), trunk.z);
       mesh.rotation.y = -trunk.rotY;
     }
     for (const [id, mesh] of this.trunkMeshMap) {
@@ -898,7 +954,8 @@ export class GameRenderer {
       const gy = getGroundElevation(rx, rz);
       mesh.position.set(rx, gy + (round.onBlock ? 0.62 : 0.02), rz);
 
-      const critReady = isCriticalSplit(p.yaw, round.grainAngle, this.game.state.upgrades.crit_mastery);
+      const critReady = round.onBlock && isCriticalSplit(p.yaw, round.grainAngle, this.game.state.upgrades.crit_mastery);
+      mesh.userData.grainBar.visible = Boolean(round.onBlock);
       mesh.userData.grainMat.color.setHex(critReady ? 0xfff3b0 : PALETTE.goldenResin);
       mesh.userData.grainMat.opacity = critReady ? 1.0 : 0.72;
     }
@@ -1139,13 +1196,20 @@ export class GameRenderer {
       this.trunkViewGroup.position.set(0.42 + bobX * 0.9, -0.24 + bobY * 1.1, -0.45);
     }
 
-    // 땔감 다발 뷰모델 (소지량에 따라 1~6조각 표시)
+    // 땔감 다발 / 토막 뷰모델
     const woodCnt = p.carryFirewood.length;
     this.bundleViewGroup.visible = woodCnt > 0;
     if (woodCnt > 0) {
       this.bundleViewGroup.position.set(-0.34 + bobX * 0.8, -0.35 + bobY * 0.9, -0.48);
       for (let i = 0; i < this.bundleWedgeMeshes.length; i++) {
         this.bundleWedgeMeshes[i].visible = i < woodCnt;
+      }
+    }
+    if (this.roundViewGroup) {
+      const hasCarryRound = (p.carryRounds?.length || 0) > 0 && woodCnt === 0;
+      this.roundViewGroup.visible = hasCarryRound;
+      if (hasCarryRound) {
+        this.roundViewGroup.position.set(-0.34 + bobX * 0.8, -0.32 + bobY * 0.9, -0.46);
       }
     }
   }
@@ -1177,33 +1241,71 @@ export class GameRenderer {
     const stageSpec = getHearthStageSpec(stage);
     const fuelRatio = Math.min(1, Math.max(0, state.hearth.currentFuel / stageSpec.maxFuel));
     const isWave = state.hearth.heatWaveTimer > 0;
-    const pulse = 1 + 0.09 * Math.sin(state.elapsedSec * 11.5) + 0.05 * Math.cos(state.elapsedSec * 17.3);
-    const flameScale = (0.65 + 0.65 * fuelRatio + (stage - 1) * 0.18) * (isWave ? 1.45 : 1.0) * pulse;
-    this.flameGroup.scale.set(flameScale, flameScale, flameScale);
-    this.flameGroup.visible = stage <= 2;
+    const tSec = state.elapsedSec;
+    const pulse = 1 + 0.08 * Math.sin(tSec * 11.5) + 0.05 * Math.cos(tSec * 17.3);
 
-    const rTotal = getTotalHeatRadius(stage, state.upgrades.heat_radius, isWave);
-    this.hearthLight.intensity = (2.8 + fuelRatio * 2.8 + stage * 0.65) * (isWave ? 1.65 : 1.0) * pulse;
-    this.hearthLight.distance = Math.max(14, rTotal * 2.1);
+    // 비대칭 5겹 불꽃 애니메이션: 높이는 상한(0.68 ~ 1.06)으로 억제하고 수평 퍼짐·밀도·엠버 발광을 강화
+    const spreadScale = (0.82 + 0.56 * fuelRatio + (stage - 1) * 0.1) * (isWave ? 1.28 : 1.0);
+    const heightScale = Math.min(1.06, (0.68 + 0.34 * fuelRatio + (stage - 1) * 0.05) * (isWave ? 1.15 : 1.0));
+    this.flameGroup.visible = stage <= 2;
+    this.emberBedGroup.visible = stage <= 2;
+
+    if (stage <= 2) {
+      for (let i = 0; i < this.emberMats.length; i++) {
+        this.emberMats[i].emissiveIntensity = (1.2 + 1.6 * fuelRatio + 0.25 * Math.sin(tSec * 6.5 + i)) * (isWave ? 1.4 : 1.0);
+      }
+      for (let i = 0; i < this.flameLayers.length; i++) {
+        const { mesh, def } = this.flameLayers[i];
+        const flicker = 0.86 + 0.22 * Math.sin(tSec * def.speed + def.phase) + 0.1 * Math.cos(tSec * (def.speed * 1.4) + i);
+        mesh.scale.set(
+          spreadScale * (0.9 + 0.14 * flicker),
+          heightScale * flicker,
+          spreadScale * (0.9 + 0.14 * flicker)
+        );
+        mesh.rotation.y = def.phase + tSec * def.rotSpd;
+        mesh.rotation.x = def.tiltX + Math.sin(tSec * 7.2 + def.phase) * 0.09;
+        mesh.rotation.z = def.tiltZ + Math.cos(tSec * 6.4 + def.phase) * 0.09;
+      }
+    }
+
+    const rTotal = getTotalHeatRadius(stage, state.upgrades.heat_radius, isWave, state.hearth.currentFuel);
+    this.hearthLight.intensity = (3.4 + fuelRatio * 3.4 + stage * 0.7) * (isWave ? 1.55 : 1.0) * pulse;
+    this.hearthLight.distance = Math.max(15, rTotal * 2.25);
     this.heatRadiusRing.scale.setScalar(rTotal);
 
-    // 3. 불티 및 해빙 경계선 수증기 파티클
+    // 3. 불티, 은은한 연기, 해빙 경계선 수증기 파티클
     this.emberAccumSec += clampedDt;
-    if (this.emberAccumSec >= 0.08) {
+    const emberInterval = Math.max(0.045, 0.11 - fuelRatio * 0.055);
+    if (this.emberAccumSec >= emberInterval) {
       this.emberAccumSec = 0;
       const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
       this.spawnParticle({
-        x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.45,
-        y: hGy + (stage >= 3 ? 2.6 : 0.9),
-        z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.45,
-        vx: (Math.random() - 0.5) * 0.5,
-        vy: 1.5 + Math.random() * 1.4,
-        vz: (Math.random() - 0.5) * 0.5,
-        gravity: 0.4,
-        scale: stage >= 3 ? 1.15 : 0.6,
+        x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.52,
+        y: hGy + (stage >= 3 ? 2.6 : 0.45 + Math.random() * 0.35),
+        z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.52,
+        vx: (Math.random() - 0.5) * 0.65,
+        vy: 1.4 + Math.random() * 1.5,
+        vz: (Math.random() - 0.5) * 0.65,
+        gravity: 0.45,
+        scale: stage >= 3 ? 1.15 : 0.58,
         maxLife: 0.95,
-        color: stage >= 3 ? 0xcfd8e3 : PALETTE.fireMid,
+        color: stage >= 3 ? 0xcfd8e3 : (Math.random() < 0.3 ? PALETTE.goldenResin : PALETTE.fireMid),
       });
+      // 열원 상단 연기 위습
+      if (Math.random() < 0.48) {
+        this.spawnParticle({
+          x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.4,
+          y: hGy + (stage >= 3 ? 2.9 : 0.95),
+          z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.4,
+          vx: (Math.random() - 0.5) * 0.35,
+          vy: 1.05 + Math.random() * 0.65,
+          vz: (Math.random() - 0.5) * 0.35,
+          gravity: 0.18,
+          scale: 0.95 + fuelRatio * 0.35,
+          maxLife: 1.25,
+          color: 0xc2ccd6,
+        });
+      }
     }
 
     this.steamAccumSec += clampedDt;

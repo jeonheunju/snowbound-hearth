@@ -3,11 +3,11 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=3';
-import { GameRenderer } from './render.js?v=3';
-import { GameUI } from './ui.js?v=3';
-import { audio } from './audio.js?v=3';
-import { PLAYER } from './config.js?v=3';
+import { GameController } from './game.js?v=4';
+import { GameRenderer } from './render.js?v=4';
+import { GameUI } from './ui.js?v=4';
+import { audio } from './audio.js?v=4';
+import { PLAYER } from './config.js?v=4';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
