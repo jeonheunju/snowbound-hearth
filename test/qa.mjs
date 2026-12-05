@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=7';
+import { GameController } from '../src/game.js?v=8';
 import {
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
@@ -15,9 +15,10 @@ import {
   getSmeltRecipe,
   getTreeMaxHp,
   getRoundMaxHp,
-} from '../src/data/balance.js?v=7';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=7';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=7';
+  evaluateBlockSwingAccuracy,
+} from '../src/data/balance.js?v=8';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=8';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=8';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -75,7 +76,7 @@ function runQA() {
   assert.ok(Math.abs(rHalf - 3.2) < 0.001, `At <=50% fuel, Stage 1 radius is 3.2m (got ${rHalf})`);
   assert.ok(Math.abs(rFull - 3.2 * 1.22) < 0.001, `At 100% fuel, Stage 1 radius scales +22% (got ${rFull})`);
 
-  // 3. 바닥 토막 분할은 업그레이드(피자 8등분)와 무관하게 기본 2등분·비크리티컬로 제한되는지 검증
+  // 3. 현장 절단 금지('원목 운반 -> 모탕 작업' 필수화) & 모탕 결 조준 컨트롤 검증
   game.setPrototypeSplitOverride(3); // 8등분 모드 활성화
   assert.equal(getSplitPieces(game.getActiveSplitLevel()), 8);
 
@@ -98,36 +99,90 @@ function runQA() {
   stepSim(game, 0.9);
   assert.equal(st.entities.trunks.length, 1, 'WholeTrunk spawned');
 
-  // 숲 현장에서 원목 토막 내고, 바닥 토막(onBlock === false) 직접 분할 테스트
+  // 바닥 원목/토막을 현장에서 직접 도끼질하면 차단('must_use_block')되는지 검증
   const forestTrunk = st.entities.trunks[0];
   st.player.x = forestTrunk.x - 1.1;
   st.player.z = forestTrunk.z;
   lookAt(game, forestTrunk.x, forestTrunk.z, 0.3);
-  for (let i = 0; i < 5; i++) {
-    st.player.swingCooldown = 0;
-    if (game.performPrimarySwing()?.bucked) break;
-  }
-  assert.ok(st.entities.rounds.length >= 2, 'Forest trunk bucked into rounds');
+  const blockedTrunkSwing = game.performPrimarySwing();
+  assert.equal(blockedTrunkSwing?.blocked, true, 'Ground trunk bucking is blocked off the chopping block');
+  assert.equal(blockedTrunkSwing?.reason, 'must_use_block');
 
-  const groundRound = st.entities.rounds[0];
-  assert.equal(groundRound.onBlock, false);
-  // 결 각도와 완벽히 일치하게 조준해도 바닥에서는 크리티컬/다중분할 미발동 확인
-  st.player.x = groundRound.x - 1.0;
-  st.player.z = groundRound.z;
-  st.player.yaw = groundRound.grainAngle;
-  lookAt(game, groundRound.x, groundRound.z, 0.28);
-  let groundSplit = null;
+  const groundDummyRound = {
+    id: game.nextEntityId++,
+    x: forestTrunk.x + 1.1,
+    z: forestTrunk.z,
+    tier: 1,
+    isGoldenGiant: false,
+    hp: 10,
+    maxHp: 10,
+    grainAngle: 0,
+    onBlock: false,
+    onBlockQueue: false,
+  };
+  st.entities.rounds.push(groundDummyRound);
+  st.player.x = groundDummyRound.x - 1.0;
+  st.player.z = groundDummyRound.z;
+  lookAt(game, groundDummyRound.x, groundDummyRound.z, 0.28);
+  st.player.swingCooldown = 0;
+  const blockedRoundSwing = game.performPrimarySwing();
+  assert.equal(blockedRoundSwing?.blocked, true, 'Ground round splitting is blocked off the chopping block');
+  st.entities.rounds.pop();
+
+  // [E]로 원목을 어깨에 메고 모탕까지 옮겨 토막 내기 & 결 조준(빗맞음 vs 크리티컬) 검증
+  st.player.x = forestTrunk.x - 1.0;
+  st.player.z = forestTrunk.z;
+  lookAt(game, forestTrunk.x, forestTrunk.z, 0.3);
+  assert.equal(game.performInteract()?.action, 'pickup_trunk', 'Picked up forest trunk with [E]');
+
+  st.player.x = WORLD.blockPos.x - 1.2;
+  st.player.z = WORLD.blockPos.z + 1.1;
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, 0.55);
+  assert.equal(game.performInteract()?.action, 'place_trunk_on_block', 'Placed forest trunk on Chopping Block');
+
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, 0.78);
+  let buckedFirst = false;
   for (let i = 0; i < 5; i++) {
     st.player.swingCooldown = 0;
-    const res = game.performPrimarySwing();
-    if (res?.split) {
-      groundSplit = res;
+    if (game.performPrimarySwing()?.bucked) {
+      buckedFirst = true;
       break;
     }
   }
-  assert.ok(groundSplit?.split, 'Ground round split succeeded');
-  assert.equal(groundSplit.pieceCount, 2, 'Ground round split MUST stay 2 pieces');
-  assert.equal(groundSplit.isCrit, false, 'Ground round split MUST NOT trigger crit');
+  assert.ok(buckedFirst, 'Forest trunk bucked once placed onto Chopping Block');
+  const firstSeated = st.entities.rounds.find((r) => r.onBlock);
+  assert.ok(firstSeated, 'First round seated on Chopping Block');
+
+  // 결에서 90도 벗어난 빗맞은 타격 시 glance (-35% 데미지) 검증
+  const offAngle = firstSeated.grainAngle + Math.PI * 0.5;
+  assert.equal(evaluateBlockSwingAccuracy(offAngle, firstSeated.grainAngle, 0), 'glance');
+  st.player.x = WORLD.blockPos.x - Math.sin(offAngle) * 1.35;
+  st.player.z = WORLD.blockPos.z - Math.cos(offAngle) * 1.35;
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, 0.85);
+  st.player.swingCooldown = 0;
+  const glanceHit = game.performPrimarySwing();
+  assert.equal(glanceHit?.isGlance, true, 'Off-grain swing triggered glance penalty');
+  assert.equal(glanceHit?.split, false, 'Glancing 0.65x hit leaves HP remaining');
+  assert.ok(Math.abs(firstSeated.hp - 3.5) < 0.01, `Glancing swing dealt 6.5 damage (hp=${firstSeated.hp})`);
+
+  // 결에 정확히 맞춘 타격으로 마무리 + 자동 수거 확인
+  st.player.x = WORLD.blockPos.x - Math.sin(firstSeated.grainAngle) * 1.35;
+  st.player.z = WORLD.blockPos.z - Math.cos(firstSeated.grainAngle) * 1.35;
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, 0.85);
+  st.player.swingCooldown = 0;
+  const finishSplit = game.performPrimarySwing();
+  assert.ok(finishSplit?.split && finishSplit?.isCrit, 'Aligned strike finished round with Critical Split');
+
+  // 대기 중이던 2번째 토막도 모탕 위로 자동 안착 후 마저 분할해 모탕을 비움
+  const secondSeated = st.entities.rounds.find((r) => r.onBlock);
+  assert.ok(secondSeated, 'Second queued round auto-seated onto block');
+  st.player.x = WORLD.blockPos.x - Math.sin(secondSeated.grainAngle) * 1.35;
+  st.player.z = WORLD.blockPos.z - Math.cos(secondSeated.grainAngle) * 1.35;
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, 0.85);
+  st.player.swingCooldown = 0;
+  const secondSplit = game.performPrimarySwing();
+  assert.ok(secondSplit?.split, 'Second auto-queued round split cleanly');
+  assert.equal(st.entities.rounds.some((r) => r.onBlock), false, 'Chopping block now empty for next trunk');
 
   // 4. 자동 수거(Auto-Collect) 확인: [E]를 누르지 않아도 2.2m 반경 내 땔감이 포물선으로 자동 수거됨
   stepSim(game, 1.0);
@@ -199,7 +254,7 @@ function runQA() {
   const fuelBefore = st.hearth.currentFuel;
   const fwBefore = st.resources.firewood;
   assert.equal(game.performInteract()?.action, 'feed_hearth', 'Tossed firewood into hearth');
-  stepSim(game, 0.5);
+  stepSim(game, 1.0);
   assert.ok(st.hearth.currentFuel > fuelBefore, 'currentFuel increased');
   assert.ok(st.resources.firewood > fwBefore, 'resources.firewood increased simultaneously');
 
@@ -264,8 +319,9 @@ function runQA() {
       break;
     }
   }
-  assert.ok(scrapCollected && scrap0.collected, 'Scrap vein mined and collected');
-  assert.ok(st.resources.scrap > 0, 'Scrap resource credited');
+  assert.ok(scrapCollected && scrap0.collected, 'Scrap vein broken by axe');
+  stepSim(game, 1.0);
+  assert.ok(st.resources.scrap > 0, 'Scrap mineralShards auto-collected and credited');
 
   // 11. Stage 3 주철 난로 + 비콘 & Stage 4 용광로 + 강철 주괴 제련 + 모루 [E] 제련
   st.resources.scrap = Math.max(st.resources.scrap, 260);
@@ -445,6 +501,26 @@ function runQA() {
   const rBase = getTotalHeatRadius(1, 0, false, game.state.hearth.currentFuel, 0);
   const rPulsed = getTotalHeatRadius(1, 0, false, game.state.hearth.currentFuel, game.state.hearth.stokePulseTimer);
   assert.ok(rPulsed > rBase * 1.1, `Heat radius expanded by stoke pulse (${rBase.toFixed(2)}m -> ${rPulsed.toFixed(2)}m)`);
+
+  // 18-d. 화강암 돌 도끼 타격 채굴 & 파편 회수 검증 ([E] 줍기 불가 확인)
+  const stone0 = game.state.entities.props.find((pr) => pr.type === 'stone' && !pr.collected);
+  assert.ok(stone0, 'Granite stone prop present after reset');
+  game.snowGrid.applyExplosionBlast(stone0.x, stone0.z, 3.0, 45.0);
+  stepSim(game, 0.2);
+  const stGy = getGroundElevation(stone0.x, stone0.z);
+  game.state.player.x = stone0.x;
+  game.state.player.z = stone0.z + 1.25;
+  lookAt(game, stone0.x, stone0.z, stGy + 0.3);
+  const stoneRay = game.updateTargetRaycast();
+  assert.ok(stoneRay?.prompt.includes('화강암 돌 채굴 (HP'), `Stone prompt shows axe mining HP: ${stoneRay?.prompt}`);
+  assert.equal(game.performInteract(), null, 'Stone cannot be picked up directly with [E]');
+  for (let i = 0; i < 6 && !stone0.collected; i++) {
+    game.state.player.swingCooldown = 0;
+    game.performPrimarySwing();
+  }
+  assert.equal(stone0.collected, true, 'Granite stone shattered by axe swings');
+  stepSim(game, 1.0);
+  assert.equal(game.state.hearth.yardStonesCollected, 1, 'Stone shards auto-collected to yardStonesCollected');
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),

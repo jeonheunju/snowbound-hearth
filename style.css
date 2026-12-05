@@ -1057,3 +1057,49 @@ html, body {
 .settings-reset-confirm-btn:hover {
   background: #ff4d5a;
 }
+
+/* M2.5 크로스헤어 피드백 & 열원 3D 월드 플로팅 텍스트 */
+.crosshair-feedback {
+  margin-top: 6px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #ffad85;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92);
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.crosshair-feedback.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.world-float-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 14;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.world-float-text {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #fff6e0;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 10px rgba(255, 136, 0, 0.55);
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+.world-float-text.is-crit {
+  font-size: 1.24rem;
+  color: var(--gold);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 14px rgba(255, 183, 3, 0.85);
+}

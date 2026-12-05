@@ -555,6 +555,109 @@ class SoundEngine {
     this.playHeatWave();
     this.playChop(8);
   }
+
+  /**
+   * 돌/고철 광물 도끼 채굴 타격음 & 파쇄음 ('깡! 깡!')
+   */
+  playMineralStrike(propType = 'stone', isBreak = false) {
+    this.init();
+    if (!this.ctx || this.muted || !this.whiteNoiseBuffer) return;
+
+    const now = this.ctx.currentTime;
+    const jitter = 0.92 + Math.random() * 0.16;
+    const isScrap = propType === 'scrap';
+
+    // 고음 석재/금속 울림 ('깡!' 높은 bandpass 공명, 저음 사인파 없음)
+    const freqs = isScrap ? [2250 * jitter, 3450 * jitter] : [1850 * jitter, 2750 * jitter];
+    for (let i = 0; i < freqs.length; i++) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.whiteNoiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(freqs[i], now);
+      bp.Q.setValueAtTime(isScrap ? 10.5 : 5.5, now);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(isBreak ? 0.42 : 0.3, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (isScrap ? 0.14 : 0.075));
+      src.connect(bp);
+      bp.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(now, Math.random() * 0.4, isScrap ? 0.16 : 0.085);
+    }
+
+    // 표면 충돌 스냅
+    const click = this.ctx.createBufferSource();
+    click.buffer = this.whiteNoiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2900 * jitter, now);
+    const cGain = this.ctx.createGain();
+    cGain.gain.setValueAtTime(0.32, now);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.024);
+    click.connect(hp);
+    hp.connect(cGain);
+    cGain.connect(this.masterGain);
+    click.start(now, Math.random() * 0.5, 0.03);
+
+    if (isBreak) {
+      // 완파 시 돌/철 파편 부서지는 연쇄음
+      for (let k = 0; k < 3; k++) {
+        const t = now + 0.025 + k * 0.032;
+        const sh = this.ctx.createBufferSource();
+        sh.buffer = this.whiteNoiseBuffer;
+        const sBp = this.ctx.createBiquadFilter();
+        sBp.type = 'bandpass';
+        sBp.frequency.setValueAtTime((isScrap ? 3200 : 1550) * (0.9 + k * 0.18), t);
+        sBp.Q.setValueAtTime(isScrap ? 7.0 : 2.8, t);
+        const sGain = this.ctx.createGain();
+        sGain.gain.setValueAtTime(0.28, t);
+        sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+        sh.connect(sBp);
+        sBp.connect(sGain);
+        sGain.connect(this.masterGain);
+        sh.start(t, Math.random() * 0.4, 0.075);
+      }
+    }
+  }
+
+  /**
+   * 빗맞은 타격 / 현장 절단 튕김 사운드 (얕고 둔탁한 목재 튕김)
+   */
+  playGlanceBounce() {
+    this.init();
+    if (!this.ctx || this.muted || !this.whiteNoiseBuffer) return;
+
+    const now = this.ctx.currentTime;
+    const jitter = 0.92 + Math.random() * 0.16;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.whiteNoiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(340 * jitter, now);
+    bp.Q.setValueAtTime(2.4, now);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now, Math.random() * 0.5, 0.065);
+
+    const tap = this.ctx.createBufferSource();
+    tap.buffer = this.whiteNoiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(1100 * jitter, now + 0.015);
+    hp.Q.setValueAtTime(3.0, now + 0.015);
+    const tGain = this.ctx.createGain();
+    tGain.gain.setValueAtTime(0.12, now + 0.015);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    tap.connect(hp);
+    hp.connect(tGain);
+    tGain.connect(this.masterGain);
+    tap.start(now + 0.015, Math.random() * 0.5, 0.032);
+  }
 }
 
 export const audio = new SoundEngine();

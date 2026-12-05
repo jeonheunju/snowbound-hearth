@@ -67,6 +67,9 @@ export const BALANCE = Object.freeze({
     baseCritMult: 2.5,
     critMultPerLevel: 0.35,
     onBlockBonusMult: 1.25,
+    offGrainDamageMult: 0.65,
+    normalAngleMultiplier: 1.8,
+    stoneNodeHp: 22,
     baseFuelPerPiece: 4,
     fuelTierBase: 2.1,
     goldenLogResinBase: 8,
@@ -94,6 +97,9 @@ export const BALANCE = Object.freeze({
     overdriveChargePerLevel: 0.14,
     stokePulseDurationSec: 6.0,
     stokePulseMaxRadiusBonus: 0.18,
+    tossIntervalSec: 0.06,
+    flareDurationSec: 0.35,
+    flareFlameScale: 1.55,
   },
 
   beacon: {
@@ -365,6 +371,20 @@ export function getLineAngleDiffRad(angleA, angleB) {
 export function isCriticalSplit(aimAngle, grainAngle, critLevel = 0) {
   const halfWindowRad = getCritAngleWindowRad(critLevel) * 0.5;
   return getLineAngleDiffRad(aimAngle, grainAngle) <= halfWindowRad;
+}
+
+export function evaluateBlockSwingAccuracy(aimAngle, grainAngle, critLevel = 0) {
+  const halfWindowRad = getCritAngleWindowRad(critLevel) * 0.5;
+  const diff = getLineAngleDiffRad(aimAngle, grainAngle);
+  if (diff <= halfWindowRad) return 'crit';
+  if (diff <= halfWindowRad * BALANCE.chop.normalAngleMultiplier) return 'normal';
+  return 'glance';
+}
+
+export function getBlockSwingDamageMult(accuracy = 'normal') {
+  if (accuracy === 'crit') return 1.5;
+  if (accuracy === 'glance') return BALANCE.chop.offGrainDamageMult;
+  return 1.0;
 }
 
 export function getCritMultiplier(critLevel = 0, relicIds = []) {

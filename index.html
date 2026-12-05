@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=7" />
+  <link rel="stylesheet" href="./style.css?v=8" />
   <script type="importmap">
     {
       "imports": {
@@ -23,7 +23,9 @@
   <div class="crosshair-wrap">
     <div id="crosshair-dot" class="crosshair-dot"></div>
     <div id="crosshair-prompt" class="crosshair-prompt"></div>
+    <div id="crosshair-feedback" class="crosshair-feedback"></div>
   </div>
+  <div id="world-float-layer" class="world-float-layer" aria-hidden="true"></div>
   <div id="snow-wall-hint" class="snow-wall-hint">눈이 너무 깊습니다 — 화력을 높여 녹이세요</div>
   <div id="hearth-action-callout" class="hearth-action-callout" aria-live="polite"></div>
 
@@ -202,6 +204,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=7"></script>
+  <script type="module" src="./src/main.js?v=8"></script>
 </body>
 </html>

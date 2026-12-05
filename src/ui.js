@@ -10,15 +10,15 @@ import {
   getHearthStageSpec,
   getTotalHeatPower,
   getTotalHeatRadius,
-} from './data/balance.js?v=7';
+} from './data/balance.js?v=8';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=7';
-import { audio } from './audio.js?v=7';
+} from './data/upgrades.js?v=8';
+import { audio } from './audio.js?v=8';
 
 export class GameUI {
   constructor(game, callbacks = {}) {
@@ -53,6 +53,7 @@ export class GameUI {
 
     this.elCrosshairDot = document.getElementById('crosshair-dot');
     this.elCrosshairPrompt = document.getElementById('crosshair-prompt');
+    this.elCrosshairFeedback = document.getElementById('crosshair-feedback');
     this.elSnowWallHint = document.getElementById('snow-wall-hint');
     this.elHeatVignette = document.getElementById('screen-heat-vignette');
     this.elActionCallout = document.getElementById('hearth-action-callout');
@@ -331,6 +332,18 @@ export class GameUI {
     this._syncOverlayVisibility();
   }
 
+  showCrosshairFeedback(text, durationMs = 1400) {
+    if (!this.elCrosshairFeedback) return;
+    if (this._feedbackTimeout) {
+      clearTimeout(this._feedbackTimeout);
+    }
+    this.elCrosshairFeedback.textContent = text;
+    this.elCrosshairFeedback.classList.add('is-visible');
+    this._feedbackTimeout = setTimeout(() => {
+      this.elCrosshairFeedback?.classList.remove('is-visible');
+    }, durationMs);
+  }
+
   spawnBanner(text, isGold = false, durationMs = 1350) {
     if (!this.elToastLayer) return;
     const item = document.createElement('div');
@@ -344,7 +357,13 @@ export class GameUI {
   }
 
   handleGameEvent(ev) {
-    if (ev.type === 'round_split') {
+    if (ev.type === 'axe_bounce') {
+      this.showCrosshairFeedback(ev.message || '[E]로 들어 모탕으로 옮기세요');
+    } else if (ev.type === 'axe_hit') {
+      if (ev.isGlance) {
+        this.showCrosshairFeedback('결에 맞춰 찍으세요 (위력 -35%)');
+      }
+    } else if (ev.type === 'round_split') {
       if (ev.isCrit) {
         const resinTxt = ev.resinDrop > 0 ? ` · 황금 송진 +${ev.resinDrop}` : '';
         this.spawnBanner(`CRITICAL SPLIT! (${ev.pieceCount}조각${resinTxt})`, true);
@@ -395,6 +414,7 @@ export class GameUI {
       this._lastRelicKey = null;
       this._lastPendingRelicKey = null;
       this._stagnationNotifiedKey = null;
+      this.elCrosshairFeedback?.classList.remove('is-visible');
       this._syncProtoActiveButtons();
       this.renderRelicModal();
       this.renderDrawer();

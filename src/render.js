@@ -4,14 +4,16 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=7';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=8';
 import {
+  BALANCE,
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
   getHearthStageSpec,
   getTotalHeatRadius,
   isCriticalSplit,
-} from './data/balance.js?v=7';
+  evaluateBlockSwingAccuracy,
+} from './data/balance.js?v=8';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -99,11 +101,16 @@ export class GameRenderer {
 
     // 1인칭 타격 & 보행 피드백 상태
     this.walkBobPhase = 0;
-    this.swingAnim = { active: false, t: 0, duration: 0.34, hitstopTimer: 0 };
+    this.swingAnim = { active: false, t: 0, duration: 0.38, hitstopTimer: 0, isGlance: false };
     this.pitchKick = 0;
+    this.rollKick = 0;
+    this.hearthFlareTimer = 0;
     this.normalAccumSec = 0;
     this.steamAccumSec = 0;
     this.emberAccumSec = 0;
+    this.elWorldFloatLayer = document.getElementById('world-float-layer');
+    this.worldFloaters = [];
+    this._projVec = new THREE.Vector3();
 
     this._initSkyAndLights();
     this._initTerrainAndSnowMesh();
@@ -767,6 +774,10 @@ export class GameRenderer {
     this.roundMeshMap = new Map();
     this.propMeshMap = new Map();
     this.beaconMeshMap = new Map();
+    this.shardMeshMap = new Map();
+    this.shardStoneGeom = new THREE.DodecahedronGeometry(0.11, 0);
+    this.shardScrapGeom = new THREE.BoxGeometry(0.14, 0.08, 0.12);
+    this.matNotchCut = this._matteMat(0x28180c, { roughness: 0.96 });
 
     // 공유 머티리얼
     this.matBark = this._matteMat(PALETTE.pineBark, { roughness: 0.94 });
@@ -923,6 +934,24 @@ export class GameRenderer {
     trunk.position.y = 1.8 * scale;
     trunk.castShadow = true;
     upperPivot.add(trunk);
+
+    // 밑동 절단 흠집 (남은 HP 비율에 따라 깊어짐)
+    const notchPivot = new THREE.Group();
+    notchPivot.position.y = 0.68;
+    const notchDark = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36 * scale, 0.16, 0.34 * scale),
+      this.matNotchCut
+    );
+    notchDark.position.set(-0.14 * scale, 0, 0);
+    const notchRim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28 * scale, 0.08, 0.30 * scale),
+      this.matWoodInner
+    );
+    notchRim.position.set(-0.1 * scale, -0.05, 0);
+    notchPivot.add(notchDark, notchRim);
+    notchPivot.visible = false;
+    upperPivot.add(notchPivot);
+    root.userData.notchPivot = notchPivot;
 
     const needleMat = tree.isGoldenGiant ? this.matPineAncient : this.matPine;
     const tierLayers = tree.isGoldenGiant ? 4 : 3;
@@ -1083,12 +1112,32 @@ export class GameRenderer {
     crackGroup.visible = false;
     splitPivot.add(crackGroup);
 
-    // 윗면 결 가이드 라인 (splitPivot의 Z축 = 결 방향)
+    // 윗면 결 가이드 라인 + 타격 스위트스팟 (황금 옹이/결 포인트)
     const grainMat = new THREE.MeshBasicMaterial({ color: PALETTE.goldenResin, transparent: true, opacity: 0.85 });
-    const grainBar = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.78 * scale), grainMat);
+    const grainBar = new THREE.Mesh(new THREE.PlaneGeometry(0.055, 0.8 * scale), grainMat);
     grainBar.rotation.x = -Math.PI * 0.5;
     grainBar.position.y = h + 0.014;
     splitPivot.add(grainBar);
+
+    const sweetSpotMat = this._matteMat(PALETTE.goldenResin, {
+      roughness: 0.35,
+      emissive: PALETTE.goldenResin,
+      emissiveIntensity: 1.1,
+    });
+    const sweetSpotRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.115 * scale, 0.018 * scale, 6, 16),
+      sweetSpotMat
+    );
+    sweetSpotRing.rotation.x = Math.PI * 0.5;
+    sweetSpotRing.position.y = h + 0.02;
+    splitPivot.add(sweetSpotRing);
+
+    const sweetSpotDot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.052 * scale, 0.06 * scale, 0.022, 8),
+      sweetSpotMat
+    );
+    sweetSpotDot.position.y = h + 0.014;
+    splitPivot.add(sweetSpotDot);
 
     grp.userData.splitPivot = splitPivot;
     grp.userData.halfA = halfA;
@@ -1096,6 +1145,9 @@ export class GameRenderer {
     grp.userData.crackGroup = crackGroup;
     grp.userData.grainBar = grainBar;
     grp.userData.grainMat = grainMat;
+    grp.userData.sweetSpotRing = sweetSpotRing;
+    grp.userData.sweetSpotDot = sweetSpotDot;
+    grp.userData.sweetSpotMat = sweetSpotMat;
 
     this.scene.add(grp);
     return grp;
@@ -1177,18 +1229,36 @@ export class GameRenderer {
 
       const pivot = mesh.userData.upperPivot;
       const sapling = mesh.userData.saplingPivot;
+      const notchPivot = mesh.userData.notchPivot;
       if (tree.state === 'standing') {
         pivot.visible = true;
         if (sapling) sapling.visible = false;
-        const wobble = tree.hitFlash > 0 ? Math.sin(tree.hitFlash * 48) * 0.06 : 0;
-        pivot.rotation.set(wobble, 0, wobble * 0.7);
+        if (tree.hitFlash > 0) {
+          const decay = Math.min(1, tree.hitFlash / 0.36);
+          const osc = Math.sin((1 - decay) * Math.PI * 4.5) * 0.095 * decay;
+          const hDir = tree.hitDir || 0;
+          pivot.rotation.set(Math.sin(hDir) * osc, 0, -Math.cos(hDir) * osc);
+        } else {
+          pivot.rotation.set(0, 0, 0);
+        }
+        if (notchPivot) {
+          const treeDmg = Math.min(1, Math.max(0, 1 - tree.hp / Math.max(1, tree.maxHp)));
+          notchPivot.visible = treeDmg > 0.02;
+          if (notchPivot.visible) {
+            notchPivot.rotation.y = -(tree.hitDir || 0);
+            const s = 0.45 + treeDmg * 0.85;
+            notchPivot.scale.set(s, 0.4 + treeDmg * 1.1, s);
+          }
+        }
       } else if (tree.state === 'falling') {
         pivot.visible = true;
         if (sapling) sapling.visible = false;
+        if (notchPivot) notchPivot.visible = false;
         const ease = Math.min(1, tree.fallProgress * tree.fallProgress);
         pivot.rotation.set(0, -tree.fallDir, -ease * Math.PI * 0.48);
       } else {
         pivot.visible = false;
+        if (notchPivot) notchPivot.visible = false;
         if (sapling) {
           const prog = tree.regrowProgress || 0;
           sapling.visible = prog > 0.22;
@@ -1256,10 +1326,26 @@ export class GameRenderer {
         }
       }
 
-      const critReady = round.onBlock && isCriticalSplit(p.yaw, round.grainAngle, this.game.state.upgrades.crit_mastery);
+      const accuracy = round.onBlock
+        ? evaluateBlockSwingAccuracy(p.yaw, round.grainAngle, this.game.state.upgrades.crit_mastery)
+        : 'glance';
+      const critReady = accuracy === 'crit';
+      const normalReady = accuracy === 'normal';
       mesh.userData.grainBar.visible = Boolean(round.onBlock);
-      mesh.userData.grainMat.color.setHex(critReady ? 0xfff3b0 : PALETTE.goldenResin);
-      mesh.userData.grainMat.opacity = critReady ? 1.0 : 0.72;
+      mesh.userData.grainMat.color.setHex(critReady ? 0xfff3b0 : (normalReady ? PALETTE.goldenResin : 0x9c7b52));
+      mesh.userData.grainMat.opacity = critReady ? 1.0 : (normalReady ? 0.85 : 0.45);
+      if (mesh.userData.sweetSpotRing && mesh.userData.sweetSpotDot && mesh.userData.sweetSpotMat) {
+        mesh.userData.sweetSpotRing.visible = Boolean(round.onBlock);
+        mesh.userData.sweetSpotDot.visible = Boolean(round.onBlock);
+        if (round.onBlock) {
+          const spotCol = critReady ? 0xfff3b0 : (normalReady ? PALETTE.goldenResin : 0x8a6d45);
+          mesh.userData.sweetSpotMat.color.setHex(spotCol);
+          mesh.userData.sweetSpotMat.emissive.setHex(critReady ? 0xffd166 : (normalReady ? PALETTE.goldenResin : 0x3a2814));
+          mesh.userData.sweetSpotMat.emissiveIntensity = critReady ? 1.85 : (normalReady ? 0.95 : 0.25);
+          const pulseScale = critReady ? 1 + 0.14 * Math.sin(this.game.state.elapsedSec * 9) : 1.0;
+          mesh.userData.sweetSpotRing.scale.setScalar(pulseScale);
+        }
+      }
     }
     for (const [id, mesh] of this.roundMeshMap) {
       if (!activeRoundIds.has(id)) {
@@ -1304,9 +1390,37 @@ export class GameRenderer {
       }
       const snowD = this.game.snowGrid.getDepthAtWorld(prop.x, prop.z);
       mesh.visible = snowD < 0.78;
+      const gyProp = getGroundElevation(prop.x, prop.z);
+      const shake = prop.hitFlash > 0 ? Math.sin(prop.hitFlash * 55) * 0.06 : 0;
+      mesh.position.set(prop.x + shake, gyProp, prop.z - shake * 0.7);
+      mesh.rotation.z = shake * 1.2;
       if (mesh.userData.ring) {
         mesh.userData.ring.visible = prop.revealed;
         mesh.userData.ring.scale.setScalar(1 + 0.08 * Math.sin(this.game.state.elapsedSec * 5));
+      }
+    }
+
+    // 5-1. Mineral Shards (깨진 돌/고철 파편)
+    const shards = ents.mineralShards || [];
+    const activeShardIds = new Set();
+    for (const sh of shards) {
+      activeShardIds.add(sh.id);
+      let mesh = this.shardMeshMap.get(sh.id);
+      if (!mesh) {
+        const geom = sh.propType === 'scrap' ? this.shardScrapGeom : this.shardStoneGeom;
+        const mat = sh.propType === 'scrap' ? this.matScrap : this.matStone;
+        mesh = new THREE.Mesh(geom, mat);
+        mesh.castShadow = true;
+        this.scene.add(mesh);
+        this.shardMeshMap.set(sh.id, mesh);
+      }
+      mesh.position.set(sh.x, sh.y, sh.z);
+      mesh.rotation.set(sh.rotX, sh.rotY, 0);
+    }
+    for (const [id, mesh] of this.shardMeshMap) {
+      if (!activeShardIds.has(id)) {
+        this.scene.remove(mesh);
+        this.shardMeshMap.delete(id);
       }
     }
 
@@ -1341,33 +1455,65 @@ export class GameRenderer {
   }
 
   handleGameEvent(ev) {
-    if (ev.type === 'axe_whiff' || ev.type === 'axe_hit' || ev.type === 'round_split') {
+    if (ev.type === 'axe_whiff' || ev.type === 'axe_hit' || ev.type === 'axe_bounce' || ev.type === 'round_split' || ev.type === 'prop_broken') {
       this.swingAnim.active = true;
       this.swingAnim.t = 0;
-      if (ev.type === 'axe_hit' || ev.type === 'round_split') {
-        this.swingAnim.hitstopTimer = 0.035;
-        this.pitchKick = ev.isCrit ? -0.055 : -0.036;
+      this.swingAnim.isGlance = Boolean(ev.isGlance || ev.type === 'axe_bounce');
+      if (ev.type === 'axe_hit' || ev.type === 'round_split' || ev.type === 'prop_broken') {
+        this.swingAnim.hitstopTimer = ev.isGlance ? 0.02 : 0.04;
+        this.pitchKick = ev.isCrit ? -0.055 : (ev.isGlance ? -0.018 : -0.036);
+        this.rollKick = (ev.isCrit ? 1 : -1) * (ev.isCrit ? 0.022 : 0.012);
+      } else if (ev.type === 'axe_bounce') {
+        this.swingAnim.hitstopTimer = 0.025;
+        this.pitchKick = 0.02;
+        this.rollKick = -0.014;
       }
     }
 
     if (ev.type === 'axe_hit') {
       const isWoodSplit = ev.kind === 'round' || ev.kind === 'trunk';
-      const count = ev.kind === 'scrap' ? 8 : (isWoodSplit ? 14 : 10);
+      const isMineral = ev.kind === 'stone' || ev.kind === 'scrap';
+      const count = isMineral ? 12 : (isWoodSplit ? 14 : (ev.kind === 'tree' ? 12 : 10));
       for (let i = 0; i < count; i++) {
-        const col = ev.kind === 'scrap'
-          ? PALETTE.scrapRust
-          : (isWoodSplit && i % 3 === 0 ? PALETTE.pineBark : (i % 2 === 0 ? PALETTE.woodRing : PALETTE.woodInner));
+        let col = PALETTE.woodInner;
+        let gravity = -12;
+        if (isMineral) {
+          col = i % 2 === 0 ? 0xffd166 : (ev.kind === 'scrap' ? PALETTE.scrapRust : PALETTE.graniteStone);
+        } else if (isWoodSplit || ev.kind === 'tree') {
+          col = i % 3 === 0 ? PALETTE.pineBark : (i % 2 === 0 ? PALETTE.woodRing : PALETTE.woodInner);
+        }
+        const sparkBoost = isMineral && i % 2 === 0 ? 1.35 : 1.0;
+        const treeOutX = ev.kind === 'tree' ? -Math.cos(ev.hitDir || 0) * 1.4 : 0;
+        const treeOutZ = ev.kind === 'tree' ? -Math.sin(ev.hitDir || 0) * 1.4 : 0;
         this.spawnParticle({
           x: ev.x + (isWoodSplit ? (Math.random() - 0.5) * 0.16 : 0),
           y: ev.y,
           z: ev.z + (isWoodSplit ? (Math.random() - 0.5) * 0.16 : 0),
-          vx: (Math.random() - 0.5) * (isWoodSplit ? 4.4 : 3.4),
-          vy: (isWoodSplit ? 2.1 : 1.6) + Math.random() * 2.4,
-          vz: (Math.random() - 0.5) * (isWoodSplit ? 4.4 : 3.4),
-          gravity: -12,
+          vx: treeOutX + (Math.random() - 0.5) * (isWoodSplit || isMineral ? 4.4 : 3.4) * sparkBoost,
+          vy: (isWoodSplit || isMineral ? 2.2 : 1.6) + Math.random() * 2.5,
+          vz: treeOutZ + (Math.random() - 0.5) * (isWoodSplit || isMineral ? 4.4 : 3.4) * sparkBoost,
+          gravity,
           scale: isWoodSplit && i % 3 === 0 ? 0.56 : 0.72,
           maxLife: 0.45,
           color: col,
+        });
+      }
+    } else if (ev.type === 'prop_broken') {
+      const isScrap = ev.propType === 'scrap';
+      for (let i = 0; i < 18; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 2.0 + Math.random() * 3.8;
+        this.spawnParticle({
+          x: ev.x,
+          y: ev.y,
+          z: ev.z,
+          vx: Math.cos(ang) * spd,
+          vy: 2.4 + Math.random() * 2.8,
+          vz: Math.sin(ang) * spd,
+          gravity: -13,
+          scale: i % 2 === 0 ? 0.82 : 0.62,
+          maxLife: 0.55,
+          color: i % 2 === 0 ? 0xffd166 : (isScrap ? PALETTE.scrapRust : PALETTE.graniteStone),
         });
       }
     } else if (ev.type === 'round_split') {
@@ -1390,18 +1536,40 @@ export class GameRenderer {
         });
       }
     } else if (ev.type === 'piece_stoked') {
-      for (let i = 0; i < 6; i++) {
+      this.hearthFlareTimer = BALANCE.hearth.flareDurationSec;
+      const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
+      for (let i = 0; i < 14; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 0.6 + Math.random() * 2.2;
         this.spawnParticle({
-          x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.4,
-          y: getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z) + 0.75,
-          z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.4,
-          vx: (Math.random() - 0.5) * 1.4,
-          vy: 2.2 + Math.random() * 2.4,
-          vz: (Math.random() - 0.5) * 1.4,
-          gravity: 1.5,
-          scale: ev.isCrit ? 0.9 : 0.65,
-          maxLife: 0.65,
-          color: ev.isCrit ? PALETTE.goldenResin : PALETTE.fireMid,
+          x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.5,
+          y: hGy + 0.75,
+          z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.5,
+          vx: Math.cos(ang) * spd,
+          vy: 2.6 + Math.random() * 3.0,
+          vz: Math.sin(ang) * spd,
+          gravity: 1.2,
+          scale: ev.isCrit ? 1.05 : 0.72,
+          maxLife: 0.75,
+          color: ev.isCrit ? PALETTE.goldenResin : (i % 2 === 0 ? PALETTE.fireCore : PALETTE.fireMid),
+        });
+      }
+      if (this.elWorldFloatLayer) {
+        if (this.worldFloaters.length >= 24) {
+          const old = this.worldFloaters.shift();
+          old.el.remove();
+        }
+        const el = document.createElement('div');
+        el.className = `world-float-text${ev.isCrit ? ' is-crit' : ''}`;
+        el.textContent = `+${ev.firewoodGain} 장작`;
+        this.elWorldFloatLayer.appendChild(el);
+        this.worldFloaters.push({
+          el,
+          x: (ev.x ?? WORLD.hearthPos.x) + (Math.random() - 0.5) * 0.45,
+          y: ev.y ?? hGy + 1.25,
+          z: (ev.z ?? WORLD.hearthPos.z) + (Math.random() - 0.5) * 0.45,
+          life: 0,
+          maxLife: 0.95,
         });
       }
     } else if (ev.type === 'heat_wave_triggered' || ev.type === 'canister_exploded') {
@@ -1457,12 +1625,18 @@ export class GameRenderer {
         this.roundMeshMap,
         this.propMeshMap,
         this.beaconMeshMap,
+        this.shardMeshMap,
       ]) {
         for (const obj of map.values()) {
           this.scene.remove(obj);
         }
         map.clear();
       }
+      for (const f of this.worldFloaters) {
+        f.el.remove();
+      }
+      this.worldFloaters.length = 0;
+      this.hearthFlareTimer = 0;
       this.lastRenderedStage = -1;
       this.shockwaveAnim.active = false;
       this.shockwaveMesh.visible = false;
@@ -1485,24 +1659,36 @@ export class GameRenderer {
       this.pitchKick += (0 - this.pitchKick) * Math.min(1, dt * 16);
       if (Math.abs(this.pitchKick) < 0.0005) this.pitchKick = 0;
     }
+    if (this.rollKick !== 0) {
+      this.rollKick += (0 - this.rollKick) * Math.min(1, dt * 14);
+      if (Math.abs(this.rollKick) < 0.0004) this.rollKick = 0;
+    }
 
     this.camera.position.set(p.x, p.y + PLAYER.eyeHeight + bobY, p.z);
     this.camera.rotation.y = p.yaw - Math.PI;
     this.camera.rotation.x = p.pitch + this.pitchKick;
+    this.camera.rotation.z = this.rollKick;
 
-    // 도끼 스윙 애니메이션 (예비 -> 내려찍기 -> 히트스톱 0.035s -> 복귀)
+    // 도끼 3단계 비선형 스윙 모션: 예비(28%) -> 내려찍기(18% + 0.04s 히트스톱) -> 회수(54%)
     let swingRotX = 0;
     let swingRotZ = 0;
-    let swingPosZ = 0;
+    let swingPosX = 0;
     let swingPosY = 0;
+    let swingPosZ = 0;
+
+    const easeOutCubic = (u) => 1 - Math.pow(1 - u, 3);
+    const easeInCubic = (u) => u * u * u;
+    const easeInOutCubic = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
 
     if (this.swingAnim.active) {
       if (this.swingAnim.hitstopTimer > 0) {
         this.swingAnim.hitstopTimer -= dt;
-        swingRotX = -1.05;
-        swingRotZ = 0.35;
-        swingPosZ = -0.14;
-        swingPosY = -0.06;
+        const glanceScale = this.swingAnim.isGlance ? 0.65 : 1.0;
+        swingRotX = -1.12 * glanceScale;
+        swingRotZ = 0.44 * glanceScale;
+        swingPosX = -0.14 * glanceScale;
+        swingPosY = -0.07 * glanceScale;
+        swingPosZ = -0.16 * glanceScale;
       } else {
         this.swingAnim.t += dt / this.swingAnim.duration;
         if (this.swingAnim.t >= 1) {
@@ -1510,29 +1696,38 @@ export class GameRenderer {
           this.swingAnim.t = 0;
         } else {
           const t = this.swingAnim.t;
-          if (t < 0.25) {
-            const u = t / 0.25;
-            swingRotX = u * 0.42;
-            swingPosY = u * 0.08;
-          } else if (t < 0.5) {
-            const u = (t - 0.25) / 0.25;
-            swingRotX = 0.42 - u * 1.48;
-            swingRotZ = u * 0.35;
-            swingPosZ = -u * 0.14;
-            swingPosY = 0.08 - u * 0.14;
+          if (t < 0.28) {
+            // 1) Wind-up (28%): 우상단으로 묵직하게 들어 올리며 손목 젖힘
+            const u = easeOutCubic(t / 0.28);
+            swingRotX = u * 0.54;
+            swingRotZ = -u * 0.24;
+            swingPosX = u * 0.085;
+            swingPosY = u * 0.115;
+            swingPosZ = u * 0.04;
+          } else if (t < 0.46) {
+            // 2) Strike (18%): 대각선 급가속 스윙
+            const u = easeInCubic((t - 0.28) / 0.18);
+            swingRotX = 0.54 - u * 1.66;
+            swingRotZ = -0.24 + u * 0.68;
+            swingPosX = 0.085 - u * 0.225;
+            swingPosY = 0.115 - u * 0.185;
+            swingPosZ = 0.04 - u * 0.2;
           } else {
-            const u = (t - 0.5) / 0.5;
-            swingRotX = -1.06 * (1 - u);
-            swingRotZ = 0.35 * (1 - u);
-            swingPosZ = -0.14 * (1 - u);
-            swingPosY = -0.06 * (1 - u);
+            // 3) Recovery (54%): 묵직하게 기본 자세로 복귀
+            const u = easeInOutCubic((t - 0.46) / 0.54);
+            const k = 1 - u;
+            swingRotX = -1.12 * k;
+            swingRotZ = 0.44 * k;
+            swingPosX = -0.14 * k;
+            swingPosY = -0.07 * k;
+            swingPosZ = -0.16 * k;
           }
         }
       }
     }
 
     this.axeViewGroup.position.set(
-      this.axeBasePos.x + bobX * 0.7,
+      this.axeBasePos.x + bobX * 0.7 + swingPosX,
       this.axeBasePos.y + bobY * 0.8 + swingPosY,
       this.axeBasePos.z + swingPosZ
     );
@@ -1550,17 +1745,17 @@ export class GameRenderer {
       this.axeWingMesh.material = this.axeHeadMesh.material;
     }
 
-    // 원목 어깨 운반 뷰모델
+    // 원목 어깨 운반 뷰모델 (시야 개방형 우측 가장자리)
     this.trunkViewGroup.visible = p.carryTrunks.length > 0;
     if (this.trunkViewGroup.visible) {
-      this.trunkViewGroup.position.set(0.42 + bobX * 0.9, -0.24 + bobY * 1.1, -0.45);
+      this.trunkViewGroup.position.set(0.52 + bobX * 0.8, -0.32 + bobY * 0.9, -0.52);
     }
 
-    // 땔감 다발 / 토막 뷰모델
+    // 땔감 다발 / 토막 뷰모델 (시야 개방형 좌측 가장자리)
     const woodCnt = p.carryFirewood.length;
     this.bundleViewGroup.visible = woodCnt > 0;
     if (woodCnt > 0) {
-      this.bundleViewGroup.position.set(-0.34 + bobX * 0.8, -0.35 + bobY * 0.9, -0.48);
+      this.bundleViewGroup.position.set(-0.44 + bobX * 0.7, -0.41 + bobY * 0.8, -0.54);
       for (let i = 0; i < this.bundleWedgeMeshes.length; i++) {
         this.bundleWedgeMeshes[i].visible = i < woodCnt;
       }
@@ -1569,7 +1764,7 @@ export class GameRenderer {
       const hasCarryRound = (p.carryRounds?.length || 0) > 0 && woodCnt === 0;
       this.roundViewGroup.visible = hasCarryRound;
       if (hasCarryRound) {
-        this.roundViewGroup.position.set(-0.34 + bobX * 0.8, -0.32 + bobY * 0.9, -0.46);
+        this.roundViewGroup.position.set(-0.38 + bobX * 0.7, -0.38 + bobY * 0.8, -0.52);
       }
     }
   }
@@ -1611,21 +1806,27 @@ export class GameRenderer {
       }
     }
 
+    if (this.hearthFlareTimer > 0) {
+      this.hearthFlareTimer = Math.max(0, this.hearthFlareTimer - clampedDt);
+    }
+    const flareNorm = this.hearthFlareTimer / Math.max(0.01, BALANCE.hearth.flareDurationSec);
+    const flareScale = 1 + (BALANCE.hearth.flareFlameScale - 1) * Math.sin(flareNorm * Math.PI * 0.5);
+
     const stageSpec = getHearthStageSpec(stage);
     const fuelRatio = Math.min(1, Math.max(0, state.hearth.currentFuel / stageSpec.maxFuel));
     const isWave = state.hearth.heatWaveTimer > 0;
     const tSec = state.elapsedSec;
     const pulse = 1 + 0.08 * Math.sin(tSec * 11.5) + 0.05 * Math.cos(tSec * 17.3);
 
-    // 비대칭 5겹 불꽃 애니메이션: 높이는 상한(0.68 ~ 1.06)으로 억제하고 수평 퍼짐·밀도·엠버 발광을 강화
-    const spreadScale = (0.82 + 0.56 * fuelRatio + (stage - 1) * 0.1) * (isWave ? 1.28 : 1.0);
-    const heightScale = Math.min(1.06, (0.68 + 0.34 * fuelRatio + (stage - 1) * 0.05) * (isWave ? 1.15 : 1.0));
+    // 비대칭 5겹 불꽃 애니메이션 + 장작 투입 0.35초 1.55x 순간 점화(Flare)
+    const spreadScale = (0.82 + 0.56 * fuelRatio + (stage - 1) * 0.1) * (isWave ? 1.28 : 1.0) * flareScale;
+    const heightScale = Math.min(1.06, (0.68 + 0.34 * fuelRatio + (stage - 1) * 0.05) * (isWave ? 1.15 : 1.0)) * flareScale;
     this.flameGroup.visible = stage <= 2;
     this.emberBedGroup.visible = stage <= 2;
 
     if (stage <= 2) {
       for (let i = 0; i < this.emberMats.length; i++) {
-        this.emberMats[i].emissiveIntensity = (1.2 + 1.6 * fuelRatio + 0.25 * Math.sin(tSec * 6.5 + i)) * (isWave ? 1.4 : 1.0);
+        this.emberMats[i].emissiveIntensity = (1.2 + 1.6 * fuelRatio + 0.25 * Math.sin(tSec * 6.5 + i)) * (isWave ? 1.4 : 1.0) * (1 + 0.5 * flareNorm);
       }
       for (let i = 0; i < this.flameLayers.length; i++) {
         const { mesh, def } = this.flameLayers[i];
@@ -1648,7 +1849,7 @@ export class GameRenderer {
       state.hearth.currentFuel,
       state.hearth.stokePulseTimer
     );
-    this.hearthLight.intensity = (3.4 + fuelRatio * 3.4 + stage * 0.7) * (isWave ? 1.55 : 1.0) * pulse;
+    this.hearthLight.intensity = (3.4 + fuelRatio * 3.4 + stage * 0.7) * (isWave ? 1.55 : 1.0) * pulse * (1 + 0.85 * flareNorm);
     this.hearthLight.distance = Math.max(15, rTotal * 2.25);
     this.heatRadiusRing.scale.setScalar(rTotal);
 
@@ -1758,6 +1959,34 @@ export class GameRenderer {
       this.particleInstanced.instanceMatrix.needsUpdate = true;
       if (this.particleInstanced.instanceColor) {
         this.particleInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    // 7. 열원 상단 3D 월드 연동 플로팅 텍스트 투영 업데이트
+    if (this.worldFloaters.length > 0) {
+      this.camera.updateMatrixWorld();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      for (let i = this.worldFloaters.length - 1; i >= 0; i--) {
+        const f = this.worldFloaters[i];
+        f.life += clampedDt;
+        if (f.life >= f.maxLife) {
+          f.el.remove();
+          this.worldFloaters.splice(i, 1);
+          continue;
+        }
+        f.y += clampedDt * 0.85;
+        this._projVec.set(f.x, f.y, f.z).project(this.camera);
+        if (this._projVec.z > 1) {
+          f.el.style.display = 'none';
+          continue;
+        }
+        const sx = (this._projVec.x * 0.5 + 0.5) * vw;
+        const sy = (-this._projVec.y * 0.5 + 0.5) * vh;
+        const alpha = 1 - Math.pow(f.life / f.maxLife, 1.8);
+        f.el.style.display = 'block';
+        f.el.style.opacity = alpha.toFixed(3);
+        f.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
       }
     }
 
