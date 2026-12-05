@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=8';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=9';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -13,7 +13,7 @@ import {
   getTotalHeatRadius,
   isCriticalSplit,
   evaluateBlockSwingAccuracy,
-} from './data/balance.js?v=8';
+} from './data/balance.js?v=9';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -585,26 +585,103 @@ export class GameRenderer {
     this.stageMeshes[4] = s4;
     this.hearthRoot.add(s4);
 
-    // Stage 4+ 전용 모루 & 망치 거점 (WORLD.anvilPos)
+    // 전 단계 상시 노출 3D '강화소(나무 지붕/작업대 + 무쇠 모루 + 도구 거치대 + 랜턴 불빛)' (WORLD.anvilPos)
     const anvilGy = getGroundElevation(WORLD.anvilPos.x, WORLD.anvilPos.z);
     this.anvilGroup = new THREE.Group();
     this.anvilGroup.position.set(WORLD.anvilPos.x, anvilGy, WORLD.anvilPos.z);
-    const anvilStump = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 0.48, 10), charWoodMat);
+    this.anvilGroup.rotation.y = 0.42;
+
+    const benchTimberMat = this._matteMat(0x5c3e2a, { roughness: 0.91 });
+    const benchTopMat = this._matteMat(0x7c5333, { roughness: 0.87 });
+    const rackWoodMat = this._matteMat(0x472f20, { roughness: 0.93 });
+    const roofTimberMat = this._matteMat(0x4e3525, { roughness: 0.92 });
+    const roofSnowCapMat = this._matteMat(PALETTE.snowSun, { roughness: 0.88 });
+    const lanternGlowMat = this._matteMat(PALETTE.goldenResin, {
+      roughness: 0.25,
+      emissive: PALETTE.goldenResin,
+      emissiveIntensity: 1.85,
+    });
+
+    // 1) 나무 기둥 4개 + 지붕 + 눈 덮인 처마
+    for (const [px, pz] of [[-0.92, -0.66], [0.92, -0.66], [-0.92, 0.66], [0.92, 0.66]]) {
+      const h = pz < 0 ? 2.15 : 2.35;
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, h, 0.12), rackWoodMat);
+      post.position.set(px, h * 0.5, pz);
+      post.castShadow = true;
+      this.anvilGroup.add(post);
+    }
+    const roofGroup = new THREE.Group();
+    roofGroup.position.set(0, 2.28, 0);
+    roofGroup.rotation.x = 0.14;
+    const roofBoard = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.14, 1.72), roofTimberMat);
+    roofBoard.castShadow = true;
+    const roofSnow = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.08, 1.56), roofSnowCapMat);
+    roofSnow.position.y = 0.1;
+    roofGroup.add(roofBoard, roofSnow);
+    this.anvilGroup.add(roofGroup);
+
+    // 2) 중앙 목재 작업대 (좌측)
+    const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.12, 0.68), benchTopMat);
+    tableTop.position.set(-0.3, 0.78, -0.14);
+    tableTop.castShadow = true;
+    tableTop.receiveShadow = true;
+    this.anvilGroup.add(tableTop);
+    for (const [lx, lz] of [[-0.78, -0.4], [0.18, -0.4], [-0.78, 0.12], [0.18, 0.12]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.74, 0.1), benchTimberMat);
+      leg.position.set(lx, 0.37, lz);
+      leg.castShadow = true;
+      this.anvilGroup.add(leg);
+    }
+    const blueprint = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 0.32), this._matteMat(0xdce6f2));
+    blueprint.position.set(-0.42, 0.85, -0.12);
+    blueprint.rotation.y = 0.18;
+    const tongs = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 0.08), castIronMat);
+    tongs.position.set(-0.02, 0.86, -0.05);
+    tongs.rotation.y = -0.35;
+    this.anvilGroup.add(blueprint, tongs);
+
+    // 3) 뒷면 도구 거치대 & 여분 도끼
+    const rackBar = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.08, 0.08), rackWoodMat);
+    rackBar.position.set(0, 1.52, -0.62);
+    const spareAxeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.68, 6), benchTopMat);
+    spareAxeHandle.position.set(-0.42, 1.38, -0.56);
+    spareAxeHandle.rotation.z = 0.18;
+    const spareAxeHead = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.04), castIronMat);
+    spareAxeHead.position.set(-0.49, 1.62, -0.56);
+    this.anvilGroup.add(rackBar, spareAxeHandle, spareAxeHead);
+
+    // 4) 우측 전면 무쇠 모루 & 망치
+    const anvilSubGroup = new THREE.Group();
+    anvilSubGroup.position.set(0.56, 0, 0.22);
+    const anvilStump = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.48, 10), charWoodMat);
     anvilStump.position.y = 0.24;
     anvilStump.castShadow = true;
-    const anvilBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.34), castIronMat);
-    anvilBody.position.y = 0.6;
+    const anvilBody = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.32), castIronMat);
+    anvilBody.position.y = 0.59;
     anvilBody.castShadow = true;
-    const anvilHorn = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 6), castIronMat);
+    const anvilHorn = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.32, 6), castIronMat);
     anvilHorn.rotation.z = Math.PI * 0.5;
-    anvilHorn.position.set(-0.46, 0.62, 0);
+    anvilHorn.position.set(-0.42, 0.61, 0);
     const hammerHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.42, 6), this._matteMat(0x7c5333));
-    hammerHandle.position.set(0.12, 0.78, 0.08);
+    hammerHandle.position.set(0.12, 0.76, 0.06);
     hammerHandle.rotation.z = 0.85;
     const hammerHead = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.1), castIronMat);
-    hammerHead.position.set(-0.04, 0.86, 0.08);
-    this.anvilGroup.add(anvilStump, anvilBody, anvilHorn, hammerHandle, hammerHead);
-    this.anvilGroup.visible = false;
+    hammerHead.position.set(-0.04, 0.84, 0.06);
+    anvilSubGroup.add(anvilStump, anvilBody, anvilHorn, hammerHandle, hammerHead);
+    this.anvilGroup.add(anvilSubGroup);
+
+    // 5) 처마 앞 작은 랜턴 & 따뜻한 안내 점광원
+    const lanternChain = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.28, 5), castIronMat);
+    lanternChain.position.set(-0.82, 2.08, 0.68);
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.1, 6), castIronMat);
+    lanternCap.position.set(-0.82, 1.94, 0.68);
+    const lanternGlass = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.14), lanternGlowMat);
+    lanternGlass.position.set(-0.82, 1.82, 0.68);
+    const forgeLight = new THREE.PointLight(PALETTE.goldenResin, 1.45, 7.5, 1.8);
+    forgeLight.position.set(-0.82, 1.78, 0.68);
+    this.anvilGroup.add(lanternChain, lanternCap, lanternGlass, forgeLight);
+
+    this.anvilGroup.visible = true;
     this.scene.add(this.anvilGroup);
 
     // Stage 5: 산업용 증기 보일러 용광로 (압력 탱크 + 구리 파이프라인 + 압력계 + 붉은 화구)
@@ -1793,7 +1870,7 @@ export class GameRenderer {
       this.lastRenderedStage = stage;
     }
     if (this.anvilGroup) {
-      this.anvilGroup.visible = stage >= 4;
+      this.anvilGroup.visible = true;
     }
     if (this.gateIceWallMesh && this.gateIceWallMat) {
       const iceRatio = state.world.gateIceRatio ?? 1.0;

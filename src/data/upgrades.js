@@ -3,7 +3,7 @@
  * Reference: docs/01_GAME_DESIGN_AND_AGY_SPEC.md, docs/02_BALANCE_AND_FORMULAS.md
  */
 
-import { calcExponentialCost } from './balance.js?v=8';
+import { calcExponentialCost } from './balance.js?v=9';
 
 export const UPGRADE_TABS = Object.freeze([
   { id: 'axe', label: '도끼 & 운반', subLabel: 'AXE & HAUL' },
@@ -15,8 +15,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'axe_power',
     tab: 'axe',
+    icon: 'axe',
     name: '도끼 날 단련',
-    desc: '스윙 위력과 속도가 상승해 나무와 토막, 고철을 더 빠르게 찍어냅니다.',
+    desc: '도끼 위력·공속 강화',
     primaryCurrency: 'scrap',
     secondaryCurrency: 'steel',
     baseCost: 12,
@@ -26,8 +27,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'split_tier',
     tab: 'axe',
+    icon: 'split',
     name: '다중 쐐기 분할',
-    desc: '토막을 1회 가격 시 2 → 4(십자) → 6 → 8(피자) → 다단 조각으로 갈라냅니다.',
+    desc: '장작 분할 조각 증가',
     primaryCurrency: 'scrap',
     secondaryCurrency: 'steel',
     baseCost: 35,
@@ -37,8 +39,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'haul_capacity',
     tab: 'axe',
+    icon: 'haul',
     name: '장작 바구니 & 운반 썰매',
-    desc: '한 번에 드는 땔감·원목 용량과 근접 수거 반경이 커지고 운반 페널티가 줄어듭니다.',
+    desc: '운반 용량·수거 반경 확장',
     primaryCurrency: 'firewood',
     secondaryCurrency: 'scrap',
     baseCost: 25,
@@ -48,8 +51,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'boot_speed',
     tab: 'axe',
+    icon: 'boot',
     name: '설원 방한 장화',
-    desc: '설산 도보 이동 속도가 레벨당 +8% 빨라집니다.',
+    desc: '설원 도보 이동 가속',
     primaryCurrency: 'firewood',
     secondaryCurrency: 'resin',
     baseCost: 30,
@@ -59,8 +63,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'crit_mastery',
     tab: 'axe',
+    icon: 'crit',
     name: '나무결 정밀 감각',
-    desc: '결 크리티컬 허용 각도(+2.5°)와 화력 배율(+0.35x)이 상승합니다.',
+    desc: '결 각도·화력 배율 증가',
     primaryCurrency: 'resin',
     secondaryCurrency: null,
     baseCost: 8,
@@ -70,8 +75,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'heat_output',
     tab: 'hearth',
+    icon: 'flame',
     name: '화실 통풍구 개량',
-    desc: '열원의 총 열출력(P_total)이 레벨당 +18% 상승해 눈벽을 더 빨리 녹입니다.',
+    desc: '열원 화력(P) 강화',
     primaryCurrency: 'firewood',
     secondaryCurrency: null,
     baseCost: 40,
@@ -81,8 +87,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'heat_radius',
     tab: 'hearth',
+    icon: 'radius',
     name: '복사열 반사판',
-    desc: '열원의 해빙 반경(R_total)이 레벨당 +8% 확장됩니다.',
+    desc: '해빙 반경(R) 확장',
     primaryCurrency: 'firewood',
     secondaryCurrency: 'resin',
     baseCost: 60,
@@ -92,8 +99,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'overdrive_charge',
     tab: 'hearth',
+    icon: 'wave',
     name: '송진 과열 촉매',
-    desc: '장작 투입 시 폭염 파동([Q]) 게이지 충전 속도가 증가합니다.',
+    desc: '폭염 게이지 충전 가속',
     primaryCurrency: 'resin',
     secondaryCurrency: null,
     baseCost: 10,
@@ -103,8 +111,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'beacon_cap',
     tab: 'hearth',
+    icon: 'beacon',
     name: '간이 화톳불 비콘',
-    desc: '설산 길목에 [B]로 설치 가능한 안전 영토 비콘 수와 보호 반경이 증가합니다.',
+    desc: '비콘 한도·반경 증가',
     primaryCurrency: 'scrap',
     secondaryCurrency: 'steel',
     baseCost: 30,
@@ -114,8 +123,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'tree_regrow',
     tab: 'automation',
+    icon: 'tree',
     name: '해빙토 침엽수 순환',
-    desc: '눈이 녹은 흙 위에서 새 침엽수가 자라나는 속도가 빨라집니다.',
+    desc: '침엽수 자연 재생 가속',
     primaryCurrency: 'firewood',
     secondaryCurrency: 'resin',
     baseCost: 50,
@@ -125,8 +135,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'auto_wedge',
     tab: 'automation',
+    icon: 'wedge',
     name: '자동 쐐기 제재기',
-    desc: '모탕 위 토막을 주기적으로 자동 분할합니다. (거대 황금 고목 제외)',
+    desc: '모탕 토막 자동 분할',
     primaryCurrency: 'steel',
     secondaryCurrency: null,
     baseCost: 10,
@@ -136,8 +147,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'auto_cart',
     tab: 'automation',
+    icon: 'cart',
     name: '레일 장작 수레',
-    desc: '바닥 땔감을 자동으로 수거해 열원에 투입합니다.',
+    desc: '바닥 땔감 자동 투입',
     primaryCurrency: 'scrap',
     secondaryCurrency: 'steel',
     baseCost: 25,
@@ -147,8 +159,9 @@ export const UPGRADES = Object.freeze([
   {
     id: 'dozer_power',
     tab: 'automation',
+    icon: 'dozer',
     name: '제설 불도저 출력 강화',
-    desc: '지정한 구역의 깊은 눈벽을 밀어내는 제설 속도가 증가합니다.',
+    desc: '불도저 제설 출력 강화',
     primaryCurrency: 'steel',
     secondaryCurrency: null,
     baseCost: 25,

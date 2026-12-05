@@ -3,11 +3,11 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=8';
-import { GameRenderer } from './render.js?v=8';
-import { GameUI } from './ui.js?v=8';
-import { audio } from './audio.js?v=8';
-import { PLAYER } from './config.js?v=8';
+import { GameController } from './game.js?v=9';
+import { GameRenderer } from './render.js?v=9';
+import { GameUI } from './ui.js?v=9';
+import { audio } from './audio.js?v=9';
+import { PLAYER } from './config.js?v=9';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -105,20 +105,19 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && ui.settingsModalOpen) {
-    ui.toggleSettings(false);
-    return;
-  }
-
-  if (ui.isModalOpen()) return;
-
-  if (e.code === 'Tab') {
+  if (e.code === 'Escape') {
     e.preventDefault();
-    ui.toggleDrawer();
+    if (ui.drawerOpen) {
+      ui.toggleDrawer(false);
+    } else if (ui.settingsModalOpen) {
+      ui.toggleSettings(false);
+    } else if (!ui.isModalOpen()) {
+      ui.toggleSettings(true);
+    }
     return;
   }
 
-  if (ui.drawerOpen) return;
+  if (ui.isModalOpen() || ui.drawerOpen) return;
 
   switch (e.code) {
     case 'KeyW':
@@ -160,18 +159,6 @@ window.addEventListener('keydown', (e) => {
       if (game.placeBeacon()) {
         audio.playForgeClang();
       }
-      break;
-    case 'Digit1':
-      game.setPrototypeSplitOverride(0);
-      ui._syncProtoActiveButtons();
-      break;
-    case 'Digit2':
-      game.setPrototypeSplitOverride(1);
-      ui._syncProtoActiveButtons();
-      break;
-    case 'Digit3':
-      game.setPrototypeSplitOverride(3);
-      ui._syncProtoActiveButtons();
       break;
     default:
       break;
@@ -280,6 +267,11 @@ function animate(now) {
       if (document.pointerLockElement) document.exitPointerLock();
     } else if (ev.type === 'game_escaped') {
       audio.playForgeClang();
+      swingHeld = false;
+      fallbackDragLook = false;
+      input.forward = input.backward = input.left = input.right = input.sprint = input.jump = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else if (ev.type === 'open_forge_modal') {
       swingHeld = false;
       fallbackDragLook = false;
       input.forward = input.backward = input.left = input.right = input.sprint = input.jump = false;

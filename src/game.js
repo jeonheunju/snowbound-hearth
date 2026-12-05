@@ -37,9 +37,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=8';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=8';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=8';
+} from './data/balance.js?v=9';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=9';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=9';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 
@@ -100,6 +100,8 @@ export function createInitialState() {
     world: {
       unlockedZone: 1,
       thawRatio: 0,
+      remainingSnowAreaM2: 0,
+      totalSnowAreaM2: 0,
       gateIceRatio: 1.0,
       escaped: false,
       blizzardTimer: 240,
@@ -151,6 +153,7 @@ export class SnowGridModel {
     this.count = this.cols * this.rows;
     this.halfSize = WORLD.fieldSize * 0.5;
     this.cellSize = WORLD.fieldSize / WORLD.gridSegments;
+    this.cellAreaM2 = this.cellSize * this.cellSize;
 
     this.depth = new Float32Array(this.count);
     this.initialDepth = new Float32Array(this.count);
@@ -282,6 +285,28 @@ export class SnowGridModel {
       }
     }
     return Math.min(1, Math.max(0, thawedSum / this.playableIndices.length));
+  }
+
+  /**
+   * 전체 설원 면적(m2) 대비 남아있는 눈 면적(m2) 계산
+   */
+  getSnowAreaStats() {
+    if (!this.playableIndices || this.playableIndices.length === 0) {
+      return { remainingAreaM2: 0, totalAreaM2: 0 };
+    }
+    const totalAreaM2 = this.playableIndices.length * this.cellAreaM2;
+    let remainingSum = 0;
+    for (let k = 0; k < this.playableIndices.length; k++) {
+      const idx = this.playableIndices[k];
+      const initD = this.initialDepth[idx];
+      if (initD > 0.001) {
+        remainingSum += Math.min(1, this.depth[idx] / initD);
+      }
+    }
+    return {
+      remainingAreaM2: remainingSum * this.cellAreaM2,
+      totalAreaM2,
+    };
   }
 
   /**
@@ -483,6 +508,16 @@ export class GameController {
     this.state.entities.trees = seeded.trees;
     this.state.entities.props = seeded.props;
     this.nextEntityId = seeded.nextId;
+    this._syncWorldSnowStats();
+  }
+
+  _syncWorldSnowStats() {
+    const thawRatio = this.snowGrid.getThawRatio();
+    const { remainingAreaM2, totalAreaM2 } = this.snowGrid.getSnowAreaStats();
+    this.state.world.thawRatio = thawRatio;
+    this.state.world.remainingSnowAreaM2 = remainingAreaM2;
+    this.state.world.totalSnowAreaM2 = totalAreaM2;
+    return thawRatio;
   }
 
   consumeEvents() {
@@ -577,12 +612,10 @@ export class GameController {
       return true;
     }
 
-    // Stage 4+ 모루(Anvil) 반경
-    if (this.state.hearth.stage >= 4) {
-      const aDist = Math.hypot(nx - WORLD.anvilPos.x, nz - WORLD.anvilPos.z);
-      if (aDist < r + 0.48 && aDist <= Math.hypot(curX - WORLD.anvilPos.x, curZ - WORLD.anvilPos.z)) {
-        return true;
-      }
+    // 앞마당 3D 강화소(모루/작업대) 반경 — 전 단계 상시 충돌
+    const aDist = Math.hypot(nx - WORLD.anvilPos.x, nz - WORLD.anvilPos.z);
+    if (aDist < 1.05 && aDist <= Math.hypot(curX - WORLD.anvilPos.x, curZ - WORLD.anvilPos.z)) {
+      return true;
     }
 
     // Zone 4 산문 만년설 빙벽 (해빙 전까지 산문 통과 차단)
@@ -634,9 +667,7 @@ export class GameController {
     const hearthR = (this.state.hearth.stage >= 3 ? 1.12 : 0.65) + PLAYER.radius;
     pushAway(WORLD.hearthPos.x, WORLD.hearthPos.z, hearthR);
     pushAway(WORLD.blockPos.x, WORLD.blockPos.z, 1.05);
-    if (this.state.hearth.stage >= 4) {
-      pushAway(WORLD.anvilPos.x, WORLD.anvilPos.z, PLAYER.radius + 0.48);
-    }
+    pushAway(WORLD.anvilPos.x, WORLD.anvilPos.z, 1.05);
 
     for (const tree of this.state.entities.trees) {
       if (tree.state !== 'standing') continue;
@@ -823,22 +854,23 @@ export class GameController {
       }
     }
 
-    if (this.state.hearth.stage >= 4) {
-      const aGy = getGroundElevation(WORLD.anvilPos.x, WORLD.anvilPos.z);
-      const tAnvil = raySphereHit(
-        ox, oy, oz, dx, dy, dz,
-        WORLD.anvilPos.x, aGy + 0.52, WORLD.anvilPos.z,
-        0.95, reach
-      );
-      if (tAnvil < bestScore) {
-        bestScore = tAnvil;
-        bestTarget = {
-          kind: 'smelt',
-          id: 'anvil',
-          dist: tAnvil,
-          prompt: `[E] 모루 강철 주괴 제련 (고철 ${smeltRecipe.scrapCost} · 연료 ${smeltRecipe.fuelCost} → 강철 +1)`,
-        };
-      }
+    // 1-1. 앞마당 3D 강화소(모루/작업대) — 전 단계 상시 [E] 상호작용
+    const aGy = getGroundElevation(WORLD.anvilPos.x, WORLD.anvilPos.z);
+    const tForge = raySphereHit(
+      ox, oy, oz, dx, dy, dz,
+      WORLD.anvilPos.x, aGy + 0.95, WORLD.anvilPos.z,
+      1.25, reach
+    );
+    if (tForge < bestScore) {
+      bestScore = tForge;
+      bestTarget = {
+        kind: 'forge_station',
+        id: 'forge_station',
+        dist: tForge,
+        prompt: this.state.hearth.stage >= 4
+          ? '[E] 강화소 열기 (장비·열원 개축·강철 제련)'
+          : '[E] 강화소 열기 (장비·열원 개축)',
+      };
     }
 
     // 2. 모탕 위 토막 / 모탕 위 원목 / 빈 모탕 배치
@@ -1038,7 +1070,7 @@ export class GameController {
     const steelTier = this.state.hearth.stage >= 4 ? 1 : 0;
     const damage = getAxePower(this.state.upgrades.axe_power, steelTier, this.state.relics);
 
-    if (!target || target.kind === 'hearth' || target.kind === 'hearth_rebuild' || target.kind === 'smelt' || target.kind === 'block' || target.kind === 'woodPiece' || target.kind === 'drop_hint') {
+    if (!target || target.kind === 'hearth' || target.kind === 'hearth_rebuild' || target.kind === 'forge_station' || target.kind === 'smelt' || target.kind === 'block' || target.kind === 'woodPiece' || target.kind === 'drop_hint') {
       this.events.push({ type: 'axe_whiff' });
       return { hit: false };
     }
@@ -1553,6 +1585,12 @@ export class GameController {
       });
       this.events.push({ type: 'firewood_tossed', count: batch.length });
       return { action: 'feed_hearth', count: batch.length };
+    }
+
+    // 1-1. 앞마당 3D 강화소(모루/작업대) 열기
+    if (target && target.kind === 'forge_station') {
+      this.events.push({ type: 'open_forge_modal' });
+      return { action: 'open_forge_modal' };
     }
 
     // 2. 열원 개축 실행
@@ -2170,9 +2208,8 @@ export class GameController {
       prop.revealed = snowD <= prop.revealDepth;
     }
 
-    // 6. 전체 해빙률 · 구역 해금 · Zone 4 산문 만년설 빙벽 해빙 및 탈출 엔딩 판정
-    const thawRatio = this.snowGrid.getThawRatio();
-    this.state.world.thawRatio = thawRatio;
+    // 6. 전체 해빙률 · 남은 눈 면적(m2) · 구역 해금 · Zone 4 산문 만년설 빙벽 해빙 및 탈출 엔딩 판정
+    const thawRatio = this._syncWorldSnowStats();
     const gateClearedRatio = this.snowGrid.getRadiusClearedRatio(0, -33.2, 4.5);
     this.state.world.gateIceRatio = Math.max(0, 1 - gateClearedRatio);
 
@@ -2256,6 +2293,7 @@ export class GameController {
         }
         this.snowGrid.anyDirty = true;
       }
+      this._syncWorldSnowStats();
       return true;
     } catch {
       return false;

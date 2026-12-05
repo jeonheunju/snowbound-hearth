@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=8" />
+  <link rel="stylesheet" href="./style.css?v=9" />
   <script type="importmap">
     {
       "imports": {
@@ -31,17 +31,11 @@
 
   <!-- 초기/ESC PointerLock 진입 안내 -->
   <button id="pointer-overlay" type="button" class="pointer-overlay">
-    화면을 클릭해 설산으로 들어가기 (WASD 이동 · 좌클릭 벌목/분할 · E 들기/투입 · TAB 단조)
+    화면을 클릭해 설산으로 들어가기 (WASD 이동 · 좌클릭 벌목/채굴/분할 · E 들기/투입/강화소 · ESC 일시정지)
   </button>
 
-  <!-- 좌상단 초미니멀 Boxless HUD -->
+  <!-- 좌상단 미니멀 자원 3줄 -->
   <header class="hud-top-left">
-    <div id="hud-thaw-pct" class="thaw-percent">0.00%</div>
-    <div id="hud-zone-label" class="zone-caption">ZONE 1 · 산장 앞마당 &amp; 장작 창고</div>
-    <div class="thin-progress-track">
-      <div id="hud-thaw-fill" class="thin-progress-fill"></div>
-    </div>
-
     <div class="resource-stack">
       <div class="res-line">
         <span class="res-icon" aria-hidden="true">
@@ -73,27 +67,25 @@
         <span class="res-name">황금 송진</span>
       </div>
     </div>
-
-    <div class="hotkey-hints">
-      [WASD] 이동 · [Shift] 달리기 · [Space] 점프<br />
-      [E] 들기/투입 · [TAB] 단조/제련 · [Q] 폭염 · [B] 비콘
-    </div>
   </header>
-  <div id="hud-relic-strip" class="hud-relic-strip" aria-label="보유 유물"></div>
 
-  <!-- 우상단 설정 · 사운드 토글 · 단조 드로어 -->
-  <div class="hud-top-right">
-    <button id="btn-open-settings" type="button" class="ghost-action-btn">설정</button>
-    <button id="btn-toggle-mute" type="button" class="ghost-action-btn">사운드 켜짐</button>
-    <button id="btn-open-forge" type="button" class="ghost-action-btn">단조 · 업그레이드 [TAB]</button>
-  </div>
+  <!-- 상단 중앙 남은 설원 면적(m²) 카운트다운 + % 병기 -->
+  <section class="hud-top-center" aria-label="설원 해빙 현황">
+    <div id="hud-snow-area" class="snow-area-countdown">남은 설원 4,536 m²</div>
+    <div class="snow-progress-track">
+      <div id="hud-thaw-fill" class="thin-progress-fill"></div>
+    </div>
+    <div class="snow-meta-row">
+      <span id="hud-zone-label" class="zone-caption">Zone 1 · 산장 앞마당</span>
+      <span id="hud-thaw-pct" class="thaw-percent-sub">0.0%</span>
+    </div>
+  </section>
 
   <!-- 플로팅 타격/크리티컬/이벤트 배너 -->
   <div id="toast-layer" class="toast-layer"></div>
 
   <!-- 하단 중앙 열원 단계 & 연료/폭염 게이지 -->
   <section class="hud-bottom-center">
-    <button id="btn-quick-rebuild" type="button" class="quick-rebuild-pill"></button>
     <div class="hearth-title-row">
       <span id="hearth-stage-title" class="hearth-stage-name">STAGE 1 · 작은 모닥불</span>
       <span id="hearth-live-stats" class="hearth-live-stats">반경 3.2m · 화력 1.0</span>
@@ -109,30 +101,31 @@
     <div id="hearth-wave-hint" class="wave-hint-text"></div>
   </section>
 
-  <!-- 우하단 현재 손/배낭 적재 상태 & 분할 테스트 바 -->
+  <!-- 우하단 현재 손/바구니 적재 상태 -->
   <div class="hud-bottom-right">
     <div id="hud-carry-status" class="carry-status">원목 0/1 · 땔감 0/6</div>
-    <div class="proto-split-bar">
-      <span>분할:</span>
-      <button type="button" class="proto-btn is-active" data-proto-split="auto">기본</button>
-      <button type="button" class="proto-btn" data-proto-split="0">[1] 2등분</button>
-      <button type="button" class="proto-btn" data-proto-split="1">[2] 십자 4</button>
-      <button type="button" class="proto-btn" data-proto-split="3">[3] 피자 8</button>
-    </div>
   </div>
 
-  <!-- 3탭 업그레이드 슬라이드 드로어 -->
-  <aside id="forge-drawer" class="forge-drawer" aria-label="단조 및 업그레이드">
-    <div class="drawer-top-bar">
-      <h2>단조 &amp; 설비 개축</h2>
-      <button id="btn-close-drawer" type="button" class="drawer-close-btn">닫기 [TAB]</button>
-    </div>
-    <div id="drawer-tabs" class="drawer-tabs"></div>
-    <div id="drawer-rebuild-card" class="drawer-rebuild-card" style="display: none;"></div>
-    <div id="drawer-smelt-card" class="drawer-smelt-card" style="display: none;"></div>
-    <div id="drawer-relic-strip" class="drawer-relic-strip" style="display: none;"></div>
-    <div id="drawer-upgrade-list" class="drawer-upgrade-list"></div>
-  </aside>
+  <!-- 대형 중앙 강화소 팝업 모달 (78% 너비, 2~3열 그리드) -->
+  <div id="forge-modal" class="choice-modal forge-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="강화소">
+    <section id="forge-drawer" class="choice-modal-panel forge-modal-panel">
+      <div class="drawer-top-bar">
+        <div>
+          <p class="choice-modal-kicker">WORKBENCH &amp; ANVIL FORGE</p>
+          <h2>강화소 · 장비 &amp; 설비 개축</h2>
+        </div>
+        <div class="forge-header-right">
+          <div id="forge-res-bar" class="forge-res-bar"></div>
+          <button id="btn-close-drawer" type="button" class="drawer-close-btn">닫기 [ESC]</button>
+        </div>
+      </div>
+      <div id="drawer-rebuild-card" class="drawer-rebuild-card" style="display: none;"></div>
+      <div id="drawer-smelt-card" class="drawer-smelt-card" style="display: none;"></div>
+      <div id="drawer-relic-strip" class="drawer-relic-strip" style="display: none;"></div>
+      <div id="drawer-tabs" class="drawer-tabs"></div>
+      <div id="drawer-upgrade-list" class="drawer-upgrade-list"></div>
+    </section>
+  </div>
 
   <!-- 보급 상자 유물 3택 모달 -->
   <div id="relic-modal" class="choice-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="보급 상자 유물 선택">
@@ -156,14 +149,19 @@
     </div>
   </div>
 
-  <!-- 설정 및 데이터 초기화 모달 -->
-  <div id="settings-modal" class="choice-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="게임 설정">
+  <!-- [ESC] 일시정지 · 설정 및 데이터 초기화 모달 -->
+  <div id="settings-modal" class="choice-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="일시정지 및 설정">
     <div class="choice-modal-panel settings-modal-panel">
       <div class="settings-modal-header">
-        <h2>설정</h2>
-        <button id="btn-close-settings" type="button" class="drawer-close-btn">닫기</button>
+        <h2>일시정지 &amp; 설정</h2>
+        <button id="btn-close-settings" type="button" class="drawer-close-btn">계속하기 [ESC]</button>
       </div>
       <div class="settings-body">
+        <div class="settings-keybinds">
+          <strong>조작법 안내</strong>
+          <span>[WASD] 이동 · [Shift] 달리기 · [Space] 점프 · [좌클릭] 벌목/채굴/모탕 분할</span>
+          <span>[E] 원목·땔감 들기 / 열원 투입 / 강화소 열기 · [Q] 폭염 파동 · [B] 비콘 · [ESC] 일시정지</span>
+        </div>
         <div class="settings-row">
           <div class="settings-label-group">
             <strong>사운드 출력</strong>
@@ -204,6 +202,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=8"></script>
+  <script type="module" src="./src/main.js?v=9"></script>
 </body>
 </html>

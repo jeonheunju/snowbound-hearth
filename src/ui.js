@@ -5,20 +5,44 @@
 
 import {
   BALANCE,
+  getAxePower,
+  getSplitPieces,
   getMaxCarryTrunks,
   getMaxCarryFirewood,
+  getWalkSpeed,
+  getCritAngleWindowDeg,
+  getCritMultiplier,
   getHearthStageSpec,
   getTotalHeatPower,
   getTotalHeatRadius,
-} from './data/balance.js?v=8';
+  getOverdriveGainPerPiece,
+  getBeaconRadius,
+  getAutoWedgePeriod,
+} from './data/balance.js?v=9';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=8';
-import { audio } from './audio.js?v=8';
+} from './data/upgrades.js?v=9';
+import { audio } from './audio.js?v=9';
+
+const UPGRADE_ICONS = Object.freeze({
+  axe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-4 4-6-6 4-4z"/><path d="M10 10L4 20"/><path d="M14 4l2-2"/></svg>',
+  split: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg>',
+  haul: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="2"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/><path d="M4 12h16"/></svg>',
+  boot: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v10l-2 3v3h14v-3l-5-2V4H7z"/></svg>',
+  crit: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>',
+  flame: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c2 4 6 6 6 11a6 6 0 1 1-12 0c0-3 2-5 3-7 0 2 2 3 2 3s-1-4 1-7z"/></svg>',
+  radius: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-4"/></svg>',
+  wave: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
+  beacon: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h12M8 20l1-7h6l1 7M12 3v4M5 8l2 2M19 8l-2 2"/></svg>',
+  tree: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l6 7h-3l4 6H5l4-6H6l6-7z"/><path d="M12 16v5"/></svg>',
+  wedge: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l5 10H7L12 3z"/><path d="M4 20h16M12 13v7"/></svg>',
+  cart: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="6" width="16" height="9" rx="1"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/></svg>',
+  dozer: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="7" width="12" height="9" rx="1"/><path d="M15 11h4l2 5h-6"/><circle cx="7" cy="18" r="2"/><circle cx="13" cy="18" r="2"/></svg>',
+});
 
 export class GameUI {
   constructor(game, callbacks = {}) {
@@ -34,6 +58,7 @@ export class GameUI {
     this._lastRelicKey = null;
     this._lastPendingRelicKey = null;
     this._stagnationNotifiedKey = null;
+    this._lastBoughtUpgradeId = null;
 
     this._cacheElements();
     this._bindEvents();
@@ -43,6 +68,7 @@ export class GameUI {
   }
 
   _cacheElements() {
+    this.elSnowArea = document.getElementById('hud-snow-area');
     this.elThawPct = document.getElementById('hud-thaw-pct');
     this.elZoneLabel = document.getElementById('hud-zone-label');
     this.elThawFill = document.getElementById('hud-thaw-fill');
@@ -64,16 +90,16 @@ export class GameUI {
     this.elFuelFill = document.getElementById('hearth-fuel-fill');
     this.elWaveFill = document.getElementById('hearth-wave-fill');
     this.elWaveHint = document.getElementById('hearth-wave-hint');
-    this.elRebuildQuickBtn = document.getElementById('btn-quick-rebuild');
 
+    this.elForgeModal = document.getElementById('forge-modal');
     this.elDrawer = document.getElementById('forge-drawer');
+    this.elForgeResBar = document.getElementById('forge-res-bar');
     this.elTabList = document.getElementById('drawer-tabs');
     this.elRebuildCard = document.getElementById('drawer-rebuild-card');
     this.elSmeltCard = document.getElementById('drawer-smelt-card');
     this.elDrawerRelicStrip = document.getElementById('drawer-relic-strip');
     this.elUpgradeList = document.getElementById('drawer-upgrade-list');
 
-    this.elHudRelicStrip = document.getElementById('hud-relic-strip');
     this.elRelicModal = document.getElementById('relic-modal');
     this.elRelicChoices = document.getElementById('relic-choices');
     this.elEscapeModal = document.getElementById('escape-modal');
@@ -82,9 +108,6 @@ export class GameUI {
 
     this.elOverlay = document.getElementById('pointer-overlay');
     this.elToastLayer = document.getElementById('toast-layer');
-    this.elBtnForge = document.getElementById('btn-open-forge');
-    this.elBtnMute = document.getElementById('btn-toggle-mute');
-    this.elBtnSettings = document.getElementById('btn-open-settings');
     this.elSettingsModal = document.getElementById('settings-modal');
     this.elBtnCloseSettings = document.getElementById('btn-close-settings');
     this.elBtnSettingsMute = document.getElementById('btn-settings-mute');
@@ -96,46 +119,38 @@ export class GameUI {
     this.elResetConfirmBox = document.getElementById('settings-reset-confirm');
     this.elBtnResetConfirm = document.getElementById('btn-reset-confirm');
     this.elBtnResetCancel = document.getElementById('btn-reset-cancel');
-    this.elProtoButtons = document.querySelectorAll('[data-proto-split]');
   }
 
   _syncMuteButtons() {
     const label = audio.muted ? '음소거 해제' : '사운드 켜짐';
-    for (const btn of [this.elBtnMute, this.elBtnSettingsMute]) {
-      if (!btn) continue;
-      btn.textContent = label;
-      btn.classList.toggle('is-muted', audio.muted);
+    if (this.elBtnSettingsMute) {
+      this.elBtnSettingsMute.textContent = label;
+      this.elBtnSettingsMute.classList.toggle('is-muted', audio.muted);
     }
   }
 
   _bindEvents() {
-    this.elBtnForge?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.toggleDrawer();
-    });
-
     document.getElementById('btn-close-drawer')?.addEventListener('click', () => {
       this.toggleDrawer(false);
+      this.callbacks.onRequestPointerLock?.();
     });
 
-    this.elBtnMute?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      audio.toggleMute();
-      this._syncMuteButtons();
-    });
-
-    this.elBtnSettings?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.toggleSettings(true);
+    this.elForgeModal?.addEventListener('click', (e) => {
+      if (e.target === this.elForgeModal) {
+        this.toggleDrawer(false);
+        this.callbacks.onRequestPointerLock?.();
+      }
     });
 
     this.elBtnCloseSettings?.addEventListener('click', () => {
       this.toggleSettings(false);
+      this.callbacks.onRequestPointerLock?.();
     });
 
     this.elSettingsModal?.addEventListener('click', (e) => {
       if (e.target === this.elSettingsModal) {
         this.toggleSettings(false);
+        this.callbacks.onRequestPointerLock?.();
       }
     });
 
@@ -176,32 +191,10 @@ export class GameUI {
       this.toggleSettings(false);
     });
 
-    this.elRebuildQuickBtn?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (this.game.rebuildHearth()) {
-        audio.playForgeClang();
-        this.renderDrawer();
-      } else {
-        this.toggleDrawer(true);
-        this.activeTab = 'hearth';
-        this.renderDrawer();
-      }
-    });
-
     this.elOverlay?.addEventListener('click', () => {
       this.overlayDismissed = true;
       this.elOverlay.classList.add('is-hidden');
       this.callbacks.onRequestPointerLock?.();
-    });
-
-    this.elProtoButtons.forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const val = btn.getAttribute('data-proto-split');
-        const level = val === 'auto' ? null : Number(val);
-        this.game.setPrototypeSplitOverride(level);
-        this._syncProtoActiveButtons();
-      });
     });
 
     this.elBtnEscapeContinue?.addEventListener('click', () => {
@@ -245,15 +238,6 @@ export class GameUI {
     }
   }
 
-  _syncProtoActiveButtons() {
-    const cur = this.game.state.prototypeSplitOverride;
-    this.elProtoButtons.forEach((btn) => {
-      const val = btn.getAttribute('data-proto-split');
-      const matched = (val === 'auto' && cur === null) || (val !== 'auto' && Number(val) === cur);
-      btn.classList.toggle('is-active', matched);
-    });
-  }
-
   setPointerLocked(locked) {
     this.pointerLocked = Boolean(locked);
     this._syncOverlayVisibility();
@@ -261,7 +245,9 @@ export class GameUI {
 
   toggleDrawer(forceState) {
     this.drawerOpen = typeof forceState === 'boolean' ? forceState : !this.drawerOpen;
-    this.elDrawer?.classList.toggle('is-open', this.drawerOpen);
+    if (this.elForgeModal) {
+      this.elForgeModal.style.display = this.drawerOpen ? 'flex' : 'none';
+    }
     if (this.drawerOpen) {
       if (document.pointerLockElement) {
         document.exitPointerLock();
@@ -399,8 +385,9 @@ export class GameUI {
       this.spawnBanner('HEAT WAVE! 폭염 충격파 방출', true);
     } else if (ev.type === 'beacon_placed') {
       this.spawnBanner('간이 화톳불 비콘 설치 완료', false);
+    } else if (ev.type === 'open_forge_modal') {
+      this.toggleDrawer(true);
     } else if (ev.type === 'upgrade_bought') {
-      this._syncProtoActiveButtons();
       if (this.drawerOpen) this.renderDrawer();
     } else if (ev.type === 'game_escaped') {
       this.spawnBanner('설산 관문 돌파! 혹한 탈출 성공!', true);
@@ -414,8 +401,8 @@ export class GameUI {
       this._lastRelicKey = null;
       this._lastPendingRelicKey = null;
       this._stagnationNotifiedKey = null;
+      this._lastBoughtUpgradeId = null;
       this.elCrosshairFeedback?.classList.remove('is-visible');
-      this._syncProtoActiveButtons();
       this.renderRelicModal();
       this.renderDrawer();
       this.update();
@@ -423,9 +410,108 @@ export class GameUI {
     }
   }
 
+  _getUpgradeDeltaLabel(def, curLv, isMax, state) {
+    const stage = state.hearth.stage;
+    const fuel = state.hearth.currentFuel;
+    const relics = state.relics;
+    const steelTier = stage >= 4 ? 1 : 0;
+    const nextLv = isMax ? curLv : curLv + 1;
+
+    switch (def.id) {
+      case 'axe_power': {
+        const curV = getAxePower(curLv, steelTier, relics);
+        if (isMax) return `절단 위력 ${curV.toFixed(1)} (MAX)`;
+        return `절단 위력 ${curV.toFixed(1)} → ${getAxePower(nextLv, steelTier, relics).toFixed(1)}`;
+      }
+      case 'split_tier': {
+        const curP = getSplitPieces(curLv);
+        if (isMax) return `분할 조각 ${curP}개 (MAX)`;
+        const nextP = getSplitPieces(nextLv);
+        const shape = nextP === 4 ? '(십자)' : (nextP === 8 ? '(피자)' : '');
+        return `분할 조각 ${curP}개 → ${nextP}개${shape}`;
+      }
+      case 'haul_capacity': {
+        const curW = getMaxCarryFirewood(curLv, relics);
+        if (isMax) return `운반 한도 ${curW}개 (MAX)`;
+        const nextW = getMaxCarryFirewood(nextLv, relics);
+        const curT = getMaxCarryTrunks(curLv, relics);
+        const nextT = getMaxCarryTrunks(nextLv, relics);
+        return nextT > curT
+          ? `운반 ${curW}→${nextW}개 · 원목 ${curT}→${nextT}`
+          : `운반 한도 ${curW} → ${nextW}개`;
+      }
+      case 'boot_speed': {
+        const curS = getWalkSpeed(curLv, relics);
+        if (isMax) return `이동 속도 ${curS.toFixed(1)} m/s (MAX)`;
+        return `이동 속도 ${curS.toFixed(1)} → ${getWalkSpeed(nextLv, relics).toFixed(1)} m/s`;
+      }
+      case 'crit_mastery': {
+        const curDeg = getCritAngleWindowDeg(curLv);
+        const curMult = getCritMultiplier(curLv, relics);
+        if (isMax) return `각도 ${curDeg.toFixed(1)}° · ${curMult.toFixed(1)}x (MAX)`;
+        return `결 각도 ${curDeg.toFixed(1)}°→${getCritAngleWindowDeg(nextLv).toFixed(1)}° · ${curMult.toFixed(1)}x→${getCritMultiplier(nextLv, relics).toFixed(1)}x`;
+      }
+      case 'heat_output': {
+        const curP = getTotalHeatPower(stage, curLv, fuel, relics);
+        if (isMax) return `열출력 ${curP.toFixed(1)} (MAX)`;
+        return `열출력 ${curP.toFixed(1)} → ${getTotalHeatPower(stage, nextLv, fuel, relics).toFixed(1)}`;
+      }
+      case 'heat_radius': {
+        const curR = getTotalHeatRadius(stage, curLv, false, fuel, 0);
+        if (isMax) return `해빙 반경 ${curR.toFixed(1)}m (MAX)`;
+        return `해빙 반경 ${curR.toFixed(1)}m → ${getTotalHeatRadius(stage, nextLv, false, fuel, 0).toFixed(1)}m`;
+      }
+      case 'overdrive_charge': {
+        const curG = getOverdriveGainPerPiece(false, curLv, relics);
+        if (isMax) return `폭염 충전 ${curG.toFixed(1)}% (MAX)`;
+        return `폭염 충전 ${curG.toFixed(1)}% → ${getOverdriveGainPerPiece(false, nextLv, relics).toFixed(1)}%`;
+      }
+      case 'beacon_cap': {
+        const curR = getBeaconRadius(curLv);
+        if (isMax) return `비콘 ${1 + curLv}개 · ${curR.toFixed(1)}m (MAX)`;
+        return `비콘 ${1 + curLv}→${1 + nextLv}개 · ${curR.toFixed(1)}→${getBeaconRadius(nextLv).toFixed(1)}m`;
+      }
+      case 'tree_regrow': {
+        const curPct = 100 + curLv * 14;
+        if (isMax) return `재생 속도 ${curPct}% (MAX)`;
+        return `재생 속도 ${curPct}% → ${100 + nextLv * 14}%`;
+      }
+      case 'auto_wedge': {
+        if (curLv === 0) return `미가동 → ${getAutoWedgePeriod(1).toFixed(1)}s 자동 분할`;
+        const curW = getAutoWedgePeriod(curLv);
+        if (isMax) return `분할 주기 ${curW.toFixed(1)}s (MAX)`;
+        return `분할 주기 ${curW.toFixed(1)}s → ${getAutoWedgePeriod(nextLv).toFixed(1)}s`;
+      }
+      case 'auto_cart': {
+        const curC = Math.max(0.6, 3.2 - curLv * 0.2);
+        if (curLv === 0) return `미가동 → ${Math.max(0.6, 3.2 - nextLv * 0.2).toFixed(1)}s 자동 투입`;
+        if (isMax) return `수레 주기 ${curC.toFixed(1)}s (MAX)`;
+        return `수레 주기 ${curC.toFixed(1)}s → ${Math.max(0.6, 3.2 - nextLv * 0.2).toFixed(1)}s`;
+      }
+      case 'dozer_power': {
+        const base = BALANCE.automation.dozerBaseMeltPerSec;
+        const step = BALANCE.automation.dozerPowerPerLevel;
+        const curD = base * (1 + step * curLv);
+        if (isMax) return `제설 출력 ${curD.toFixed(2)} m/s (MAX)`;
+        return `제설 출력 ${curD.toFixed(2)} → ${(base * (1 + step * nextLv)).toFixed(2)} m/s`;
+      }
+      default:
+        return '';
+    }
+  }
+
   renderDrawer() {
     if (!this.elTabList || !this.elUpgradeList) return;
     const state = this.game.state;
+
+    if (this.elForgeResBar) {
+      this.elForgeResBar.innerHTML = `
+        <span class="forge-res-chip">장작 ${Math.floor(state.resources.firewood).toLocaleString()}</span>
+        <span class="forge-res-chip">고철 ${Math.floor(state.resources.scrap).toLocaleString()}</span>
+        <span class="forge-res-chip">강철 ${Math.floor(state.resources.steel).toLocaleString()}</span>
+        <span class="forge-res-chip">송진 ${Math.floor(state.resources.resin).toLocaleString()}</span>
+      `;
+    }
 
     this.elTabList.innerHTML = '';
     for (const tab of UPGRADE_TABS) {
@@ -442,7 +528,7 @@ export class GameUI {
 
     const rebuildCheck = this.game.canRebuildHearth();
     if (this.elRebuildCard) {
-      if (rebuildCheck.def && (this.activeTab === 'hearth' || rebuildCheck.can)) {
+      if (rebuildCheck.def) {
         const def = rebuildCheck.def;
         const costParts = Object.entries(def.costs).map(
           ([k, amt]) => `${CURRENCY_LABELS[k]} ${Math.floor(state.resources[k] || 0)}/${amt}`
@@ -542,31 +628,43 @@ export class GameUI {
         return `<span class="cost-chip ${have >= amt ? 'ok' : 'lack'}">${CURRENCY_LABELS[k]} ${amt}</span>`;
       });
 
-      const row = document.createElement('div');
-      row.className = 'upgrade-row';
-      row.innerHTML = `
-        <div class="upgrade-info">
-          <div class="upgrade-title-line">
-            <strong>${def.name}</strong>
-            <span class="upgrade-lv">Lv.${curLv}/${def.maxLevel}</span>
+      const iconSvg = UPGRADE_ICONS[def.icon] || UPGRADE_ICONS.axe;
+      const deltaLabel = this._getUpgradeDeltaLabel(def, curLv, isMax, state);
+      const justBought = this._lastBoughtUpgradeId === def.id;
+
+      const card = document.createElement('div');
+      card.className = `upgrade-card${justBought ? ' is-just-bought' : ''}`;
+      card.innerHTML = `
+        <div class="upgrade-card-top">
+          <div class="upgrade-icon-box">${iconSvg}</div>
+          <div class="upgrade-title-wrap">
+            <div class="upgrade-title-line">
+              <strong>${def.name}</strong>
+              <span class="upgrade-lv">Lv.${curLv}/${def.maxLevel}</span>
+            </div>
+            <p class="upgrade-summary">${def.desc}</p>
           </div>
-          <p>${def.desc}</p>
-          <div class="upgrade-costs">${isMax ? '<span class="cost-chip ok">MAX</span>' : costTags.join('')}</div>
         </div>
-        <button type="button" class="upgrade-buy-btn" ${affordable ? '' : 'disabled'}>
-          ${isMax ? '완료' : '강화'}
-        </button>
+        <div class="upgrade-delta-badge${isMax ? ' is-max' : ''}">${deltaLabel}</div>
+        <div class="upgrade-card-foot">
+          <div class="upgrade-costs">${isMax ? '<span class="cost-chip ok">MAX</span>' : costTags.join('')}</div>
+          <button type="button" class="upgrade-buy-btn" ${affordable ? '' : 'disabled'}>
+            ${isMax ? '완료' : '강화'}
+          </button>
+        </div>
       `;
 
-      row.querySelector('button')?.addEventListener('click', () => {
+      card.querySelector('button')?.addEventListener('click', () => {
         if (this.game.buyUpgrade(def.id)) {
+          this._lastBoughtUpgradeId = def.id;
           audio.playForgeClang();
           this.renderDrawer();
         }
       });
 
-      this.elUpgradeList.appendChild(row);
+      this.elUpgradeList.appendChild(card);
     }
+    this._lastBoughtUpgradeId = null;
   }
 
   update() {
@@ -574,17 +672,19 @@ export class GameUI {
     const p = state.player;
     const zoneSpec = BALANCE.zones[Math.max(0, Math.min(3, state.world.unlockedZone - 1))];
 
-    // 1. 좌상단 해빙 진행률 & 자원
-    const pct = (state.world.thawRatio * 100).toFixed(2);
+    // 1. 상단 중앙 남은 설원 면적(m²) 카운트다운 + % + 좌상단 자원 3줄
+    if (this.elSnowArea) {
+      const remainM2 = Math.max(0, Math.round(state.world.remainingSnowAreaM2 || 0));
+      this.elSnowArea.textContent = `남은 설원 ${remainM2.toLocaleString()} m²`;
+    }
+    const pct = (state.world.thawRatio * 100).toFixed(1);
     if (this.elThawPct) this.elThawPct.textContent = `${pct}%`;
     if (this.elZoneLabel) {
-      const nextTargetPct = Math.round(zoneSpec.thawRange[1] * 100);
-      this.elZoneLabel.textContent = `ZONE ${zoneSpec.id} · ${zoneSpec.name} (목표 ${nextTargetPct}%)`;
+      const shortName = zoneSpec.name.split(' & ')[0];
+      this.elZoneLabel.textContent = `Zone ${zoneSpec.id} · ${shortName}`;
     }
     if (this.elThawFill) {
-      const zoneSpan = Math.max(0.01, zoneSpec.thawRange[1] - zoneSpec.thawRange[0]);
-      const localRatio = Math.min(1, Math.max(0, (state.world.thawRatio - zoneSpec.thawRange[0]) / zoneSpan));
-      this.elThawFill.style.width = `${(localRatio * 100).toFixed(1)}%`;
+      this.elThawFill.style.width = `${(state.world.thawRatio * 100).toFixed(2)}%`;
     }
 
     if (this.elFirewood) this.elFirewood.textContent = Math.floor(state.resources.firewood).toLocaleString();
@@ -617,19 +717,7 @@ export class GameUI {
       this.elSnowWallHint.classList.toggle('is-visible', p.snowBlockedTimer > 0);
     }
 
-    // 3. 우하단 손/배낭 적재 상태 + 보유 유물 HUD 스트립
-    const ownedRelics = state.relics || [];
-    const relicKey = ownedRelics.join(',');
-    if (this.elHudRelicStrip && relicKey !== this._lastRelicKey) {
-      this._lastRelicKey = relicKey;
-      this.elHudRelicStrip.innerHTML = ownedRelics
-        .map((id) => {
-          const def = RELICS.find((r) => r.id === id);
-          return `<span class="hud-relic-pill" title="${def?.desc || ''}">${def?.name || id}</span>`;
-        })
-        .join('');
-    }
-
+    // 3. 우하단 손/배낭 적재 상태 (모달/유물 동기화 포함)
     const pendingKey = (state.pendingRelicChoices || []).join(',');
     if (pendingKey !== this._lastPendingRelicKey) {
       this.renderRelicModal();
@@ -681,15 +769,10 @@ export class GameUI {
       if (this._stagnationNotifiedKey !== stagKey) {
         this._stagnationNotifiedKey = stagKey;
         const msg = stage === 1 && state.hearth.yardStonesCollected < 3
-          ? `[TAB] 복사열 반사판 강화 · 앞마당 돌(${state.hearth.yardStonesCollected}/3)로 화덕 개축`
-          : '[TAB] 복사열 반사판 / 화덕 개축으로 해빙 반경 확장';
+          ? `강화소([E]) 복사열 반사판 강화 · 앞마당 돌(${state.hearth.yardStonesCollected}/3)로 화덕 개축`
+          : '강화소([E])에서 복사열 반사판·화덕 개축으로 해빙 확장';
         this.spawnBanner(msg, false, 4000);
       }
-    }
-
-    if (this.elBtnForge) {
-      const canRebuild = this.game.canRebuildHearth().can;
-      this.elBtnForge.classList.toggle('has-notify-dot', (radiusCleared || canRebuild) && !this.drawerOpen);
     }
 
     if (this.elHearthTitle) {
@@ -717,20 +800,10 @@ export class GameUI {
         this.elWaveHint.textContent = '북쪽 설산 관문 해빙 완료! 관문 너머(북쪽)로 도보 탈출하세요!';
       } else if (isWave) {
         this.elWaveHint.textContent = `폭염 파동 가동 중 (${state.hearth.heatWaveTimer.toFixed(1)}s)`;
-      } else if (state.hearth.overdriveGauge >= 100) {
+    } else if (state.hearth.overdriveGauge >= 100) {
         this.elWaveHint.textContent = '[Q] 키를 눌러 바라보는 방향으로 폭염 파동 발사!';
       } else {
         this.elWaveHint.textContent = `폭염 충전 ${Math.floor(state.hearth.overdriveGauge)}%`;
-      }
-    }
-
-    if (this.elRebuildQuickBtn) {
-      const check = this.game.canRebuildHearth();
-      if (check.def && check.can) {
-        this.elRebuildQuickBtn.style.display = 'inline-flex';
-        this.elRebuildQuickBtn.textContent = `STAGE ${check.def.targetStage} ${check.def.name} 가능!`;
-      } else {
-        this.elRebuildQuickBtn.style.display = 'none';
       }
     }
   }

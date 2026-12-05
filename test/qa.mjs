@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=8';
+import { GameController } from '../src/game.js?v=9';
 import {
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
@@ -16,9 +16,9 @@ import {
   getTreeMaxHp,
   getRoundMaxHp,
   evaluateBlockSwingAccuracy,
-} from '../src/data/balance.js?v=8';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=8';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=8';
+} from '../src/data/balance.js?v=9';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=9';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=9';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -346,14 +346,23 @@ function runQA() {
   assert.equal(st.resources.steel, 2);
   assert.equal(st.stats.totalSteelSmelted, 2);
 
-  // 모루 물리 조준 [E] 제련 검증
+  // 3D 강화소(WORLD.anvilPos) [E] 열기 & Stage 4 용광로(WORLD.hearthPos) [E] 강철 제련 검증
   const aGy = getGroundElevation(WORLD.anvilPos.x, WORLD.anvilPos.z);
   st.player.x = WORLD.anvilPos.x;
-  st.player.z = WORLD.anvilPos.z + 1.35;
-  lookAt(game, WORLD.anvilPos.x, WORLD.anvilPos.z, aGy + 0.52);
+  st.player.z = WORLD.anvilPos.z + 1.45;
+  lookAt(game, WORLD.anvilPos.x, WORLD.anvilPos.z, aGy + 0.95);
   const anvilRay = game.updateTargetRaycast();
-  assert.equal(anvilRay?.kind, 'smelt', `Anvil raycast resolved kind=smelt (got ${anvilRay?.kind})`);
-  assert.equal(game.performInteract()?.action, 'smelt_steel', 'Smelted steel directly at Anvil with [E]');
+  assert.equal(anvilRay?.kind, 'forge_station', `Anvil Forge Station raycast resolved kind=forge_station (got ${anvilRay?.kind})`);
+  assert.equal(game.performInteract()?.action, 'open_forge_modal', 'Opened Forge Modal via 3D Forge Station [E]');
+
+  const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
+  st.player.carryFirewood = [];
+  st.player.x = WORLD.hearthPos.x + 1.5;
+  st.player.z = WORLD.hearthPos.z + 1.1;
+  lookAt(game, WORLD.hearthPos.x, WORLD.hearthPos.z, hGy + 0.7);
+  const s4HearthRay = game.updateTargetRaycast();
+  assert.equal(s4HearthRay?.kind, 'smelt', `Stage 4 Hearth raycast resolved kind=smelt (got ${s4HearthRay?.kind})`);
+  assert.equal(game.performInteract()?.action, 'smelt_steel', 'Smelted steel at Stage 4 Furnace with [E]');
   assert.equal(st.resources.steel, 3);
 
   // 12. 생존 보급상자 유물 3택 + 유물 패시브 보정 검증
@@ -521,6 +530,28 @@ function runQA() {
   assert.equal(stone0.collected, true, 'Granite stone shattered by axe swings');
   stepSim(game, 1.0);
   assert.equal(game.state.hearth.yardStonesCollected, 1, 'Stone shards auto-collected to yardStonesCollected');
+
+  // 19. Batch B: 1단계 3D 강화소 [E] 상호작용 · 남은 설원 면적(m2) 감소 · 업그레이드 메타 검증
+  const fGy = getGroundElevation(WORLD.anvilPos.x, WORLD.anvilPos.z);
+  game.state.player.x = WORLD.anvilPos.x;
+  game.state.player.z = WORLD.anvilPos.z + 1.45;
+  lookAt(game, WORLD.anvilPos.x, WORLD.anvilPos.z, fGy + 0.95);
+  const s1ForgeRay = game.updateTargetRaycast();
+  assert.equal(s1ForgeRay?.kind, 'forge_station', 'Stage 1 Forge Station reachable and interactive');
+  assert.ok(s1ForgeRay?.prompt.includes('[E] 강화소 열기'), `Forge prompt check: ${s1ForgeRay?.prompt}`);
+  assert.equal(game.performInteract()?.action, 'open_forge_modal');
+
+  assert.ok(game.state.world.totalSnowAreaM2 > 0, `Total snow area calculated (${game.state.world.totalSnowAreaM2.toFixed(1)} m2)`);
+  const areaBefore = game.state.world.remainingSnowAreaM2;
+  assert.ok(areaBefore > 0 && areaBefore <= game.state.world.totalSnowAreaM2);
+  game.snowGrid.applyExplosionBlast(0, -5.0, 5.0, 45.0);
+  stepSim(game, 0.2);
+  assert.ok(game.state.world.remainingSnowAreaM2 < areaBefore, `Remaining snow area decreased (${areaBefore.toFixed(1)} -> ${game.state.world.remainingSnowAreaM2.toFixed(1)} m2)`);
+
+  for (const u of UPGRADES) {
+    assert.ok(u.icon && u.icon.length > 0, `Upgrade ${u.id} has icon`);
+    assert.ok(u.desc.length <= 15, `Upgrade ${u.id} desc concise <= 15 chars (${u.desc.length}: ${u.desc})`);
+  }
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),
