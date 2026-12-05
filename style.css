@@ -1,4 +1,4 @@
-/* SNOWBOUND HEARTH — Ultra-Minimal Boxless HUD & Forge Drawer Styles */
+/* SNOWBOUND HEARTH v2 — First-Person Minimal Crosshair, Boxless HUD & Forge Drawer */
 :root {
   --text-main: #f4f7fb;
   --text-sub: #d0dae6;
@@ -31,7 +31,102 @@ html, body {
   display: block;
   width: 100vw;
   height: 100vh;
-  cursor: crosshair;
+}
+
+/* 화면 정중앙 초소형 크로스헤어 + 컨텍스트 1줄 프롬프트 */
+.crosshair-wrap {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 16;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.crosshair-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.85);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.crosshair-dot.is-target {
+  transform: scale(1.75);
+  background: #ffffff;
+}
+
+.crosshair-dot.is-crit {
+  transform: scale(2.0);
+  background: var(--gold);
+  box-shadow: 0 0 10px rgba(255, 183, 3, 0.9);
+}
+
+.crosshair-prompt {
+  position: absolute;
+  top: 18px;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #ffffff;
+  text-shadow: var(--shadow-strong);
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
+.crosshair-prompt.is-visible {
+  opacity: 1;
+}
+
+.crosshair-prompt.is-crit {
+  color: var(--gold);
+}
+
+.snow-wall-hint {
+  position: fixed;
+  top: 57%;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 16;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #bfe0ff;
+  text-shadow: var(--shadow-strong);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.snow-wall-hint.is-visible {
+  opacity: 1;
+}
+
+/* 포인터 락 진입 / ESC 복귀 반투명 안내 */
+.pointer-overlay {
+  position: fixed;
+  bottom: 118px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 18px;
+  border-radius: 99px;
+  background: rgba(16, 22, 30, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(4px);
+  color: #f4f7fb;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  z-index: 18;
+  transition: opacity 0.18s ease;
+}
+
+.pointer-overlay.is-hidden {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* 초미니멀 Boxless 좌상단 HUD */
@@ -115,39 +210,14 @@ html, body {
 
 .hotkey-hints {
   margin-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 600;
   color: rgba(244, 247, 251, 0.86);
   text-shadow: var(--shadow-strong);
+  line-height: 1.5;
 }
 
-.kbd-tag {
-  display: inline-block;
-  padding: 1px 5px;
-  margin-right: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  border-radius: 4px;
-  font-size: 0.7rem;
-  font-weight: 700;
-}
-
-.aim-status-line {
-  margin-top: 10px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: #e3ecf5;
-  text-shadow: var(--shadow-strong);
-  transition: color 0.12s ease;
-}
-
-.aim-status-line.is-crit {
-  color: var(--gold);
-}
-
-/* 우상단 미니멀 액션 버튼 */
+/* 우상단 액션 버튼 */
 .hud-top-right {
   position: fixed;
   top: 22px;
@@ -192,6 +262,7 @@ html, body {
   gap: 6px;
   z-index: 10;
   width: min(440px, 88vw);
+  pointer-events: none;
 }
 
 .hearth-title-row {
@@ -200,7 +271,6 @@ html, body {
   justify-content: space-between;
   align-items: baseline;
   text-shadow: var(--shadow-strong);
-  pointer-events: none;
 }
 
 .hearth-stage-name {
@@ -215,9 +285,8 @@ html, body {
   color: var(--text-sub);
 }
 
-.hearth-bars-clickable {
+.hearth-bars-wrap {
   width: 100%;
-  cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -267,10 +336,10 @@ html, body {
   font-weight: 600;
   color: var(--text-sub);
   text-shadow: var(--shadow-strong);
-  pointer-events: none;
 }
 
 .quick-rebuild-pill {
+  pointer-events: auto;
   display: none;
   margin-bottom: 4px;
   padding: 6px 14px;
@@ -284,15 +353,36 @@ html, body {
   text-shadow: var(--shadow-strong);
 }
 
-/* 우하단 Milestone 1 분할 즉시 검증용 미니 바 */
-.proto-split-bar {
+/* 우하단 운반 적재량 + 분할 테스트 */
+.hud-bottom-right {
   position: fixed;
-  right: 20px;
-  bottom: 18px;
+  right: 24px;
+  bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  z-index: 12;
+}
+
+.carry-status {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text-sub);
+  text-shadow: var(--shadow-strong);
+  pointer-events: none;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.carry-status.has-items {
+  color: var(--gold);
+  transform: scale(1.04);
+}
+
+.proto-split-bar {
   display: flex;
   align-items: center;
   gap: 5px;
-  z-index: 12;
   font-size: 0.72rem;
   color: rgba(244, 247, 251, 0.78);
   text-shadow: var(--shadow-strong);
@@ -315,10 +405,10 @@ html, body {
   background: rgba(255, 183, 3, 0.16);
 }
 
-/* 플로팅 크리티컬/이벤트 배너 */
+/* 플로팅 배너 */
 .toast-layer {
   position: fixed;
-  top: 18%;
+  top: 17%;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -349,7 +439,7 @@ html, body {
   100% { opacity: 0; transform: translateY(-24px) scale(0.98); }
 }
 
-/* 우측 슬라이드 3탭 업그레이드 드로어 (rgba(22, 27, 34, 0.88)) */
+/* 우측 슬라이드 3탭 업그레이드 드로어 */
 .forge-drawer {
   position: fixed;
   top: 0;
@@ -382,7 +472,6 @@ html, body {
   margin: 0;
   font-size: 1.08rem;
   font-weight: 800;
-  letter-spacing: 0.02em;
 }
 
 .drawer-close-btn {

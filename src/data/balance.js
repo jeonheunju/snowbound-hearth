@@ -1,14 +1,14 @@
 /**
- * SNOWBOUND HEARTH — Single Source of Truth Balance & Pure Formulas
- * Reference: docs/02_BALANCE_AND_FORMULAS.md
+ * SNOWBOUND HEARTH v2 — Single Source of Truth Balance & Pure Formulas
+ * Reference: docs/02_BALANCE_AND_FORMULAS.md (v2 First-Person WASD)
  */
 
 export const BALANCE = Object.freeze({
   zones: [
-    { id: 1, name: '산장 앞마당 & 장작 창고', targetMin: [0, 30], thawRange: [0.0, 0.18], depthRange: [0.4, 1.0], radiusBound: 10.5 },
-    { id: 2, name: '침엽수 벌목 비탈', targetMin: [30, 75], thawRange: [0.18, 0.48], depthRange: [1.0, 2.2], radiusBound: 20.0 },
-    { id: 3, name: '옛 폐광 입구 & 관리소', targetMin: [75, 130], thawRange: [0.48, 0.80], depthRange: [2.2, 4.0], radiusBound: 32.0 },
-    { id: 4, name: '산문 협곡 & 만년설 빙벽', targetMin: [130, 180], thawRange: [0.80, 1.0], depthRange: [4.0, 8.5], radiusBound: 48.0 },
+    { id: 1, name: '산장 앞마당 & 장작 창고', targetMin: [0, 30], thawRange: [0.0, 0.18], depthRange: [0.45, 1.1], radiusBound: 11.5 },
+    { id: 2, name: '침엽수 벌목 비탈', targetMin: [30, 75], thawRange: [0.18, 0.48], depthRange: [1.1, 2.3], radiusBound: 21.0 },
+    { id: 3, name: '옛 폐광 입구 & 관리소', targetMin: [75, 130], thawRange: [0.48, 0.80], depthRange: [2.3, 4.2], radiusBound: 32.5 },
+    { id: 4, name: '산문 협곡 & 만년설 빙벽', targetMin: [130, 180], thawRange: [0.80, 1.0], depthRange: [4.2, 8.5], radiusBound: 48.0 },
   ],
 
   hearthStages: {
@@ -19,29 +19,52 @@ export const BALANCE = Object.freeze({
     5: { stage: 5, name: '산업용 증기 보일러', enName: 'Steam Boiler', baseRadius: 42.0, basePower: 135.0, maxFuel: 75000, waveMult: 5.5, waveDuration: 16 },
   },
 
+  movement: {
+    baseWalkSpeed: 4.6,
+    bootSpeedPerLevel: 0.08,
+    sprintMult: 1.48,
+    trunkCarryPenaltyBase: 0.78,
+    trunkCarryPenaltyRecoveryPerLevel: 0.055,
+    snowShallowDepth: 0.18,
+    snowBarrierDepth: 0.72,
+    snowSlowMaxPenalty: 0.58,
+  },
+
+  carry: {
+    baseTrunks: 1,
+    trunkHaulPerLevels: 3,
+    maxTrunksCap: 5,
+    baseFirewood: 6,
+    firewoodLinear: 4,
+    firewoodQuad: 2,
+    basePickupRadius: 2.2,
+    pickupRadiusPerLevel: 0.45,
+  },
+
   chop: {
-    baseLogHp: 10,
-    logHpGrowth: 3.2,
+    baseTreeHp: 18,
+    treeHpGrowth: 2.9,
+    baseTrunkHp: 10,
+    trunkHpGrowth: 2.6,
+    baseRoundHp: 10,
+    roundHpGrowth: 2.8,
     baseAxePower: 10,
     axeLinearFactor: 4.5,
     axeExpBase: 1.14,
     steelTierBonus: 0.85,
-    baseCritAngleDeg: 16,
+    baseSwingCooldownSec: 0.48,
+    swingCooldownSpeedPerLevel: 0.04,
+    minSwingCooldownSec: 0.22,
+    baseCritAngleDeg: 18,
     critAnglePerLevelDeg: 2.5,
-    maxCritAngleDeg: 36,
+    maxCritAngleDeg: 40,
     baseCritMult: 2.5,
     critMultPerLevel: 0.35,
+    onBlockBonusMult: 1.25,
     baseFuelPerPiece: 4,
     fuelTierBase: 2.1,
     goldenLogResinBase: 8,
     goldenLogResinZoneGrowth: 1.6,
-    spawnDelaySec: 0.28,
-  },
-
-  magnet: {
-    baseRadius: 3.6,
-    radiusPerLevel: 0.55,
-    pullSpeed: 13.5,
   },
 
   hearth: {
@@ -51,12 +74,10 @@ export const BALANCE = Object.freeze({
     heatRadiusPerLevel: 0.08,
     waveRadiusMult: 1.35,
     falloffExponent: 1.35,
-    // Converts unitless heat output into meters of snow melted per second
     meltRateCoeff: 0.055,
-    // Fuel burn per second scaled gently by stage so stoking stays engaging
-    baseFuelBurnPerSec: 1.8,
+    baseFuelBurnPerSec: 1.45,
     stageFuelBurnGrowth: 2.15,
-    baseOverdrivePerPiece: 4.2,
+    baseOverdrivePerPiece: 4.5,
     critOverdriveBonus: 2.0,
     overdriveChargePerLevel: 0.14,
   },
@@ -64,7 +85,7 @@ export const BALANCE = Object.freeze({
   beacon: {
     baseRadius: 4.5,
     radiusPerLevel: 0.6,
-    heatEfficiency: 0.22,
+    heatEfficiency: 0.24,
   },
 
   smelting: {
@@ -89,9 +110,111 @@ export const BALANCE = Object.freeze({
   },
 });
 
+export const SNOW_SHALLOW_DEPTH = BALANCE.movement.snowShallowDepth;
+export const SNOW_BARRIER_DEPTH = BALANCE.movement.snowBarrierDepth;
+
 /**
- * 2.1 분할 조각 수 (splitPieces)
- * L=0 -> 2, L=1 -> 4(십자), L=2 -> 6(피자6), L=3 -> 8(피자8), L>=4 -> 8 + 4*(L-3)
+ * 2.1 기본 걷기 속도 (m/s)
+ * V_walk(L_boot) = 4.6 * (1 + 0.08 * L_boot)
+ */
+export function getWalkSpeed(bootLevel = 0) {
+  return BALANCE.movement.baseWalkSpeed * (1 + BALANCE.movement.bootSpeedPerLevel * Math.max(0, bootLevel));
+}
+
+export function getSprintMultiplier() {
+  return BALANCE.movement.sprintMult;
+}
+
+/**
+ * 2.1 원목 운반 중 이동 속도 배율 (기본 0.78x, 업그레이드 시 1.0x까지 회복)
+ */
+export function getTrunkCarrySpeedFactor(carryingTrunk = false, haulLevel = 0) {
+  if (!carryingTrunk) return 1.0;
+  return Math.min(
+    1.0,
+    BALANCE.movement.trunkCarryPenaltyBase +
+      BALANCE.movement.trunkCarryPenaltyRecoveryPerLevel * Math.max(0, haulLevel)
+  );
+}
+
+/**
+ * 2.1 깊은 눈 감속 및 물리 차단 계수
+ * <= 0.18m: 1.0, 0.18~0.72m: 선형 감속 (1.0 -> 0.42), >= 0.72m: 0.0 (이동 차단)
+ */
+export function getSnowSpeedMultiplier(snowDepth = 0) {
+  if (snowDepth <= SNOW_SHALLOW_DEPTH) return 1.0;
+  if (snowDepth >= SNOW_BARRIER_DEPTH) return 0.0;
+  const ratio = (snowDepth - SNOW_SHALLOW_DEPTH) / (SNOW_BARRIER_DEPTH - SNOW_SHALLOW_DEPTH);
+  return 1.0 - BALANCE.movement.snowSlowMaxPenalty * ratio;
+}
+
+/**
+ * 2.2 원목 운반 한도 (초반 1개 -> 최대 5개)
+ */
+export function getMaxCarryTrunks(haulLevel = 0) {
+  return Math.min(
+    BALANCE.carry.maxTrunksCap,
+    BALANCE.carry.baseTrunks + Math.floor(Math.max(0, haulLevel) / BALANCE.carry.trunkHaulPerLevels)
+  );
+}
+
+/**
+ * 2.2 땔감 운반 한도: 6 + 4*L + 2*L^2
+ */
+export function getMaxCarryFirewood(haulLevel = 0) {
+  const lv = Math.max(0, haulLevel);
+  return BALANCE.carry.baseFirewood + BALANCE.carry.firewoodLinear * lv + BALANCE.carry.firewoodQuad * lv * lv;
+}
+
+/**
+ * 2.2 근접 수거 반경: 2.2 + 0.45*L (m)
+ */
+export function getPickupRadius(haulLevel = 0) {
+  return BALANCE.carry.basePickupRadius + BALANCE.carry.pickupRadiusPerLevel * Math.max(0, haulLevel);
+}
+
+/**
+ * 3.1 서 있는 나무 벌목 체력: 18 * 2.9^(T - 1)
+ */
+export function getTreeMaxHp(tier = 1) {
+  return BALANCE.chop.baseTreeHp * Math.pow(BALANCE.chop.treeHpGrowth, Math.max(1, tier) - 1);
+}
+
+/**
+ * 3.1 원목 1그루당 토막 수: 2 + floor(0.5 * (T - 1)) (T=4일 때 4토막)
+ */
+export function getRoundsPerTrunk(tier = 1) {
+  const t = Math.max(1, tier);
+  if (t >= 4) return 4;
+  return 2 + Math.floor(0.5 * (t - 1));
+}
+
+/**
+ * 원목 토막 내기용 체력
+ */
+export function getTrunkMaxHp(tier = 1) {
+  return BALANCE.chop.baseTrunkHp * Math.pow(BALANCE.chop.trunkHpGrowth, Math.max(1, tier) - 1);
+}
+
+/**
+ * 3.1 토막 1개 분할 내구도: 10 * 2.8^(T - 1)
+ */
+export function getRoundMaxHp(tier = 1) {
+  return BALANCE.chop.baseRoundHp * Math.pow(BALANCE.chop.roundHpGrowth, Math.max(1, tier) - 1);
+}
+
+/**
+ * 3.2 도끼 스윙 주기 (초): max(0.22, 0.48 / (1 + 0.04 * L_axe))
+ */
+export function getSwingCooldownSec(axeLevel = 0) {
+  return Math.max(
+    BALANCE.chop.minSwingCooldownSec,
+    BALANCE.chop.baseSwingCooldownSec / (1 + BALANCE.chop.swingCooldownSpeedPerLevel * Math.max(0, axeLevel))
+  );
+}
+
+/**
+ * 3.2 분할 조각 수 (splitPieces)
  */
 export function getSplitPieces(splitLevel = 0) {
   const lv = Math.max(0, Math.floor(splitLevel));
@@ -103,17 +226,7 @@ export function getSplitPieces(splitLevel = 0) {
 }
 
 /**
- * 2.1 통나무 내구도 (logHp)
- * HP_log(T) = 10 * 3.2^(T - 1)
- */
-export function getLogMaxHp(tier = 1) {
-  const t = Math.max(1, tier);
-  return BALANCE.chop.baseLogHp * Math.pow(BALANCE.chop.logHpGrowth, t - 1);
-}
-
-/**
- * 2.1 도끼 절단 위력 (axePower)
- * P_axe(L_axe, K_steel) = (10 + 4.5 * L_axe * 1.14^(L_axe - 1)) * (1 + 0.85 * K_steel)
+ * 3.2 도끼 스윙 위력 (axePower)
  */
 export function getAxePower(axeLevel = 0, steelTier = 0) {
   const lv = Math.max(0, axeLevel);
@@ -125,14 +238,12 @@ export function getAxePower(axeLevel = 0, steelTier = 0) {
 }
 
 /**
- * 2.2 결 정밀 절단 허용 오차 각도 (도 / 라디안)
- * 기본 16°, 레벨당 +2.5°, 최대 36°
+ * 3.2 결 정밀 절단 허용 오차 각도 (18° ~ 40°)
  */
 export function getCritAngleWindowDeg(critLevel = 0) {
-  const lv = Math.max(0, critLevel);
   return Math.min(
     BALANCE.chop.maxCritAngleDeg,
-    BALANCE.chop.baseCritAngleDeg + BALANCE.chop.critAnglePerLevelDeg * lv
+    BALANCE.chop.baseCritAngleDeg + BALANCE.chop.critAnglePerLevelDeg * Math.max(0, critLevel)
   );
 }
 
@@ -140,43 +251,31 @@ export function getCritAngleWindowRad(critLevel = 0) {
   return (getCritAngleWindowDeg(critLevel) * Math.PI) / 180;
 }
 
-/**
- * 두 직선(절단선과 나무결 방향, 180° 주기 대칭) 사이의 최소 각도 차이(라디안, 0 ~ PI/2)
- */
 export function getLineAngleDiffRad(angleA, angleB) {
   const modPi = ((angleA - angleB) % Math.PI + Math.PI) % Math.PI;
   return modPi > Math.PI * 0.5 ? Math.PI - modPi : modPi;
 }
 
-/**
- * 조준 각도가 나무결 허용 오차 이내인지 판정
- * (허용 폭 critAngleWindowDeg 전체 아크 기준 ±window/2 판정)
- */
 export function isCriticalSplit(aimAngle, grainAngle, critLevel = 0) {
   const halfWindowRad = getCritAngleWindowRad(critLevel) * 0.5;
   return getLineAngleDiffRad(aimAngle, grainAngle) <= halfWindowRad;
 }
 
-/**
- * 2.2 결 크리티컬 보너스 배율
- * M_crit(L_crit) = 2.5 + 0.35 * L_crit
- */
 export function getCritMultiplier(critLevel = 0) {
   return BALANCE.chop.baseCritMult + BALANCE.chop.critMultPerLevel * Math.max(0, critLevel);
 }
 
 /**
- * 2.2 장작 1조각당 연료 가치
- * V_fuel(T, isCrit) = (4 * 2.1^(T - 1)) * (isCrit ? M_crit : 1.0)
+ * 3.2 장작 1조각 연료 & 재화 가치
+ * 모탕 위 분할 시 +25% 보너스 적용
  */
-export function getFuelPerPiece(tier = 1, isCrit = false, critLevel = 0) {
+export function getFuelPerPiece(tier = 1, isCrit = false, critLevel = 0, onBlock = false) {
   const base = BALANCE.chop.baseFuelPerPiece * Math.pow(BALANCE.chop.fuelTierBase, Math.max(1, tier) - 1);
-  return isCrit ? base * getCritMultiplier(critLevel) : base;
+  const critMult = isCrit ? getCritMultiplier(critLevel) : 1.0;
+  const blockMult = onBlock ? BALANCE.chop.onBlockBonusMult : 1.0;
+  return base * critMult * blockMult;
 }
 
-/**
- * 2.2 황금 송진(Resin) 드랍량
- */
 export function getResinDrop(tier = 1, isCrit = false, isGoldenGiant = false, zone = 1) {
   if (isGoldenGiant) {
     return Math.round(
@@ -187,18 +286,11 @@ export function getResinDrop(tier = 1, isCrit = false, isGoldenGiant = false, zo
   return 1 + Math.floor(0.25 * Math.max(1, tier));
 }
 
-/**
- * 3.1 열원 단계 스펙 조회
- */
 export function getHearthStageSpec(stage = 1) {
   const clamped = Math.min(5, Math.max(1, Math.floor(stage)));
   return BALANCE.hearthStages[clamped];
 }
 
-/**
- * 3.2 총 열출력 (P_total)
- * P_total = P_0(Stage) * (1 + 0.18 * L_heat) * (0.35 + 0.65 * (currentFuel / F_max))
- */
 export function getTotalHeatPower(stage = 1, heatLevel = 0, currentFuel = 0) {
   const spec = getHearthStageSpec(stage);
   const fuelRatio = Math.min(1, Math.max(0, currentFuel / spec.maxFuel));
@@ -206,115 +298,92 @@ export function getTotalHeatPower(stage = 1, heatLevel = 0, currentFuel = 0) {
   return spec.basePower * (1 + BALANCE.hearth.heatPowerPerLevel * Math.max(0, heatLevel)) * fuelFactor;
 }
 
-/**
- * 3.2 총 해빙 반경 (R_total)
- * R_total = R_0(Stage) * (1 + 0.08 * L_radius) * (isWaveActive ? 1.35 : 1.0)
- */
 export function getTotalHeatRadius(stage = 1, radiusLevel = 0, isWaveActive = false) {
   const spec = getHearthStageSpec(stage);
   const waveFactor = isWaveActive ? BALANCE.hearth.waveRadiusMult : 1.0;
   return spec.baseRadius * (1 + BALANCE.hearth.heatRadiusPerLevel * Math.max(0, radiusLevel)) * waveFactor;
 }
 
-/**
- * 3.2 거리 d에서의 초당 눈 녹는 속도 (m/s)
- * R_melt(d) = meltRateCoeff * P_total * max(0, 1 - d / R_total)^1.35 * M_wave * M_relic
- */
 export function getSnowMeltRateAtDistance(distance, pTotal, rTotal, waveMult = 1.0, relicMult = 1.0) {
   if (rTotal <= 0 || distance >= rTotal) return 0;
   const falloff = Math.pow(Math.max(0, 1 - distance / rTotal), BALANCE.hearth.falloffExponent);
   return BALANCE.hearth.meltRateCoeff * pTotal * falloff * waveMult * relicMult;
 }
 
-/**
- * 열원 초당 연료 소모량
- */
 export function getFuelBurnRate(stage = 1) {
   return BALANCE.hearth.baseFuelBurnPerSec * Math.pow(BALANCE.hearth.stageFuelBurnGrowth, Math.max(1, stage) - 1);
 }
 
-/**
- * 자석 흡입 반경 (m)
- */
-export function getMagnetRadius(magnetLevel = 0) {
-  return BALANCE.magnet.baseRadius + BALANCE.magnet.radiusPerLevel * Math.max(0, magnetLevel);
-}
-
-/**
- * 폭염(Overdrive) 조각당 충전량 (0~100 기준)
- */
 export function getOverdriveGainPerPiece(isCrit = false, overdriveLevel = 0) {
   const base = BALANCE.hearth.baseOverdrivePerPiece * (isCrit ? BALANCE.hearth.critOverdriveBonus : 1.0);
   return base * (1 + BALANCE.hearth.overdriveChargePerLevel * Math.max(0, overdriveLevel));
 }
 
-/**
- * 3.2 비콘 반경
- */
 export function getBeaconRadius(beaconLevel = 0) {
   return BALANCE.beacon.baseRadius + BALANCE.beacon.radiusPerLevel * Math.max(0, beaconLevel);
 }
 
-/**
- * 4.2 자동 쐐기 프레스 주기 (초)
- * T_wedge(L) = 4.5 / (1 + 0.22 * L)
- */
 export function getAutoWedgePeriod(wedgeLevel = 0) {
   if (wedgeLevel <= 0) return Infinity;
   return BALANCE.automation.wedgeBasePeriodSec / (1 + BALANCE.automation.wedgeSpeedPerLevel * wedgeLevel);
 }
 
-/**
- * 4.2 제설 불도저 초당 제설 깊이 (m/s)
- */
 export function getDozerMeltRate(dozerLevel = 0) {
   if (dozerLevel <= 0) return 0;
   return BALANCE.automation.dozerBaseMeltPerSec * (1 + BALANCE.automation.dozerPowerPerLevel * dozerLevel);
 }
 
-/**
- * 5. 업그레이드 기본 지수 비용 공식
- * Cost(L) = floor(C_base * g^L)
- */
 export function calcExponentialCost(baseCost, growth, level = 0) {
   return Math.floor(baseCost * Math.pow(growth, Math.max(0, level)));
 }
 
 /**
- * 월드 위치 거리 기반으로 초기 적설 두께(m) 결정
- * Zone 1(0.4~1.0m) -> Zone 2(1.0~2.2m) -> Zone 3(2.2~4.0m) -> Zone 4(4.0~8.5m)
+ * 1인칭 초기 적설 두께 생성:
+ * - 모닥불(-0.8, 0.6), 모탕(2.0, 1.8), 스폰(0.4, 3.6)을 잇는 남측 앞마당 반경은 t=0 이동 자유 (< 0.52m)
+ * - 북쪽 z < -1.1 및 외곽 설원은 0.78m 이상 깊은 눈벽(>= 0.72m 물리 차단) 형성
+ * - Zone 1 -> 2 -> 3 -> 4로 갈수록 0.45m ~ 8.5m로 두꺼워짐
  */
-export function getInitialSnowDepthAt(x, z, hearthX = 0, hearthZ = 0) {
-  const dx = x - hearthX;
-  const dz = z - hearthZ;
-  const dist = Math.hypot(dx, dz);
+export function getInitialSnowDepthAt(x, z, hearthX = -0.8, hearthZ = 0.6) {
+  const distHearth = Math.hypot(x - hearthX, z - hearthZ);
+  if (distHearth < 1.35) return 0;
 
-  // 모닥불 및 모탕 바로 발밑 핵심 작업 반경은 얇게 시작하거나 이미 밟혀 있음
-  if (dist < 1.35) return 0;
-  const distBlock = Math.hypot(x - 1.65, z - 2.15);
-  if (distBlock < 1.25) return 0.06;
+  const distBlock = Math.hypot(x - 2.0, z - 1.8);
+  if (distBlock < 1.05) return 0.04;
 
-  // 결정론적 지형 굴곡 노이즈 (매번 동일한 설산 능선 형성)
+  // 앞마당 남동쪽 작업 공간(스폰 ~ 모탕 ~ 첫 소나무 5그루)은 발목~정강이 깊이(< 0.55m)로 열려 있음
+  const distClearing = Math.hypot(x - 0.85, z - 2.55);
+  const clearingWeight = z >= -1.05 && distClearing < 4.7
+    ? Math.max(0, 1 - Math.max(0, distClearing - 2.2) / 2.5)
+    : 0;
+
   const ridgeNoise =
-    0.12 * Math.sin(x * 0.23 + z * 0.17) +
-    0.08 * Math.cos(x * 0.41 - z * 0.31);
+    0.11 * Math.sin(x * 0.24 + z * 0.18) +
+    0.07 * Math.cos(x * 0.39 - z * 0.29);
 
   let baseDepth = 0.45;
-  if (dist <= 10.5) {
-    const t = Math.max(0, (dist - 1.35) / (10.5 - 1.35));
-    baseDepth = 0.4 + t * (1.0 - 0.4);
-  } else if (dist <= 20.0) {
-    const t = (dist - 10.5) / (20.0 - 10.5);
-    baseDepth = 1.0 + t * (2.2 - 1.0);
-  } else if (dist <= 32.0) {
-    const t = (dist - 20.0) / (32.0 - 20.0);
-    baseDepth = 2.2 + t * (4.0 - 2.2);
+  if (distHearth <= 11.5) {
+    const t = Math.max(0, (distHearth - 1.35) / (11.5 - 1.35));
+    baseDepth = 0.48 + t * (1.15 - 0.48);
+  } else if (distHearth <= 21.0) {
+    const t = (distHearth - 11.5) / (21.0 - 11.5);
+    baseDepth = 1.15 + t * (2.3 - 1.15);
+  } else if (distHearth <= 32.5) {
+    const t = (distHearth - 21.0) / (32.5 - 21.0);
+    baseDepth = 2.3 + t * (4.2 - 2.3);
   } else {
-    const t = Math.min(1, (dist - 32.0) / (48.0 - 32.0));
-    baseDepth = 4.0 + t * (8.5 - 4.0);
+    const t = Math.min(1, (distHearth - 32.5) / (48.0 - 32.5));
+    baseDepth = 4.2 + t * (8.5 - 4.2);
   }
 
-  // 북쪽 산문 협곡(z < -26) 쪽은 만년설 빙벽 지형으로 더 두껍게 형성
-  const northGateBoost = z < -24 ? Math.min(2.2, (-24 - z) * 0.11) : 0;
-  return Math.max(0.18, baseDepth + ridgeNoise + northGateBoost);
+  // 북쪽 산문 협곡 쪽은 만년설이 더 두텁게 쌓임
+  const northBoost = z < -1.1 ? Math.min(0.42, (-1.1 - z) * 0.14) : 0;
+  const gateBoost = z < -24 ? Math.min(2.2, (-24 - z) * 0.11) : 0;
+
+  const raw = Math.max(0.22, baseDepth + ridgeNoise + northBoost + gateBoost);
+  if (clearingWeight > 0) {
+    // 앞마당 내부에서는 최대 0.48m 이하 유지 (물리 장벽 0.72m 미만)
+    const clearingTarget = Math.min(0.46, 0.08 + distClearing * 0.08);
+    return raw * (1 - clearingWeight) + clearingTarget * clearingWeight;
+  }
+  return raw;
 }

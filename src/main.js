@@ -1,139 +1,261 @@
 /**
- * SNOWBOUND HEARTH — Application Entry, Loop & Input Bindings
+ * SNOWBOUND HEARTH v2 — First-Person PointerLock Input, WASD Loop & Audio Routing
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=2';
-import { GameRenderer } from './render.js?v=2';
-import { GameUI } from './ui.js?v=2';
-import { audio } from './audio.js?v=2';
+import { GameController } from './game.js?v=3';
+import { GameRenderer } from './render.js?v=3';
+import { GameUI } from './ui.js?v=3';
+import { audio } from './audio.js?v=3';
+import { PLAYER } from './config.js?v=3';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
 
-// 저장 데이터가 있으면 복원
 game.loadFromStorage();
 
 const renderer = new GameRenderer(canvas, game);
 const ui = new GameUI(game, {
-  onRequestHeatWave: () => {
-    if (game.triggerHeatWave(renderer.pointerWorld.x, renderer.pointerWorld.z)) {
-      audio.playHeatWave();
-    }
+  onRequestPointerLock: () => {
+    requestLock();
   },
 });
 
-// 자동 검증(test/qa.mjs) 및 디버깅용 전역 핸들 노출
 window.__SNOWBOUND__ = { game, renderer, ui, audio };
 
-// 포인터 조준 및 드래그 슬라이스 / 원클릭 타격 바인딩
-let pointerDownPos = null;
-let dragTriggeredStrike = false;
+// 이동 및 액션 입력 상태
+const input = {
+  forward: false,
+  backward: false,
+  left: false,
+  right: false,
+  sprint: false,
+  jump: false,
+};
 
-window.addEventListener('pointermove', (e) => {
-  renderer.updatePointerFromClient(e.clientX, e.clientY);
+let swingHeld = false;
+let fallbackDragLook = false;
+let lastPointerPos = { x: 0, y: 0 };
 
-  // 모탕 위를 드래그로 가로질러 베는 동작도 1타격으로 자연스럽게 지원 (연타 강요 없음)
-  if (pointerDownPos && !dragTriggeredStrike) {
-    const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-    if (dist >= 28) {
-      const target = renderer.pickActionTarget(e.clientX, e.clientY);
-      if (target.type === 'chop') {
-        dragTriggeredStrike = true;
-        game.strikeLog(game.state.choppingBlock.aimAngle);
-      }
-    }
-  }
-});
-
-canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
+function requestLock() {
   audio.init();
-  pointerDownPos = { x: e.clientX, y: e.clientY };
-  dragTriggeredStrike = false;
-
-  const target = renderer.pickActionTarget(e.clientX, e.clientY);
-  if (target.type === 'prop') {
-    if (game.collectYardProp(target.propId)) {
-      audio.playForgeClang();
+  if (!ui.drawerOpen && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+    try {
+      const maybePromise = canvas.requestPointerLock();
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {
+          ui.overlayDismissed = true;
+          ui.setPointerLocked(false);
+        });
+      }
+    } catch {
+      ui.overlayDismissed = true;
+      ui.setPointerLocked(false);
     }
-    pointerDownPos = null;
+  }
+}
+
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === canvas;
+  ui.setPointerLocked(locked);
+  if (!locked) {
+    swingHeld = false;
   }
 });
 
-window.addEventListener('pointerup', (e) => {
-  if (!pointerDownPos) return;
-  const start = pointerDownPos;
-  pointerDownPos = null;
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+});
 
-  if (dragTriggeredStrike) return;
+canvas.addEventListener('mousedown', (e) => {
+  if (ui.drawerOpen) return;
+  audio.init();
 
-  const moveDist = Math.hypot(e.clientX - start.x, e.clientY - start.y);
-  if (moveDist < 28) {
-    const target = renderer.pickActionTarget(e.clientX, e.clientY);
-    if (target.type === 'chop') {
-      game.strikeLog(game.state.choppingBlock.aimAngle);
+  if (e.button === 0) {
+    if (document.pointerLockElement !== canvas) {
+      requestLock();
+      fallbackDragLook = true;
+      lastPointerPos = { x: e.clientX, y: e.clientY };
     }
+    swingHeld = true;
+    game.performPrimarySwing();
+  } else if (e.button === 2) {
+    game.performInteract();
   }
 });
 
-// 키보드 단축키 ([TAB] 업그레이드 드로어, [SPACE] 폭염 방출, [1~4] 분할 프로토타입 테스트)
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 0) {
+    swingHeld = false;
+    fallbackDragLook = false;
+  }
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (ui.drawerOpen) return;
+  if (document.pointerLockElement === canvas) {
+    game.rotateLook(-e.movementX * PLAYER.mouseSensitivity, -e.movementY * PLAYER.mouseSensitivity);
+  } else if (fallbackDragLook) {
+    const dx = e.clientX - lastPointerPos.x;
+    const dy = e.clientY - lastPointerPos.y;
+    lastPointerPos = { x: e.clientX, y: e.clientY };
+    game.rotateLook(-dx * PLAYER.mouseSensitivity, -dy * PLAYER.mouseSensitivity);
+  }
+});
+
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Tab') {
+  if (e.code === 'Tab') {
     e.preventDefault();
     ui.toggleDrawer();
-  } else if (e.code === 'Space') {
-    e.preventDefault();
-    if (game.triggerHeatWave(renderer.pointerWorld.x, renderer.pointerWorld.z)) {
-      audio.playHeatWave();
-    }
-  } else if (e.key === '1') {
-    game.setPrototypeSplitOverride(0);
-    ui._syncProtoActiveButtons();
-  } else if (e.key === '2') {
-    game.setPrototypeSplitOverride(1);
-    ui._syncProtoActiveButtons();
-  } else if (e.key === '3') {
-    game.setPrototypeSplitOverride(3);
-    ui._syncProtoActiveButtons();
-  } else if (e.key === '4') {
-    game.spawnNextLog(true);
-    ui.spawnBanner('거대 황금 고목 등장! 결에 맞춰 절단하세요', true);
+    return;
   }
+
+  if (ui.drawerOpen) return;
+
+  switch (e.code) {
+    case 'KeyW':
+    case 'ArrowUp':
+      input.forward = true;
+      break;
+    case 'KeyS':
+    case 'ArrowDown':
+      input.backward = true;
+      break;
+    case 'KeyA':
+    case 'ArrowLeft':
+      input.left = true;
+      break;
+    case 'KeyD':
+    case 'ArrowRight':
+      input.right = true;
+      break;
+    case 'ShiftLeft':
+    case 'ShiftRight':
+      input.sprint = true;
+      break;
+    case 'Space':
+      e.preventDefault();
+      input.jump = true;
+      break;
+    case 'KeyE':
+      e.preventDefault();
+      game.performInteract();
+      break;
+    case 'KeyQ':
+      e.preventDefault();
+      if (game.triggerHeatWave()) {
+        audio.playHeatWave();
+      }
+      break;
+    case 'KeyB':
+      e.preventDefault();
+      if (game.placeBeacon()) {
+        audio.playForgeClang();
+      }
+      break;
+    case 'Digit1':
+      game.setPrototypeSplitOverride(0);
+      ui._syncProtoActiveButtons();
+      break;
+    case 'Digit2':
+      game.setPrototypeSplitOverride(1);
+      ui._syncProtoActiveButtons();
+      break;
+    case 'Digit3':
+      game.setPrototypeSplitOverride(3);
+      ui._syncProtoActiveButtons();
+      break;
+    default:
+      break;
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  switch (e.code) {
+    case 'KeyW':
+    case 'ArrowUp':
+      input.forward = false;
+      break;
+    case 'KeyS':
+    case 'ArrowDown':
+      input.backward = false;
+      break;
+    case 'KeyA':
+    case 'ArrowLeft':
+      input.left = false;
+      break;
+    case 'KeyD':
+    case 'ArrowRight':
+      input.right = false;
+      break;
+    case 'ShiftLeft':
+    case 'ShiftRight':
+      input.sprint = false;
+      break;
+    case 'Space':
+      input.jump = false;
+      break;
+    default:
+      break;
+  }
+});
+
+window.addEventListener('blur', () => {
+  input.forward = false;
+  input.backward = false;
+  input.left = false;
+  input.right = false;
+  input.sprint = false;
+  input.jump = false;
+  swingHeld = false;
+  fallbackDragLook = false;
 });
 
 window.addEventListener('resize', () => {
   renderer.onResize();
 });
 
-// 10초마다 자동 저장 및 탭 종료 시 저장
-let saveAccumSec = 0;
 window.addEventListener('beforeunload', () => {
   game.saveToStorage();
 });
 
-// 메인 게임 루프
 let lastTime = performance.now();
+let saveAccumSec = 0;
 let stokeSoundCooldown = 0;
 
 function animate(now) {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
 
-  game.update(dt, renderer.pointerWorld);
+  // 좌클릭 홀드 시 일정 리듬 자동 연속 스윙 (광클 방지)
+  if (swingHeld && !ui.drawerOpen && game.state.player.swingCooldown <= 0) {
+    game.performPrimarySwing();
+  }
+
+  game.update(dt, input);
 
   stokeSoundCooldown = Math.max(0, stokeSoundCooldown - dt);
   const events = game.consumeEvents();
   for (const ev of events) {
-    if (ev.type === 'log_hit') {
+    if (ev.type === 'footstep') {
+      audio.playFootstep(ev.surface);
+    } else if (ev.type === 'axe_hit') {
       audio.playThud();
-    } else if (ev.type === 'log_split') {
+    } else if (ev.type === 'tree_falling') {
+      audio.playTreeFall();
+    } else if (ev.type === 'round_split') {
       if (ev.isCrit) audio.playCritSplit(ev.pieceCount);
       else audio.playChop(ev.pieceCount);
+    } else if (ev.type === 'pickup') {
+      audio.playPickup();
+    } else if (ev.type === 'drop') {
+      audio.playDrop();
+    } else if (ev.type === 'canister_exploded') {
+      audio.playExplosion();
     } else if (ev.type === 'piece_stoked') {
       if (stokeSoundCooldown <= 0) {
         audio.playStokeFire(ev.isCrit);
-        stokeSoundCooldown = 0.055;
+        stokeSoundCooldown = 0.06;
       }
     }
     renderer.handleGameEvent(ev);

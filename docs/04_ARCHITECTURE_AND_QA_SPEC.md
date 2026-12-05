@@ -1,85 +1,76 @@
-# [코드 아키텍처 · 최적화 · 자동 QA 명세서] SNOWBOUND HEARTH
+# [v2 코드 아키텍처 · 리빌드 가이드 · 자동 QA 명세서] SNOWBOUND HEARTH
 
-본 문서는 *SNOWBOUND HEARTH*의 클린 ESM 모듈 구조, WebGL2 성능 최적화 전략, 그리고 `test/qa.mjs` 및 `test/balance-sim.mjs` 자동 검증 규격을 정의한다.
-
----
-
-## 1. 프로젝트 디렉토리 & 모듈 책임 분리
-
-```text
-snowbound-hearth/
-├── index.html               # 엔트리 HTML (Three.js ESM importmap, Boxless HUD 마운트)
-├── style.css                # 초미니멀 HUD 및 3탭 단조 드로어 스타일
-├── src/
-│   ├── main.js              # 초기화, requestAnimationFrame 루프, 입력 바인딩
-│   ├── config.js            # 카메라, 월드 좌표, 구역 경계, 색상 팔레트 상수
-│   ├── game.js              # 핵심 게임 상태(State), 틱 업데이트, 충돌/분할/해빙/블리자드 로직
-│   ├── render.js            # Three.js 씬, SnowGrid 버텍스 갱신, 분할 조각 물리, 파티클 풀
-│   ├── ui.js                # HUD 수치 바인딩, 3탭 업그레이드 모달, 유물 3택/설비 지정 UI
-│   ├── audio.js             # WebAudio 절차적 효과음 엔진
-│   └── data/
-│       ├── balance.js       # BALANCE 파라미터 + 모든 원본 수식 순수 함수 (Single Source of Truth)
-│       └── upgrades.js      # 3탭 업그레이드 정의, 열원 5단계 개축 데이터, 유물 데이터
-└── test/
-    ├── qa.mjs               # Playwright/헤드리스 브라우저 기반 런타임 에러 및 핵심 루프 E2E 테스트
-    └── balance-sim.mjs      # 120~180분 플레이타임 경제·해빙 페이싱 시뮬레이터
-```
+본 문서는 기존 v1 코드(`src/*.js`)에서 **그대로 살릴 자산과 전면 교체할 모듈**을 명확히 구분하고, 1인칭 WASD 물리 인크리멘탈 아키텍처와 QA 검증 기준을 정의한다.
 
 ---
 
-## 2. 핵심 데이터 구조 및 상태 설계 (`src/game.js`)
+## 1. 기존 저장소 코드 리빌드 매핑 (Keep vs Replace)
+
+| 파일 | 처리 방침 | 핵심 변경 내용 |
+| :--- | :---: | :--- |
+| **`src/data/balance.js`** | **확장 유지** | 기존 열원 5단계·해빙 수식 유지 + 이동 속도, 깊은 눈 차단 임계값(`0.72m`), 운반 용량(`C_trunk`, `C_wood`), 벌목/토막 체력 수식 추가 |
+| **`src/data/upgrades.js`** | **확장 유지** | 기존 3탭 구조 유지 + 1번 탭에 `haul_capacity`(운반/바구니), `boot_speed`(설원 기동) 추가 및 복합 재화 전환 로직 반영 |
+| **`src/audio.js`** | **확장 유지** | 기존 도끼·크리티컬·불길·모루 합성 유지 + 눈/흙 발소리(`playFootstep`), 나무 쓰러짐(`playTreeFall`), 들기/놓기 사운드 추가 |
+| **`src/config.js`** | **전면 개편** | 고정 `WORLD.camera` 제거 → `PLAYER` 파라미터(눈높이 `1.68m`, 반경 `0.42m`, 점프/중력, 인터랙션 사거리 `3.4m`) 및 1~4구역 지형/나무 배치 설정으로 교체 |
+| **`src/main.js`** | **전면 개편** | 포인터 드래그 슬라이스 제거 → `PointerLock` 시점 회전, `WASD`/`Shift`/`Space`/`E`/`Q`/`B`/`TAB` 입력 상태 관리, 좌클릭 홀드 스윙 바인딩 |
+| **`src/game.js`** | **전면 개편** | 고정 모탕 스폰 제거 → `player`(위치·시선·속도·운반 인벤토리), `trees[]`(서 있는 나무), `trunks[]`(쓰러진 원목), `rounds[]`(토막), `woodPieces[]`(땔감), `worldProps[]`(돌·고철·가스통·보급상자) 실물 엔티티 관리 |
+| **`src/render.js`** | **대폭 개편** | 기존 `createWedgeGeometry`, `SnowGrid` 96×96 높이맵, 매트 `PALETTE`·조명·안개는 **재활용**하되, 1인칭 카메라 동기화 + 오른손 도끼/운반 뷰모델 + 서 있는 나무/쓰러짐/원목/토막 메시 + 크로스헤어 레이캐스트 하이라이트 추가 |
+| **`src/ui.js`** | **부분 개편** | 기존 Boxless 좌상단·3탭 드로어 유지 + 화면 중앙 크로스헤어 & 컨텍스트 프롬프트, 우하단 운반 적재량 HUD, PointerLock 진입 오버레이 추가 |
+
+---
+
+## 2. 핵심 1인칭 상태 구조 (`src/game.js`)
 
 ```javascript
 export function createInitialState() {
   return {
-    version: '0.1.0',
+    version: '0.2.0-fps',
     elapsedSec: 0,
-    // 자원 3종 (+ 강철 주괴)
-    resources: {
-      firewood: 0,
-      resin: 0,
-      scrap: 0,
-      steel: 0,
+    resources: { firewood: 0, resin: 0, scrap: 0, steel: 0 },
+
+    // 1인칭 플레이어 상태
+    player: {
+      x: 0.4, y: 0, z: 3.4,        // 초기 스폰: 모닥불 앞마당
+      vx: 0, vy: 0, vz: 0,
+      yaw: Math.PI, pitch: -0.08,  // 모닥불·설산 방향을 바라봄
+      onGround: true,
+      carryTrunks: [],             // 어깨에 멘 원목 배열 ({ tier })
+      carryFirewood: [],           // 팔/바구니에 안은 땔감 배열 ({ tier, fuel, isCrit })
+      swingCooldown: 0,
+      targetInfo: null,            // 크로스헤어가 조준 중인 대상 정보 (UI 프롬프트용)
     },
-    // 열원 상태
+
+    // 열원 5단계 상태
     hearth: {
-      stage: 1,              // 1: 모닥불 ~ 5: 증기 보일러
-      currentFuel: 35,       // 시작 시 기본 불씨 보유
-      overdriveGauge: 0,     // 0 ~ 100
-      heatWaveTimer: 0,      // > 0 이면 폭염 발동 중
-      beacons: [],           // { id, x, z, radius }
+      stage: 1,
+      currentFuel: 35,
+      overdriveGauge: 0,
+      heatWaveTimer: 0,
+      yardStonesCollected: 0,      // Stage 2 개축 조건 (0/3)
+      beacons: [],                 // { id, x, z, radius }
     },
-    // 현재 모탕 위 통나무 상태
-    choppingBlock: {
-      logTier: 1,            // 1: 소나무 ~ 4: 거대 황금 고목
-      isGoldenGiant: false,
-      hp: 10,
-      maxHp: 10,
-      grainAngle: 0.4,       // 라디안 기준 나무결 각도
-      aimAngle: 0.4,         // 현재 마우스 조준 각도
+
+    // 월드 실물 엔티티 (Milestone 1 핵심)
+    entities: {
+      trees: [],       // { id, x, z, tier, hp, maxHp, state: 'standing'|'falling', fallProgress, fallDir }
+      trunks: [],      // { id, x, z, rotY, tier, roundsLeft, hp, maxHp }
+      rounds: [],      // { id, x, z, tier, hp, maxHp, grainAngle, onBlock }
+      woodPieces: [],  // { id, x, y, z, vx, vy, vz, tier, fuel, isCrit, state: 'ground'|'tossed' }
+      props: [],       // { id, type: 'stone'|'scrap'|'canister'|'crate', x, z, hp, maxHp, revealed, collected }
     },
-    // 설산 해빙 및 구역 상태
+
     world: {
-      unlockedZone: 1,       // 1 ~ 4
-      thawRatio: 0,          // 0.0 ~ 1.0 (1.0 도달 시 산문 탈출 엔딩)
-      blizzardTimer: 240,    // 다음 블리자드까지 남은 시간(초)
+      unlockedZone: 1,
+      thawRatio: 0,
+      blizzardTimer: 240,
       blizzardActive: false,
-      dozerTargetZone: 3,    // 플레이어가 지정한 불도저 작업 구역
+      dozerTargetZone: 3,
     },
-    // 업그레이드 레벨 맵
+
     upgrades: {
-      axe_power: 0,
-      split_tier: 0,
-      crit_mastery: 0,
-      magnet_radius: 0,
-      heat_output: 0,
-      heat_radius: 0,
-      overdrive_charge: 0,
-      beacon_cap: 0,
-      tree_regrow: 0,
-      auto_wedge: 0,
-      auto_cart: 0,
-      dozer_power: 0,
+      axe_power: 0, split_tier: 0, haul_capacity: 0, boot_speed: 0, crit_mastery: 0,
+      heat_output: 0, heat_radius: 0, overdrive_charge: 0, beacon_cap: 0,
+      tree_regrow: 0, auto_wedge: 0, auto_cart: 0, dozer_power: 0,
     },
     relics: [],
   };
@@ -88,32 +79,31 @@ export function createInitialState() {
 
 ---
 
-## 3. Three.js 성능 최적화 & 안정성 규칙 (`src/render.js`)
+## 3. 1인칭 물리 이동 & 상호작용 규칙 (`PlayerController`)
 
-1. **`SnowGrid` 버텍스 부분 업데이트:**
-   - `96 × 96 = 9,216` 버텍스의 높이(`position.y`)와 색상(`color`)은 **해빙 반경 및 불도저 이동 경로 내부 셀만 Dirty Flag로 갱신**하고, 변경이 발생한 프레임에만 `geometry.attributes.position.needsUpdate = true`를 호출한다.
-   - 법선 재계산(`computeVertexNormals`)은 매 프레임 호출하지 않고 `0.25초` 주기로 스로틀링해 60FPS를 안정적으로 유지한다.
-2. **오브젝트 풀링 (GC 스파이크 방지):**
-   - 모탕에서 쪼개져 튀어나가는 장작 조각(최대 120개)과 파티클(최대 600개)은 초기화 시 `InstancedMesh` 또는 고정 배열 풀로 미리 할당해 런타임 `new THREE.Mesh()` 및 메모리 누수를 원천 차단한다.
-3. **ESM 버전 동기화:**
-   - `index.html` 및 모든 `src/**/*.js` 내부의 로컬 `import` 경로에는 동일한 캐시 버스팅 쿼리(`?v=1`)를 유지하며, 파일 수정 시 전체 파일의 쿼리 버전을 일괄 갱신한다.
+1. **이동 및 깊은 눈 충돌 처리:**
+   - 매 프레임 `WASD` 입력을 플레이어 `yaw` 기준 전/후/좌/우 벡터로 변환한다.
+   - 다음 예정 위치 `(nx, nz)`의 `SnowGrid` 적설 깊이 `snowDepth`를 조회한다:
+     - `snowDepth >= 0.72m`이면 해당 축 이동을 막고(X/Z 축 분리 슬라이딩 충돌 처리로 벽에 부드럽게 미끄러짐), 크로스헤어 하단에 `"눈이 너무 깊습니다 — 화력을 높여 녹이세요"` 힌트를 1초간 표시한다.
+     - `0.18m < snowDepth < 0.72m`이면 `getSnowSpeedMultiplier(snowDepth)`로 속도를 감속한다.
+   - 지면 고도는 `getGroundElevation(x, z) + Math.min(snowDepth, 0.35)`를 부드럽게 추적하며 `Space` 점프와 중력을 적용한다.
+2. **크로스헤어 레이캐스트 (`reach = 3.4m`):**
+   - 매 프레임 카메라 정중앙(`NDC (0, 0)`)에서 사거리 `3.4m` 레이캐스트를 수행해 가장 가까운 상호작용 대상을 찾는다.
+   - 우선순위: `열원(땔감 소지 시 투입)` > `모탕(원목/토막 배치 및 분할)` > `쓰러진 원목/토막/땔감` > `서 있는 나무` > `노출된 돌/고철/가스통/보급상자`.
+   - 모탕 위가 아니더라도 바닥에 있는 토막을 조준하고 `[좌클릭]`하면 분할이 가능하되, **모탕 위에 올려 분할하면 결 크리티컬 보너스 확률/배율(+25%)**이 붙도록 해 모탕의 존재 의의를 살린다.
 
 ---
 
-## 4. 자동 검증 스크립트 명세 (`test/`)
+## 4. ESM 캐시 & 자동 검증 명세 (`test/`)
 
-### 4.1 `test/qa.mjs` (기능 및 무결성 검증)
-Milestone 2 완료 시점에 작성하며 다음 항목을 자동 검증한다:
-1. 페이지 로드 시 `console.error` 및 `pageerror` **0건** 확인.
-2. 모탕 클릭/드래그 입력 시 통나무 분할 발생 및 `firewood` 증가 확인.
-3. 커서 이동(자석 흡입) 시 장작이 열원으로 투입되어 `hearth.currentFuel` 상승 및 주변 `SnowGrid` 해빙 진행률(`thawRatio`) 증가 확인.
-4. 3탭 업그레이드 UI 오픈, 구매 가능 항목 클릭 시 자원 차감 및 레벨 반영 확인.
-5. `localStorage` 저장 후 새로고침 시 상태 복원 무결성 확인.
-
-### 4.2 `test/balance-sim.mjs` (120~180분 페이싱 검증)
-`src/data/balance.js`의 순수 수식만을 `import`하여 헤드리스 고속 시뮬레이션을 수행한다:
-- **검증 조건:**
-  - 일반적인 플레이어 행동 패턴(초당 0.4회 분할 타격, 결 크리티컬 적중률 45%, 자원이 모이는 즉시 효율 순으로 업그레이드 구매)을 모사했을 때:
-    - **Zone 2 진입:** `25 ~ 35분` 이내
-    - **Stage 4 단조 용광로 개축:** `70 ~ 90분` 이내
-    - **산문 만년설 빙벽 100% 해빙(엔딩):** `120 ~ 180분` 범위 내 도달 여부 출력 및 이탈 시 경고 반환.
+1. **ESM 캐시 버전 통일:**
+   - 리빌드 시 `index.html` 및 모든 `src/**/*.js`의 `import` 쿼리 버전을 `?v=3`으로 일괄 갱신한다.
+2. **`test/qa.mjs` (1인칭 E2E 검증 기준):**
+   - 로드 시 `console.error` / `pageerror` **0건**.
+   - 프로그래밍 API(`window.__SNOWBOUND__.game`) 또는 키보드 시뮬레이션으로:
+     1. `WASD` 이동 시 `player.x / player.z` 좌표 변화 및 깊은 눈벽(`>= 0.72m`) 차단 확인.
+     2. 서 있는 나무 타격 → 쓰러져 `trunks` 생성 → `[E]` 원목 들기/놓기 → 토막 내기(`rounds`) → 땔감 분할(`woodPieces`) → `[E]` 땔감 들기 → 열원 투입 시 `currentFuel`과 `resources.firewood` 동시 증가 확인.
+     3. 연료 증가 후 `SnowGrid` 해빙 반경 확장 및 `thawRatio` 증가 확인.
+     4. `[TAB]` 드로어 열기/구매 및 `localStorage` 저장·복원 확인.
+3. **`test/balance-sim.mjs`:**
+   - 1인칭 이동·운반·벌목·분할·투입 사이클 시간을 반영한 시뮬레이터로 `Zone 2 (25~35분)`, `Stage 4 용광로 (70~90분)`, `100% 산문 탈출 (120~180분)` 페이싱을 검증한다.

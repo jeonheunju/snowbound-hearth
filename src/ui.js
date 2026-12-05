@@ -1,24 +1,23 @@
 /**
- * SNOWBOUND HEARTH — Ultra-Minimal Boxless HUD & 3-Tab Forge Drawer
- * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 3)
+ * SNOWBOUND HEARTH v2 — First-Person Boxless HUD, Crosshair Prompts & 3-Tab Forge Drawer
+ * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md
  */
 
 import {
   BALANCE,
-  getSplitPieces,
+  getMaxCarryTrunks,
+  getMaxCarryFirewood,
   getHearthStageSpec,
   getTotalHeatPower,
   getTotalHeatRadius,
-  getCritAngleWindowDeg,
-  isCriticalSplit,
-} from './data/balance.js?v=2';
+} from './data/balance.js?v=3';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   getUpgradeCost,
-} from './data/upgrades.js?v=2';
-import { audio } from './audio.js?v=2';
+} from './data/upgrades.js?v=3';
+import { audio } from './audio.js?v=3';
 
 export class GameUI {
   constructor(game, callbacks = {}) {
@@ -26,11 +25,13 @@ export class GameUI {
     this.callbacks = callbacks;
     this.drawerOpen = false;
     this.activeTab = 'axe';
+    this.pointerLocked = false;
+    this.overlayDismissed = false;
 
     this._cacheElements();
     this._bindEvents();
     this.renderDrawer();
-    this.update(true);
+    this.update();
   }
 
   _cacheElements() {
@@ -42,7 +43,11 @@ export class GameUI {
     this.elScrapSteel = document.getElementById('res-scrap-steel');
     this.elResin = document.getElementById('res-resin');
 
-    this.elAimStatus = document.getElementById('hud-aim-status');
+    this.elCrosshairDot = document.getElementById('crosshair-dot');
+    this.elCrosshairPrompt = document.getElementById('crosshair-prompt');
+    this.elSnowWallHint = document.getElementById('snow-wall-hint');
+
+    this.elCarryStatus = document.getElementById('hud-carry-status');
     this.elHearthTitle = document.getElementById('hearth-stage-title');
     this.elHearthStats = document.getElementById('hearth-live-stats');
     this.elFuelFill = document.getElementById('hearth-fuel-fill');
@@ -55,15 +60,16 @@ export class GameUI {
     this.elRebuildCard = document.getElementById('drawer-rebuild-card');
     this.elUpgradeList = document.getElementById('drawer-upgrade-list');
 
+    this.elOverlay = document.getElementById('pointer-overlay');
     this.elToastLayer = document.getElementById('toast-layer');
     this.elBtnForge = document.getElementById('btn-open-forge');
     this.elBtnMute = document.getElementById('btn-toggle-mute');
     this.elProtoButtons = document.querySelectorAll('[data-proto-split]');
-    this.elBtnSpawnGolden = document.getElementById('btn-proto-golden');
   }
 
   _bindEvents() {
-    this.elBtnForge?.addEventListener('click', () => {
+    this.elBtnForge?.addEventListener('click', (e) => {
+      e.stopPropagation();
       this.toggleDrawer();
     });
 
@@ -71,17 +77,18 @@ export class GameUI {
       this.toggleDrawer(false);
     });
 
-    this.elBtnMute?.addEventListener('click', () => {
+    this.elBtnMute?.addEventListener('click', (e) => {
+      e.stopPropagation();
       const muted = audio.toggleMute();
       this.elBtnMute.textContent = muted ? '음소거 해제' : '사운드 켜짐';
       this.elBtnMute.classList.toggle('is-muted', muted);
     });
 
-    this.elRebuildQuickBtn?.addEventListener('click', () => {
+    this.elRebuildQuickBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
       if (this.game.rebuildHearth()) {
         audio.playForgeClang();
         this.renderDrawer();
-        this.update(true);
       } else {
         this.toggleDrawer(true);
         this.activeTab = 'hearth';
@@ -89,22 +96,20 @@ export class GameUI {
       }
     });
 
-    document.getElementById('hearth-bar-wrap')?.addEventListener('click', () => {
-      this.callbacks.onRequestHeatWave?.();
+    this.elOverlay?.addEventListener('click', () => {
+      this.overlayDismissed = true;
+      this.elOverlay.classList.add('is-hidden');
+      this.callbacks.onRequestPointerLock?.();
     });
 
     this.elProtoButtons.forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
         const val = btn.getAttribute('data-proto-split');
         const level = val === 'auto' ? null : Number(val);
         this.game.setPrototypeSplitOverride(level);
         this._syncProtoActiveButtons();
       });
-    });
-
-    this.elBtnSpawnGolden?.addEventListener('click', () => {
-      this.game.spawnNextLog(true);
-      this.spawnBanner('거대 황금 고목 등장! 결에 맞춰 절단하세요', true);
     });
   }
 
@@ -117,11 +122,24 @@ export class GameUI {
     });
   }
 
+  setPointerLocked(locked) {
+    this.pointerLocked = Boolean(locked);
+    if (this.elOverlay) {
+      this.elOverlay.classList.toggle('is-hidden', this.pointerLocked || this.drawerOpen || this.overlayDismissed);
+    }
+  }
+
   toggleDrawer(forceState) {
     this.drawerOpen = typeof forceState === 'boolean' ? forceState : !this.drawerOpen;
     this.elDrawer?.classList.toggle('is-open', this.drawerOpen);
     if (this.drawerOpen) {
+      if (document.pointerLockElement) {
+        document.exitPointerLock();
+      }
       this.renderDrawer();
+    }
+    if (this.elOverlay) {
+      this.elOverlay.classList.toggle('is-hidden', this.pointerLocked || this.drawerOpen || this.overlayDismissed);
     }
   }
 
@@ -137,23 +155,27 @@ export class GameUI {
   }
 
   handleGameEvent(ev) {
-    if (ev.type === 'log_split') {
+    if (ev.type === 'round_split') {
       if (ev.isCrit) {
         const resinTxt = ev.resinDrop > 0 ? ` · 황금 송진 +${ev.resinDrop}` : '';
         this.spawnBanner(`CRITICAL SPLIT! (${ev.pieceCount}조각${resinTxt})`, true);
       }
     } else if (ev.type === 'prop_collected') {
-      if (ev.kind === 'stone') {
-        this.spawnBanner(`화강암 돌 수집 (${this.game.state.stats.stonesCollected}/3)`, false);
-      } else if (ev.kind === 'scrap') {
-        this.spawnBanner(`매몰 고철 +${ev.amount} 발굴`, false);
+      if (ev.propType === 'stone') {
+        this.spawnBanner(`화강암 돌 수집 (${this.game.state.hearth.yardStonesCollected}/3)`, false);
+      } else if (ev.propType === 'scrap') {
+        this.spawnBanner(`고철 +${ev.amount} 채굴`, false);
       }
       if (this.drawerOpen) this.renderDrawer();
+    } else if (ev.type === 'canister_exploded') {
+      this.spawnBanner('매몰 가스통 대폭발! 반경 6m 눈벽 붕괴', true);
     } else if (ev.type === 'hearth_rebuilt') {
       this.spawnBanner(`STAGE ${ev.stage} · ${ev.name} 개축 완료!`, true);
       if (this.drawerOpen) this.renderDrawer();
     } else if (ev.type === 'heat_wave_triggered') {
       this.spawnBanner('HEAT WAVE! 폭염 충격파 방출', true);
+    } else if (ev.type === 'beacon_placed') {
+      this.spawnBanner('간이 화톳불 비콘 설치 완료', false);
     } else if (ev.type === 'upgrade_bought') {
       this._syncProtoActiveButtons();
       if (this.drawerOpen) this.renderDrawer();
@@ -164,7 +186,6 @@ export class GameUI {
     if (!this.elTabList || !this.elUpgradeList) return;
     const state = this.game.state;
 
-    // 1. 탭 헤더 렌더링
     this.elTabList.innerHTML = '';
     for (const tab of UPGRADE_TABS) {
       const btn = document.createElement('button');
@@ -178,7 +199,6 @@ export class GameUI {
       this.elTabList.appendChild(btn);
     }
 
-    // 2. 열원 개축 카드 (열원 탭이거나 개축 가능 상태일 때 상단 노출)
     const rebuildCheck = this.game.canRebuildHearth();
     if (this.elRebuildCard) {
       if (rebuildCheck.def && (this.activeTab === 'hearth' || rebuildCheck.can)) {
@@ -187,10 +207,7 @@ export class GameUI {
           ([k, amt]) => `${CURRENCY_LABELS[k]} ${Math.floor(state.resources[k] || 0)}/${amt}`
         );
         if (def.requiresStones) {
-          costParts.unshift(`주변 돌 ${state.stats.stonesCollected}/${def.requiresStones}`);
-        }
-        if (def.requiresTotalFirewood) {
-          costParts.unshift(`누적 장작 ${state.stats.totalFirewoodEarned}/${def.requiresTotalFirewood}`);
+          costParts.unshift(`앞마당 돌 ${state.hearth.yardStonesCollected}/${def.requiresStones}`);
         }
 
         this.elRebuildCard.style.display = 'block';
@@ -216,7 +233,6 @@ export class GameUI {
       }
     }
 
-    // 3. 선택된 탭의 업그레이드 리스트 렌더링
     this.elUpgradeList.innerHTML = '';
     const items = UPGRADES.filter((u) => u.tab === this.activeTab);
     for (const def of items) {
@@ -260,9 +276,10 @@ export class GameUI {
 
   update() {
     const state = this.game.state;
+    const p = state.player;
     const zoneSpec = BALANCE.zones[Math.max(0, Math.min(3, state.world.unlockedZone - 1))];
 
-    // 1. 좌상단 해빙 탈출 진행률
+    // 1. 좌상단 해빙 진행률 & 자원
     const pct = (state.world.thawRatio * 100).toFixed(2);
     if (this.elThawPct) this.elThawPct.textContent = `${pct}%`;
     if (this.elZoneLabel) {
@@ -275,7 +292,6 @@ export class GameUI {
       this.elThawFill.style.width = `${(localRatio * 100).toFixed(1)}%`;
     }
 
-    // 2. 자원 3줄 표시
     if (this.elFirewood) this.elFirewood.textContent = Math.floor(state.resources.firewood).toLocaleString();
     if (this.elScrapSteel) {
       const scrap = Math.floor(state.resources.scrap).toLocaleString();
@@ -286,19 +302,36 @@ export class GameUI {
     }
     if (this.elResin) this.elResin.textContent = Math.floor(state.resources.resin).toLocaleString();
 
-    // 3. 조준 결 일치 인디케이터 & 분할 조각 수 표시
-    if (this.elAimStatus) {
-      const pieces = getSplitPieces(this.game.getActiveSplitLevel());
-      const critReady = state.choppingBlock.hasLog &&
-        isCriticalSplit(state.choppingBlock.aimAngle, state.choppingBlock.grainAngle, state.upgrades.crit_mastery);
-      const deg = getCritAngleWindowDeg(state.upgrades.crit_mastery).toFixed(0);
-      this.elAimStatus.textContent = critReady
-        ? `결 조준 일치! 클릭 시 ${pieces}조각 CRITICAL`
-        : `${pieces}등분 절단 조준 중 (결 허용 ${deg}°)`;
-      this.elAimStatus.classList.toggle('is-crit', critReady);
+    // 2. 중앙 크로스헤어 & 컨텍스트 프롬프트 + 깊은 눈벽 차단 힌트
+    const target = p.targetInfo;
+    if (this.elCrosshairDot && this.elCrosshairPrompt) {
+      if (target && target.prompt) {
+        this.elCrosshairDot.classList.add('is-target');
+        this.elCrosshairDot.classList.toggle('is-crit', Boolean(target.critReady));
+        this.elCrosshairPrompt.textContent = target.prompt;
+        this.elCrosshairPrompt.classList.add('is-visible');
+        this.elCrosshairPrompt.classList.toggle('is-crit', Boolean(target.critReady));
+      } else {
+        this.elCrosshairDot.classList.remove('is-target', 'is-crit');
+        this.elCrosshairPrompt.textContent = '';
+        this.elCrosshairPrompt.classList.remove('is-visible', 'is-crit');
+      }
     }
 
-    // 4. 하단 중앙 열원 단계 & 연료/폭염 바
+    if (this.elSnowWallHint) {
+      this.elSnowWallHint.classList.toggle('is-visible', p.snowBlockedTimer > 0);
+    }
+
+    // 3. 우하단 손/배낭 적재 상태
+    if (this.elCarryStatus) {
+      const trunkCap = getMaxCarryTrunks(state.upgrades.haul_capacity);
+      const woodCap = getMaxCarryFirewood(state.upgrades.haul_capacity);
+      const hasCarry = p.carryTrunks.length > 0 || p.carryFirewood.length > 0;
+      this.elCarryStatus.textContent = `원목 ${p.carryTrunks.length}/${trunkCap} · 땔감 ${p.carryFirewood.length}/${woodCap}`;
+      this.elCarryStatus.classList.toggle('has-items', hasCarry);
+    }
+
+    // 4. 하단 중앙 열원 상태
     const stage = state.hearth.stage;
     const stageSpec = getHearthStageSpec(stage);
     const isWave = state.hearth.heatWaveTimer > 0;
@@ -325,11 +358,11 @@ export class GameUI {
     }
     if (this.elWaveHint) {
       if (stage < 2) {
-        this.elWaveHint.textContent = `돌 화덕 개축 필요: 누적 장작 ${Math.min(60, state.stats.totalFirewoodEarned)}/60 · 돌 수집 ${state.stats.stonesCollected}/3`;
+        this.elWaveHint.textContent = `돌 화덕 개축 필요: 장작 ${Math.floor(state.resources.firewood)}/60 · 앞마당 돌 ${state.hearth.yardStonesCollected}/3`;
       } else if (isWave) {
         this.elWaveHint.textContent = `폭염 파동 가동 중 (${state.hearth.heatWaveTimer.toFixed(1)}s)`;
       } else if (state.hearth.overdriveGauge >= 100) {
-        this.elWaveHint.textContent = '[SPACE] 또는 클릭으로 커서 방향 폭염 파동 발사!';
+        this.elWaveHint.textContent = '[Q] 키를 눌러 바라보는 방향으로 폭염 파동 발사!';
       } else {
         this.elWaveHint.textContent = `폭염 충전 ${Math.floor(state.hearth.overdriveGauge)}%`;
       }

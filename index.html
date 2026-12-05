@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SNOWBOUND HEARTH — 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=2" />
+  <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
+  <link rel="stylesheet" href="./style.css?v=3" />
   <script type="importmap">
     {
       "imports": {
@@ -15,6 +15,18 @@
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
+
+  <!-- 정중앙 1인칭 크로스헤어 & 컨텍스트 프롬프트 -->
+  <div class="crosshair-wrap">
+    <div id="crosshair-dot" class="crosshair-dot"></div>
+    <div id="crosshair-prompt" class="crosshair-prompt"></div>
+  </div>
+  <div id="snow-wall-hint" class="snow-wall-hint">눈이 너무 깊습니다 — 화력을 높여 녹이세요</div>
+
+  <!-- 초기/ESC PointerLock 진입 안내 -->
+  <button id="pointer-overlay" type="button" class="pointer-overlay">
+    화면을 클릭해 설산으로 들어가기 (WASD 이동 · 좌클릭 벌목/분할 · E 들기/투입 · TAB 단조)
+  </button>
 
   <!-- 좌상단 초미니멀 Boxless HUD -->
   <header class="hud-top-left">
@@ -57,11 +69,9 @@
     </div>
 
     <div class="hotkey-hints">
-      <div><span class="kbd-tag">TAB</span>단조 / 업그레이드</div>
-      <div><span class="kbd-tag">SPACE</span>폭염 파동 방출</div>
+      [WASD] 이동 · [Shift] 달리기 · [Space] 점프<br />
+      [E] 들기/투입 · [TAB] 단조 · [Q] 폭염 · [B] 비콘
     </div>
-
-    <div id="hud-aim-status" class="aim-status-line">2등분 절단 조준 중</div>
   </header>
 
   <!-- 우상단 단조 드로어 & 사운드 토글 -->
@@ -70,7 +80,7 @@
     <button id="btn-open-forge" type="button" class="ghost-action-btn">단조 · 업그레이드 [TAB]</button>
   </div>
 
-  <!-- 플로팅 타격/크리티컬 배너 -->
+  <!-- 플로팅 타격/크리티컬/이벤트 배너 -->
   <div id="toast-layer" class="toast-layer"></div>
 
   <!-- 하단 중앙 열원 단계 & 연료/폭염 게이지 -->
@@ -80,7 +90,7 @@
       <span id="hearth-stage-title" class="hearth-stage-name">STAGE 1 · 작은 모닥불</span>
       <span id="hearth-live-stats" class="hearth-live-stats">반경 3.2m · 화력 1.0</span>
     </div>
-    <div id="hearth-bar-wrap" class="hearth-bars-clickable" title="폭염 100% 충전 시 클릭 또는 SPACE로 발사">
+    <div class="hearth-bars-wrap">
       <div class="fuel-bar-track">
         <div id="hearth-fuel-fill" class="fuel-bar-fill"></div>
       </div>
@@ -88,17 +98,19 @@
         <div id="hearth-wave-fill" class="wave-bar-fill"></div>
       </div>
     </div>
-    <div id="hearth-wave-hint" class="wave-hint-text">모탕의 통나무를 결에 맞춰 쪼개고 커서로 쓸어 화로에 넣으세요</div>
+    <div id="hearth-wave-hint" class="wave-hint-text"></div>
   </section>
 
-  <!-- 우하단 Milestone 1 십자/피자 분할 즉시 검증 바 -->
-  <div class="proto-split-bar">
-    <span>분할 모드:</span>
-    <button type="button" class="proto-btn is-active" data-proto-split="auto">기본</button>
-    <button type="button" class="proto-btn" data-proto-split="0">[1] 2등분</button>
-    <button type="button" class="proto-btn" data-proto-split="1">[2] 십자 4</button>
-    <button type="button" class="proto-btn" data-proto-split="3">[3] 피자 8</button>
-    <button id="btn-proto-golden" type="button" class="proto-btn">[4] 황금고목</button>
+  <!-- 우하단 현재 손/배낭 적재 상태 & 분할 테스트 바 -->
+  <div class="hud-bottom-right">
+    <div id="hud-carry-status" class="carry-status">원목 0/1 · 땔감 0/6</div>
+    <div class="proto-split-bar">
+      <span>분할:</span>
+      <button type="button" class="proto-btn is-active" data-proto-split="auto">기본</button>
+      <button type="button" class="proto-btn" data-proto-split="0">[1] 2등분</button>
+      <button type="button" class="proto-btn" data-proto-split="1">[2] 십자 4</button>
+      <button type="button" class="proto-btn" data-proto-split="3">[3] 피자 8</button>
+    </div>
   </div>
 
   <!-- 3탭 업그레이드 슬라이드 드로어 -->
@@ -112,6 +124,6 @@
     <div id="drawer-upgrade-list" class="drawer-upgrade-list"></div>
   </aside>
 
-  <script type="module" src="./src/main.js?v=2"></script>
+  <script type="module" src="./src/main.js?v=3"></script>
 </body>
 </html>
