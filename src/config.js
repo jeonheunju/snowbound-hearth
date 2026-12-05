@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md, docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-export const VERSION = '4';
+export const VERSION = '5';
 
 export const PALETTE = Object.freeze({
   // Snow & Soil
@@ -65,7 +65,12 @@ export const WORLD = Object.freeze({
   fieldSize: 88,          // 88m x 88m snowfield
   hearthPos: { x: -0.8, y: 0, z: 0.6 },
   blockPos: { x: 2.0, y: 0, z: 1.8 },
+  anvilPos: { x: -2.35, y: 0, z: 1.35 },
   cabinPos: { x: -6.4, y: 0, z: -2.4 },
+  woodshedPos: { x: 6.2, y: 0, z: 2.6 },
+  bridgePos: { x: 0.2, y: 0, z: -13.5 },
+  minePos: { x: -10.5, y: 0, z: -22.5 },
+  outpostPos: { x: 10.2, y: 0, z: -21.5 },
   gatePos: { x: 0, y: 0, z: -34.0 },
 
   pools: {

@@ -692,3 +692,229 @@ html, body {
   color: rgba(255, 255, 255, 0.42);
   cursor: not-allowed;
 }
+
+/* M2 보유 유물 HUD 스트립 & 드로어 제련/유물 */
+.hud-relic-strip {
+  position: fixed;
+  top: 72px;
+  right: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 340px;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.hud-relic-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #ffe8a3;
+  background: rgba(17, 21, 27, 0.72);
+  border: 1px solid rgba(255, 183, 3, 0.42);
+  border-radius: 999px;
+  padding: 3px 9px;
+  text-shadow: var(--shadow-strong);
+  backdrop-filter: blur(4px);
+}
+
+.drawer-smelt-card {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background: linear-gradient(145deg, rgba(255, 138, 0, 0.14), rgba(140, 194, 255, 0.08));
+  border: 1px solid rgba(255, 183, 3, 0.45);
+}
+
+.smelt-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #ffe29a;
+}
+
+.smelt-recipe-text {
+  font-size: 0.75rem;
+  color: var(--text-sub);
+  line-height: 1.4;
+  margin-bottom: 8px;
+}
+
+.smelt-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.smelt-btn {
+  flex: 1;
+  background: #ff9f1c;
+  color: #14181e;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 0.77rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.smelt-btn.secondary {
+  background: rgba(255, 183, 3, 0.22);
+  color: #ffe8a3;
+  border: 1px solid rgba(255, 183, 3, 0.5);
+}
+
+.smelt-btn:disabled {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.4);
+  border-color: transparent;
+  cursor: not-allowed;
+}
+
+.drawer-relic-strip {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 183, 3, 0.26);
+}
+
+.drawer-relic-title {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--gold);
+  margin-bottom: 6px;
+}
+
+.drawer-relic-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.drawer-relic-chip {
+  font-size: 0.71rem;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(255, 183, 3, 0.14);
+  color: #fff2c6;
+  border: 1px solid rgba(255, 183, 3, 0.35);
+}
+
+/* M2 유물 3택 및 설산 관문 탈출 모달 */
+.choice-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(8, 11, 16, 0.78);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.choice-modal-panel {
+  width: min(760px, 95vw);
+  padding: 26px 28px;
+  border-radius: 14px;
+  background: linear-gradient(165deg, rgba(24, 30, 39, 0.97), rgba(14, 18, 24, 0.98));
+  border: 1px solid rgba(255, 183, 3, 0.45);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  text-align: center;
+}
+
+.choice-modal-kicker {
+  margin: 0 0 6px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--gold);
+}
+
+.choice-modal-panel h2 {
+  margin: 0 0 8px;
+  font-size: 1.45rem;
+  color: #fff6dc;
+}
+
+.choice-modal-sub {
+  margin: 0 0 20px;
+  font-size: 0.86rem;
+  color: var(--text-sub);
+}
+
+.relic-choices-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.relic-choice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 8px;
+  padding: 16px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 183, 3, 0.35);
+  color: #f4f7fb;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.relic-choice-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--gold);
+  background: rgba(255, 183, 3, 0.16);
+}
+
+.relic-choice-name {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #ffe29a;
+}
+
+.relic-choice-desc {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-sub);
+}
+
+.escape-modal-panel {
+  width: min(540px, 94vw);
+}
+
+.escape-stats {
+  margin: 12px 0 22px;
+  font-size: 0.92rem;
+  line-height: 1.7;
+  color: #e4ecf5;
+}
+
+.escape-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.escape-btn-primary {
+  background: var(--gold);
+  color: #14181e;
+  border: none;
+  border-radius: 8px;
+  padding: 11px 24px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .relic-choices-grid {
+    grid-template-columns: 1fr;
+  }
+}

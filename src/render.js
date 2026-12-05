@@ -4,14 +4,14 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=4';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=5';
 import {
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
   getHearthStageSpec,
   getTotalHeatRadius,
   isCriticalSplit,
-} from './data/balance.js?v=4';
+} from './data/balance.js?v=5';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -333,12 +333,97 @@ export class GameRenderer {
 
     this.scene.add(cabin);
 
-    // 2. 원경 산문 협곡 & 만년설 빙벽 실루엣
+    // 2. Zone 1~4 설산 랜드마크 (장작 창고, 계곡 목교, 옛 폐광 입구, 산림 관리소)
+    const timberMat = this._matteMat(0x523926, { roughness: 0.92 });
+    const darkRoofMat = this._matteMat(0x3a2c22, { roughness: 0.92 });
+    const railIronMat = this._matteMat(0x56616c, { roughness: 0.82, metalness: 0.16 });
+
+    // Zone 1 장작 창고 (Woodshed)
+    const woodshed = new THREE.Group();
+    woodshed.position.set(WORLD.woodshedPos.x, getGroundElevation(WORLD.woodshedPos.x, WORLD.woodshedPos.z), WORLD.woodshedPos.z);
+    woodshed.rotation.y = -0.32;
+    for (const [px, pz] of [[-1.1, -0.8], [1.1, -0.8], [-1.1, 0.8], [1.1, 0.8]]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.9, 0.16), timberMat);
+      post.position.set(px, 0.95, pz);
+      post.castShadow = true;
+      woodshed.add(post);
+    }
+    const shedRoof = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.16, 2.1), darkRoofMat);
+    shedRoof.position.set(0, 1.95, 0);
+    shedRoof.rotation.x = 0.16;
+    shedRoof.castShadow = true;
+    const shedSnow = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.12, 2.14), roofSnowMat);
+    shedSnow.position.set(0, 2.08, 0);
+    shedSnow.rotation.x = 0.16;
+    woodshed.add(shedRoof, shedSnow);
+    this.scene.add(woodshed);
+
+    // Zone 2 계곡 목교 (Timber Bridge / Posts)
+    const bridge = new THREE.Group();
+    bridge.position.set(WORLD.bridgePos.x, getGroundElevation(WORLD.bridgePos.x, WORLD.bridgePos.z), WORLD.bridgePos.z);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.18, 4.2), timberMat);
+    deck.position.y = 0.12;
+    deck.receiveShadow = true;
+    bridge.add(deck);
+    for (const sx of [-1.55, 1.55]) {
+      for (const sz of [-1.6, 0, 1.6]) {
+        const bp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.05, 0.16), timberMat);
+        bp.position.set(sx, 0.56, sz);
+        bp.castShadow = true;
+        bridge.add(bp);
+      }
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 3.6), timberMat);
+      rail.position.set(sx, 0.98, 0);
+      bridge.add(rail);
+    }
+    this.scene.add(bridge);
+
+    // Zone 3 옛 폐광 입구 & 철길 (Old Mine Portal & Rails)
+    const mine = new THREE.Group();
+    mine.position.set(WORLD.minePos.x, getGroundElevation(WORLD.minePos.x, WORLD.minePos.z), WORLD.minePos.z);
+    mine.rotation.y = 0.42;
+    const rockArchMat = this._matteMat(0x4b5159, { roughness: 0.93 });
+    const caveVoidMat = this._matteMat(0x16191e, { roughness: 0.98 });
+    const rockLeft = new THREE.Mesh(new THREE.DodecahedronGeometry(1.6, 0), rockArchMat);
+    rockLeft.position.set(-1.5, 1.2, 0);
+    const rockRight = new THREE.Mesh(new THREE.DodecahedronGeometry(1.6, 0), rockArchMat);
+    rockRight.position.set(1.5, 1.2, 0);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.1, 1.8), rockArchMat);
+    lintel.position.set(0, 2.55, 0);
+    const portalVoid = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.1, 1.2), caveVoidMat);
+    portalVoid.position.set(0, 1.05, -0.2);
+    mine.add(rockLeft, rockRight, lintel, portalVoid);
+    for (const rx of [-0.45, 0.45]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 4.6), railIronMat);
+      rail.position.set(rx, 0.06, 2.1);
+      mine.add(rail);
+    }
+    this.scene.add(mine);
+
+    // Zone 3 산림 관리소 폐허 (Ranger Outpost)
+    const outpost = new THREE.Group();
+    outpost.position.set(WORLD.outpostPos.x, getGroundElevation(WORLD.outpostPos.x, WORLD.outpostPos.z), WORLD.outpostPos.z);
+    outpost.rotation.y = -0.45;
+    const opBody = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.1, 2.8), wallMat);
+    opBody.position.y = 1.05;
+    opBody.castShadow = true;
+    const opRoof = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.4, 4), roofSnowMat);
+    opRoof.position.y = 2.75;
+    opRoof.rotation.y = Math.PI * 0.25;
+    outpost.add(opBody, opRoof);
+    this.scene.add(outpost);
+
+    // 3. 원경 산문 협곡 & 동적 만년설 빙벽 (Zone 4 해빙 연동)
     const gateGroup = new THREE.Group();
     gateGroup.position.set(WORLD.gatePos.x, getGroundElevation(WORLD.gatePos.x, WORLD.gatePos.z), WORLD.gatePos.z);
 
     const pillarMat = this._matteMat(0x505a66, { roughness: 0.92 });
-    const iceWallMat = this._matteMat(0xa8cbe8, { roughness: 0.68, metalness: 0.12 });
+    this.gateIceWallMat = this._matteMat(0xa8cbe8, {
+      roughness: 0.62,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.92,
+    });
 
     const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(4.8, 14, 4.8), pillarMat);
     leftPillar.position.set(-6.5, 6.0, 0);
@@ -352,9 +437,9 @@ export class GameRenderer {
     arch.position.set(0, 13.0, 0);
     gateGroup.add(arch);
 
-    const iceWall = new THREE.Mesh(new THREE.BoxGeometry(8.8, 11.2, 3.0), iceWallMat);
-    iceWall.position.set(0, 5.4, 0.2);
-    gateGroup.add(iceWall);
+    this.gateIceWallMesh = new THREE.Mesh(new THREE.BoxGeometry(8.8, 11.2, 3.0), this.gateIceWallMat);
+    this.gateIceWallMesh.position.set(0, 5.4, 0.2);
+    gateGroup.add(this.gateIceWallMesh);
 
     this.scene.add(gateGroup);
   }
@@ -452,43 +537,88 @@ export class GameRenderer {
     this.stageMeshes[2] = s2;
     this.hearthRoot.add(s2);
 
+    // Stage 3: 주철 난로 (다리 4개 + 무쇠 본체 + 격자 화구 + 연통)
     const s3 = new THREE.Group();
-    const stoveBody = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.88, 1.35, 10), castIronMat);
-    stoveBody.position.y = 0.68;
+    for (const [lx, lz] of [[-0.52, -0.52], [0.52, -0.52], [-0.52, 0.52], [0.52, 0.52]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, 0.14), castIronMat);
+      leg.position.set(lx, 0.14, lz);
+      s3.add(leg);
+    }
+    const stoveBody = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.86, 1.32, 10), castIronMat);
+    stoveBody.position.y = 0.86;
     stoveBody.castShadow = true;
-    const stovePipe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 2.4, 8), castIronMat);
-    stovePipe.position.set(-0.25, 2.2, -0.25);
+    const stoveCap = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.78, 0.28, 10), castIronMat);
+    stoveCap.position.y = 1.62;
+    const stovePipe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 2.5, 8), castIronMat);
+    stovePipe.position.set(-0.24, 2.45, -0.24);
     stovePipe.castShadow = true;
-    const fireboxGlow = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.45, 0.2), moltenMat);
-    fireboxGlow.position.set(0.35, 0.58, 0.72);
-    fireboxGlow.rotation.y = 0.45;
-    s3.add(stoveBody, stovePipe, fireboxGlow);
+    const fireboxGlow = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.18), moltenMat);
+    fireboxGlow.position.set(0.32, 0.76, 0.74);
+    fireboxGlow.rotation.y = 0.4;
+    s3.add(stoveBody, stoveCap, stovePipe, fireboxGlow);
     s3.visible = false;
     this.stageMeshes[3] = s3;
     this.hearthRoot.add(s3);
 
+    // Stage 4: 야외 단조 용광로 (벽돌/석재 돔 + 용탕 도가니 + 전용 모루 거점)
     const s4 = new THREE.Group();
-    const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 1.85, 10), stoneMat);
-    dome.position.y = 0.92;
+    const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.28, 1.95, 10), stoneMat);
+    dome.position.y = 0.98;
     dome.castShadow = true;
+    const domeChimney = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.52, 1.3, 8), stoneMat);
+    domeChimney.position.y = 2.45;
+    domeChimney.castShadow = true;
+    const furnaceMouth = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.56, 0.28), moltenMat);
+    furnaceMouth.position.set(0.45, 0.65, 1.02);
+    furnaceMouth.rotation.y = 0.42;
     const crucible = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.3, 0.48, 8), moltenMat);
-    crucible.position.set(1.15, 0.32, 0.55);
-    const anvil = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.45, 0.36), castIronMat);
-    anvil.position.set(-1.35, 0.24, 0.75);
-    anvil.castShadow = true;
-    s4.add(dome, crucible, anvil);
+    crucible.position.set(1.18, 0.32, 0.55);
+    s4.add(dome, domeChimney, furnaceMouth, crucible);
     s4.visible = false;
     this.stageMeshes[4] = s4;
     this.hearthRoot.add(s4);
 
+    // Stage 4+ 전용 모루 & 망치 거점 (WORLD.anvilPos)
+    const anvilGy = getGroundElevation(WORLD.anvilPos.x, WORLD.anvilPos.z);
+    this.anvilGroup = new THREE.Group();
+    this.anvilGroup.position.set(WORLD.anvilPos.x, anvilGy, WORLD.anvilPos.z);
+    const anvilStump = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 0.48, 10), charWoodMat);
+    anvilStump.position.y = 0.24;
+    anvilStump.castShadow = true;
+    const anvilBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.34), castIronMat);
+    anvilBody.position.y = 0.6;
+    anvilBody.castShadow = true;
+    const anvilHorn = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 6), castIronMat);
+    anvilHorn.rotation.z = Math.PI * 0.5;
+    anvilHorn.position.set(-0.46, 0.62, 0);
+    const hammerHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.42, 6), this._matteMat(0x7c5333));
+    hammerHandle.position.set(0.12, 0.78, 0.08);
+    hammerHandle.rotation.z = 0.85;
+    const hammerHead = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.1), castIronMat);
+    hammerHead.position.set(-0.04, 0.86, 0.08);
+    this.anvilGroup.add(anvilStump, anvilBody, anvilHorn, hammerHandle, hammerHead);
+    this.anvilGroup.visible = false;
+    this.scene.add(this.anvilGroup);
+
+    // Stage 5: 산업용 증기 보일러 용광로 (압력 탱크 + 구리 파이프라인 + 압력계 + 붉은 화구)
     const s5 = new THREE.Group();
-    const boilerTank = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.2, 2.6, 12), castIronMat);
-    boilerTank.position.y = 1.3;
+    const boilerTank = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.24, 2.75, 12), castIronMat);
+    boilerTank.position.y = 1.38;
     boilerTank.castShadow = true;
-    const pipeRing = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.11, 6, 14), copperMat);
+    const boilerDome = new THREE.Mesh(new THREE.SphereGeometry(1.18, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), castIronMat);
+    boilerDome.position.y = 2.75;
+    const pipeRing = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.11, 6, 14), copperMat);
     pipeRing.rotation.x = Math.PI * 0.5;
     pipeRing.position.y = 1.65;
-    s5.add(boilerTank, pipeRing);
+    const pipeSide = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.4, 8), copperMat);
+    pipeSide.position.set(1.22, 1.4, 0.25);
+    const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 10), this._matteMat(0xfff3b0, { emissive: 0xffb703, emissiveIntensity: 0.5 }));
+    gauge.rotation.x = Math.PI * 0.5;
+    gauge.position.set(0.3, 2.15, 1.18);
+    const bellyGlow = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.55, 0.28), moltenMat);
+    bellyGlow.position.set(0.32, 0.65, 1.12);
+    bellyGlow.rotation.y = 0.28;
+    s5.add(boilerTank, boilerDome, pipeRing, pipeSide, gauge, bellyGlow);
     s5.visible = false;
     this.stageMeshes[5] = s5;
     this.hearthRoot.add(s5);
@@ -544,7 +674,13 @@ export class GameRenderer {
 
     const handleMat = this._matteMat(0x7c5333, { roughness: 0.88 });
     this.axeBladeMat = this._matteMat(PALETTE.steelRefined, { roughness: 0.78, metalness: 0.16 });
-    this.axeSteelMat = this._matteMat(0xa5b7c9, { roughness: 0.72, metalness: 0.2 });
+    this.axeSteelMat = this._matteMat(0xb2c4d6, { roughness: 0.68, metalness: 0.22 });
+    this.axeForgedMat = this._matteMat(0xffa94d, {
+      roughness: 0.55,
+      metalness: 0.24,
+      emissive: 0xff6b1a,
+      emissiveIntensity: 0.55,
+    });
 
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.62, 7), handleMat);
     handle.position.set(0, 0.18, 0);
@@ -553,6 +689,12 @@ export class GameRenderer {
     this.axeHeadMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.042), this.axeBladeMat);
     this.axeHeadMesh.position.set(-0.06, 0.44, -0.02);
     this.axeViewGroup.add(this.axeHeadMesh);
+
+    // 2단 양날 쐐기 장식 (분할/도끼 업그레이드 또는 Stage 4+ 시 표시)
+    this.axeWingMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.044), this.axeSteelMat);
+    this.axeWingMesh.position.set(0.05, 0.44, -0.02);
+    this.axeWingMesh.visible = false;
+    this.axeViewGroup.add(this.axeWingMesh);
 
     // 2. 우측 어깨 운반 원목 뷰모델
     this.trunkViewGroup = new THREE.Group();
@@ -790,6 +932,19 @@ export class GameRenderer {
 
     root.add(upperPivot);
     root.userData.upperPivot = upperPivot;
+
+    // 해빙토 자연 재생 새싹 (stump 상태에서 regrowProgress > 0.25 시 돋아남)
+    const saplingPivot = new THREE.Group();
+    saplingPivot.position.set(0.32, 0.02, 0.12);
+    const sapStem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.45, 5), this.matBark);
+    sapStem.position.y = 0.22;
+    const sapLeaves = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.75, 6), this.matPine);
+    sapLeaves.position.y = 0.62;
+    saplingPivot.add(sapStem, sapLeaves);
+    saplingPivot.visible = false;
+    root.add(saplingPivot);
+    root.userData.saplingPivot = saplingPivot;
+
     this.scene.add(root);
     return root;
   }
@@ -870,6 +1025,23 @@ export class GameRenderer {
       gear.position.set(0.14, 0.22, 0.12);
       gear.rotation.x = 0.85;
       grp.add(beam, gear);
+    } else if (prop.type === 'crate') {
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.72, 0.48, 0.54),
+        this._matteMat(0x7c5634, { roughness: 0.86 })
+      );
+      box.position.y = 0.24;
+      box.castShadow = true;
+      const strap1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.56), this.matCanisterBand);
+      strap1.position.set(-0.2, 0.24, 0);
+      const strap2 = strap1.clone();
+      strap2.position.set(0.2, 0.24, 0);
+      const lockBadge = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.14, 0.08),
+        this._matteMat(0xffe169, { emissive: PALETTE.goldenResin, emissiveIntensity: 0.9 })
+      );
+      lockBadge.position.set(0, 0.28, 0.27);
+      grp.add(box, strap1, strap2, lockBadge);
     } else {
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.65, 10), this.matCanister);
       body.position.y = 0.34;
@@ -907,16 +1079,27 @@ export class GameRenderer {
       }
 
       const pivot = mesh.userData.upperPivot;
+      const sapling = mesh.userData.saplingPivot;
       if (tree.state === 'standing') {
         pivot.visible = true;
+        if (sapling) sapling.visible = false;
         const wobble = tree.hitFlash > 0 ? Math.sin(tree.hitFlash * 48) * 0.06 : 0;
         pivot.rotation.set(wobble, 0, wobble * 0.7);
       } else if (tree.state === 'falling') {
         pivot.visible = true;
+        if (sapling) sapling.visible = false;
         const ease = Math.min(1, tree.fallProgress * tree.fallProgress);
         pivot.rotation.set(0, -tree.fallDir, -ease * Math.PI * 0.48);
       } else {
         pivot.visible = false;
+        if (sapling) {
+          const prog = tree.regrowProgress || 0;
+          sapling.visible = prog > 0.22;
+          if (sapling.visible) {
+            const s = 0.25 + prog * 0.95;
+            sapling.scale.set(s, s, s);
+          }
+        }
       }
     }
 
@@ -1100,6 +1283,25 @@ export class GameRenderer {
       const sz = ev.z ?? WORLD.hearthPos.z;
       this.shockwaveMesh.position.set(sx, getGroundElevation(sx, sz) + 0.35, sz);
       this.shockwaveMesh.visible = true;
+    } else if (ev.type === 'steel_smelted') {
+      this.pitchKick = -0.04;
+      const agy = getGroundElevation(WORLD.anvilPos.x, WORLD.anvilPos.z);
+      for (let i = 0; i < 20; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 1.6 + Math.random() * 3.4;
+        this.spawnParticle({
+          x: WORLD.anvilPos.x,
+          y: agy + 0.75,
+          z: WORLD.anvilPos.z,
+          vx: Math.cos(ang) * spd,
+          vy: 2.0 + Math.random() * 2.6,
+          vz: Math.sin(ang) * spd,
+          gravity: -11,
+          scale: 0.72,
+          maxLife: 0.6,
+          color: i % 2 === 0 ? 0xffd166 : PALETTE.fireMid,
+        });
+      }
     } else if (ev.type === 'hearth_rebuilt') {
       this.pitchKick = -0.05;
       const gy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
@@ -1188,7 +1390,18 @@ export class GameRenderer {
       this.axeBasePos.z + swingPosZ
     );
     this.axeViewGroup.rotation.set(swingRotX - 0.12, -0.22, swingRotZ + 0.18);
-    this.axeHeadMesh.material = this.game.state.hearth.stage >= 4 ? this.axeSteelMat : this.axeBladeMat;
+    const st = this.game.state;
+    if (st.hearth.stage >= 5 || st.upgrades.axe_power >= 8) {
+      this.axeHeadMesh.material = this.axeForgedMat;
+    } else if (st.hearth.stage >= 4 || st.upgrades.axe_power >= 3) {
+      this.axeHeadMesh.material = this.axeSteelMat;
+    } else {
+      this.axeHeadMesh.material = this.axeBladeMat;
+    }
+    if (this.axeWingMesh) {
+      this.axeWingMesh.visible = st.upgrades.split_tier >= 2 || st.hearth.stage >= 4;
+      this.axeWingMesh.material = this.axeHeadMesh.material;
+    }
 
     // 원목 어깨 운반 뷰모델
     this.trunkViewGroup.visible = p.carryTrunks.length > 0;
@@ -1227,7 +1440,7 @@ export class GameRenderer {
       this.snowGeom.computeVertexNormals();
     }
 
-    // 2. 열원 단계 외형 & 불꽃·점광원 맥동
+    // 2. 열원 단계 외형 & 모루 · 산문 빙벽 · 불꽃·점광원 맥동
     const stage = state.hearth.stage;
     if (stage !== this.lastRenderedStage) {
       for (let s = 1; s <= 5; s++) {
@@ -1236,6 +1449,19 @@ export class GameRenderer {
         }
       }
       this.lastRenderedStage = stage;
+    }
+    if (this.anvilGroup) {
+      this.anvilGroup.visible = stage >= 4;
+    }
+    if (this.gateIceWallMesh && this.gateIceWallMat) {
+      const iceRatio = state.world.gateIceRatio ?? 1.0;
+      this.gateIceWallMesh.visible = iceRatio > 0.08;
+      if (this.gateIceWallMesh.visible) {
+        const sy = Math.max(0.08, iceRatio);
+        this.gateIceWallMesh.scale.set(1, sy, 1);
+        this.gateIceWallMesh.position.y = 5.4 * sy;
+        this.gateIceWallMat.opacity = 0.25 + 0.68 * iceRatio;
+      }
     }
 
     const stageSpec = getHearthStageSpec(stage);
@@ -1291,19 +1517,19 @@ export class GameRenderer {
         maxLife: 0.95,
         color: stage >= 3 ? 0xcfd8e3 : (Math.random() < 0.3 ? PALETTE.goldenResin : PALETTE.fireMid),
       });
-      // 열원 상단 연기 위습
-      if (Math.random() < 0.48) {
+      // 열원 상단 연기 / Stage 5 증기 배출
+      if (Math.random() < (stage >= 5 ? 0.72 : 0.48)) {
         this.spawnParticle({
-          x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.4,
-          y: hGy + (stage >= 3 ? 2.9 : 0.95),
-          z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.4,
-          vx: (Math.random() - 0.5) * 0.35,
-          vy: 1.05 + Math.random() * 0.65,
-          vz: (Math.random() - 0.5) * 0.35,
+          x: WORLD.hearthPos.x + (Math.random() - 0.5) * (stage >= 5 ? 0.85 : 0.4),
+          y: hGy + (stage >= 5 ? 2.95 : stage >= 3 ? 2.9 : 0.95),
+          z: WORLD.hearthPos.z + (Math.random() - 0.5) * (stage >= 5 ? 0.85 : 0.4),
+          vx: (Math.random() - 0.5) * (stage >= 5 ? 1.1 : 0.35),
+          vy: (stage >= 5 ? 1.65 : 1.05) + Math.random() * 0.65,
+          vz: (Math.random() - 0.5) * (stage >= 5 ? 1.1 : 0.35),
           gravity: 0.18,
-          scale: 0.95 + fuelRatio * 0.35,
+          scale: (stage >= 5 ? 1.45 : 0.95) + fuelRatio * 0.35,
           maxLife: 1.25,
-          color: 0xc2ccd6,
+          color: stage >= 5 ? 0xf2f7fc : 0xc2ccd6,
         });
       }
     }

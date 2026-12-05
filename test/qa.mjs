@@ -1,19 +1,21 @@
 /**
- * SNOWBOUND HEARTH v2 — Milestone 1.5 Core Loop Automated QA
+ * SNOWBOUND HEARTH v2 — Milestone 2 Automated QA
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md (Section 4)
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=4';
+import { GameController } from '../src/game.js?v=5';
 import {
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
   getInitialSnowDepthAt,
   getTotalHeatRadius,
+  getTotalHeatPower,
   getHearthStageSpec,
-} from '../src/data/balance.js?v=4';
-import { UPGRADES, getUpgradeCost } from '../src/data/upgrades.js?v=4';
-import { WORLD } from '../src/config.js?v=4';
+  getSmeltRecipe,
+} from '../src/data/balance.js?v=5';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=5';
+import { WORLD, getGroundElevation } from '../src/config.js?v=5';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -207,7 +209,7 @@ function runQA() {
   const s2Target = game.updateTargetRaycast();
   assert.ok(s2Target?.prompt.includes('돌 화덕에 장작 넣기'), `Stage 2 prompt dynamic check: ${s2Target?.prompt}`);
 
-  // 7. 해빙 진행 및 저장/복원 검증
+  // 7. 해빙 진행 검증
   const thawBefore = st.world.thawRatio;
   stepSim(game, 10.0);
   assert.ok(st.world.thawRatio > thawBefore, 'thawRatio increased');
@@ -217,18 +219,177 @@ function runQA() {
   assert.ok(midCost.scrap > 0, 'Mid+ upgrade compound cost active');
 
   assert.ok(game.buyUpgrade('boot_speed'));
+
+  // ==================== MILESTONE 2 v2 CHECKS ====================
+
+  // 8. Zone 1~4 월드 엔티티 밀도 검증
+  assert.equal(st.entities.trees.length, 36, '36 trees across Zones 1-4');
+  const scrapProps = st.entities.props.filter((p) => p.type === 'scrap');
+  const canisterProps = st.entities.props.filter((p) => p.type === 'canister');
+  const crateProps = st.entities.props.filter((p) => p.type === 'crate');
+  assert.ok(scrapProps.length >= 15, `Expected >= 15 scrap veins (got ${scrapProps.length})`);
+  assert.ok(canisterProps.length >= 7, `Expected >= 7 canisters (got ${canisterProps.length})`);
+  assert.equal(crateProps.length, 5, '5 buried supply crates');
+
+  // 9. 해빙토 위 침엽수 새싹 자연 재생 (Sapling Regrowth)
+  assert.equal(tree0.state, 'stump', 'Felled starter tree starts as stump');
+  game.snowGrid.applyExplosionBlast(tree0.x, tree0.z, 3.0, 40.0);
+  st.upgrades.tree_regrow = 5;
+  stepSim(game, 1.5);
+  assert.ok(tree0.regrowProgress > 0, `Stump regrowProgress advancing (${tree0.regrowProgress.toFixed(2)})`);
+  for (let s = 0; s < 35 && tree0.state !== 'standing'; s++) {
+    stepSim(game, 1.0);
+  }
+  assert.equal(tree0.state, 'standing', 'Regrown stump restored to standing tree');
+  assert.equal(tree0.hp, tree0.maxHp, 'Regrown tree HP restored');
+
+  // 10. 고철 광맥 채굴 (Scrap Mining)
+  const scrap0 = scrapProps.find((p) => !p.collected);
+  assert.ok(scrap0, 'Available scrap vein exists');
+  game.snowGrid.applyExplosionBlast(scrap0.x, scrap0.z, 3.5, 45.0);
+  stepSim(game, 0.2);
+  assert.ok(scrap0.revealed, 'Scrap vein revealed after snow melt');
+  const scrapGy = getGroundElevation(scrap0.x, scrap0.z);
+  st.player.x = scrap0.x;
+  st.player.z = scrap0.z + 1.3;
+  lookAt(game, scrap0.x, scrap0.z, scrapGy + 0.32);
+  let scrapCollected = false;
+  for (let i = 0; i < 10; i++) {
+    st.player.swingCooldown = 0;
+    const hit = game.performPrimarySwing();
+    if (hit?.collected || scrap0.collected) {
+      scrapCollected = true;
+      break;
+    }
+  }
+  assert.ok(scrapCollected && scrap0.collected, 'Scrap vein mined and collected');
+  assert.ok(st.resources.scrap > 0, 'Scrap resource credited');
+
+  // 11. Stage 3 주철 난로 + 비콘 & Stage 4 용광로 + 강철 주괴 제련 + 모루 [E] 제련
+  st.resources.scrap = Math.max(st.resources.scrap, 260);
+  st.resources.firewood = Math.max(st.resources.firewood, 400);
+  st.resources.resin = Math.max(st.resources.resin, 40);
+  assert.ok(game.rebuildHearth(), 'Rebuilt to Stage 3 Cast-Iron Stove');
+  assert.equal(st.hearth.stage, 3);
+  assert.ok(game.placeBeacon(), 'Stage 3 beacon placed');
+  assert.equal(st.hearth.beacons.length, 1);
+
+  assert.ok(game.rebuildHearth(), 'Rebuilt to Stage 4 Outdoor Forge');
+  assert.equal(st.hearth.stage, 4);
+
+  const s4Recipe = getSmeltRecipe(4, st.relics);
+  assert.equal(s4Recipe.scrapCost, 5);
+  assert.equal(s4Recipe.fuelCost, 80);
+
+  st.hearth.currentFuel = Math.max(st.hearth.currentFuel, 320);
+  st.resources.scrap = Math.max(st.resources.scrap, 30);
+  assert.ok(game.canSmeltSteel(1).can, 'canSmeltSteel(1) true at Stage 4');
+  assert.equal(game.smeltSteel(2), 2, 'Smelted 2 steel ingots');
+  assert.equal(st.resources.steel, 2);
+  assert.equal(st.stats.totalSteelSmelted, 2);
+
+  // 모루 물리 조준 [E] 제련 검증
+  const aGy = getGroundElevation(WORLD.anvilPos.x, WORLD.anvilPos.z);
+  st.player.x = WORLD.anvilPos.x;
+  st.player.z = WORLD.anvilPos.z + 1.35;
+  lookAt(game, WORLD.anvilPos.x, WORLD.anvilPos.z, aGy + 0.52);
+  const anvilRay = game.updateTargetRaycast();
+  assert.equal(anvilRay?.kind, 'smelt', `Anvil raycast resolved kind=smelt (got ${anvilRay?.kind})`);
+  assert.equal(game.performInteract()?.action, 'smelt_steel', 'Smelted steel directly at Anvil with [E]');
+  assert.equal(st.resources.steel, 3);
+
+  // 12. 생존 보급상자 유물 3택 + 유물 패시브 보정 검증
+  const crate0 = crateProps.find((p) => !p.collected);
+  assert.ok(crate0, 'Supply crate available');
+  game.snowGrid.applyExplosionBlast(crate0.x, crate0.z, 3.5, 45.0);
+  stepSim(game, 0.2);
+  const crateChoices = game.openSupplyCrate(crate0);
+  assert.equal(crateChoices.length, 3, 'Supply crate offers 3 relic choices');
+  assert.ok(crateChoices.every((id) => RELICS.some((r) => r.id === id)), 'Every choice exists in RELICS');
+  assert.ok(game.chooseRelic(crateChoices[0]), 'Chose first relic');
+  assert.equal(st.pendingRelicChoices.length, 0);
+  assert.ok(st.relics.includes(crateChoices[0]));
+
+  if (!st.relics.includes('relic_slag_crucible')) st.relics.push('relic_slag_crucible');
+  if (!st.relics.includes('relic_bellows')) st.relics.push('relic_bellows');
+  assert.equal(getSmeltRecipe(4, st.relics).scrapCost, 4, 'relic_slag_crucible reduces Stage 4 scrap cost to 4');
+  assert.equal(getSmeltRecipe(5, st.relics).scrapCost, 3, 'Stage 5 + relic_slag_crucible reduces scrap cost to 3');
+  assert.ok(
+    getTotalHeatPower(4, 0, 200, ['relic_bellows']) > getTotalHeatPower(4, 0, 200, []),
+    'relic_bellows increases total heat power'
+  );
+
+  // 13. 매몰 가스통 BFS 연쇄 폭발 검증
+  const chainA = { id: game.nextEntityId++, type: 'canister', x: 2.0, z: -12.0, revealDepth: 1.0, revealed: true, collected: false, hp: 12, maxHp: 12, amount: 1 };
+  const chainB = { id: game.nextEntityId++, type: 'canister', x: 5.5, z: -12.0, revealDepth: 1.0, revealed: true, collected: false, hp: 12, maxHp: 12, amount: 1 };
+  st.entities.props.push(chainA, chainB);
+  game.snowGrid.applyExplosionBlast(chainB.x, chainB.z, 3.0, 40.0);
+  game._detonateCanister(chainA);
+  assert.equal(chainA.collected, true, 'Primary canister detonated');
+  assert.equal(chainB.collected, true, 'Adjacent canister chain-detonated via BFS');
+
+  // 14. 자동 쐐기 (auto_wedge) & 레일 수레 (auto_cart) 자동화 틱 검증
+  st.upgrades.auto_wedge = 4;
+  st.upgrades.auto_cart = 4;
+  st.entities.rounds = [
+    {
+      id: game.nextEntityId++,
+      x: WORLD.blockPos.x,
+      z: WORLD.blockPos.z,
+      tier: 1,
+      isGoldenGiant: false,
+      grainAngle: 0,
+      hp: 25,
+      maxHp: 25,
+      onBlock: true,
+    },
+  ];
+  // 플레이어를 멀리 이동시켜 auto-collect 간섭 없이 auto_cart 투입 확인
+  st.player.x = 7.5;
+  st.player.z = 7.5;
+  const earnedBeforeAuto = st.stats.totalFirewoodEarned;
+  stepSim(game, 6.0);
+  assert.equal(st.entities.rounds.length, 0, 'auto_wedge split round seated on block');
+  assert.ok(
+    st.stats.totalFirewoodEarned > earnedBeforeAuto,
+    `auto_cart tossed split firewood into hearth (+${st.stats.totalFirewoodEarned - earnedBeforeAuto})`
+  );
+
+  // 15. Stage 5 산업용 증기 보일러 개축 + Zone 4 산문 빙벽 돌파 도보 탈출
+  st.resources.steel = Math.max(st.resources.steel, 65);
+  st.resources.resin = Math.max(st.resources.resin, 130);
+  assert.ok(game.rebuildHearth(), 'Rebuilt to Stage 5 Industrial Steam Boiler');
+  assert.equal(st.hearth.stage, 5);
+
+  for (let b = 0; b < 6; b++) {
+    game.snowGrid.applyExplosionBlast(0, -33.2, 7.5, 250.0);
+  }
+  stepSim(game, 0.25);
+  assert.ok(st.world.gateIceRatio <= 0.12, `Mountain gate ice melted (gateIceRatio=${st.world.gateIceRatio.toFixed(3)})`);
+  st.player.x = 0;
+  st.player.z = -35.5;
+  stepSim(game, 0.25);
+  assert.equal(st.world.escaped, true, 'Zone 4 Mountain Gate escape triggered');
+
+  // 16. 저장 / 복원 검증
   assert.ok(game.saveToStorage());
   const restored = new GameController();
   assert.ok(restored.loadFromStorage());
   assert.equal(restored.state.upgrades.boot_speed, 1);
+  assert.equal(restored.state.hearth.stage, 5);
+  assert.equal(restored.state.relics.length, st.relics.length);
+  assert.equal(restored.state.world.escaped, true);
 
-  console.log('ALL v2 MILESTONE 1.5 QA CHECKS PASSED:', {
+  console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),
     rHalf: Number(rHalf.toFixed(2)),
     rFull: Number(rFull.toFixed(2)),
+    hearthStage: st.hearth.stage,
+    steel: st.resources.steel,
+    relics: st.relics.length,
     thawPct: Number((st.world.thawRatio * 100).toFixed(3)),
-    firewood: st.resources.firewood,
-    resin: st.resources.resin,
+    gateIceRatio: Number(st.world.gateIceRatio.toFixed(3)),
+    escaped: st.world.escaped,
   });
 }
 

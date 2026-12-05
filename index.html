@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=4" />
+  <link rel="stylesheet" href="./style.css?v=5" />
   <script type="importmap">
     {
       "imports": {
@@ -74,9 +74,10 @@
 
     <div class="hotkey-hints">
       [WASD] 이동 · [Shift] 달리기 · [Space] 점프<br />
-      [E] 들기/투입 · [TAB] 단조 · [Q] 폭염 · [B] 비콘
+      [E] 들기/투입 · [TAB] 단조/제련 · [Q] 폭염 · [B] 비콘
     </div>
   </header>
+  <div id="hud-relic-strip" class="hud-relic-strip" aria-label="보유 유물"></div>
 
   <!-- 우상단 단조 드로어 & 사운드 토글 -->
   <div class="hud-top-right">
@@ -125,9 +126,33 @@
     </div>
     <div id="drawer-tabs" class="drawer-tabs"></div>
     <div id="drawer-rebuild-card" class="drawer-rebuild-card" style="display: none;"></div>
+    <div id="drawer-smelt-card" class="drawer-smelt-card" style="display: none;"></div>
+    <div id="drawer-relic-strip" class="drawer-relic-strip" style="display: none;"></div>
     <div id="drawer-upgrade-list" class="drawer-upgrade-list"></div>
   </aside>
 
-  <script type="module" src="./src/main.js?v=4"></script>
+  <!-- 보급 상자 유물 3택 모달 -->
+  <div id="relic-modal" class="choice-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="보급 상자 유물 선택">
+    <div class="choice-modal-panel">
+      <p class="choice-modal-kicker">SUPPLY CRATE UNLOCKED</p>
+      <h2>유물 1종을 선택하세요</h2>
+      <p class="choice-modal-sub">선택한 패시브 유물은 영구적으로 적용됩니다.</p>
+      <div id="relic-choices" class="relic-choices-grid"></div>
+    </div>
+  </div>
+
+  <!-- Zone 4 설산 관문 탈출 모달 -->
+  <div id="escape-modal" class="choice-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="설산 관문 탈출">
+    <div class="choice-modal-panel escape-modal-panel">
+      <p class="choice-modal-kicker">MOUNTAIN GATE BREACHED</p>
+      <h2>혹한을 뚫고 탈출에 성공했습니다!</h2>
+      <p id="escape-stats" class="escape-stats"></p>
+      <div class="escape-actions">
+        <button id="btn-escape-continue" type="button" class="escape-btn-primary">계속 플레이하기</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js?v=5"></script>
 </body>
 </html>

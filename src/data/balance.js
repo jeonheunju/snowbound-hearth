@@ -98,6 +98,19 @@ export const BALANCE = Object.freeze({
     baseScrapPerSteel: 5,
     minScrapPerSteel: 2,
     fuelCostPerSteel: 80,
+    minFuelPerSteel: 30,
+  },
+
+  relics: {
+    relic_bellows: { heatPowerMult: 0.25 },
+    relic_whetstone: { axePowerMult: 0.30 },
+    relic_resin_tap: { critResinBonus: 2, critMultBonus: 0.50 },
+    relic_sled_runner: { trunkCapBonus: 1, allowTrunkSprint: true },
+    relic_fur_gloves: { firewoodCapBonus: 8, pickupRadiusBonus: 1.2 },
+    relic_slag_crucible: { smeltScrapDiscount: 1, smeltFuelDiscount: 20 },
+    relic_pine_cone: { treeRegrowSpeedBonus: 0.45 },
+    relic_thermos: { walkSpeedMult: 0.15, snowSlowReduction: 0.35 },
+    relic_blast_cap: { canisterRadiusBonus: 2.5, overdriveBonusMult: 0.30 },
   },
 
   automation: {
@@ -120,11 +133,74 @@ export const SNOW_SHALLOW_DEPTH = BALANCE.movement.snowShallowDepth;
 export const SNOW_BARRIER_DEPTH = BALANCE.movement.snowBarrierDepth;
 
 /**
+ * 보유 유물 배열로부터 통합 보너스 계수 계산 (순수 함수)
+ */
+export function getRelicModifiers(relicIds = []) {
+  const mods = {
+    heatPowerMult: 1.0,
+    axePowerMult: 1.0,
+    critResinBonus: 0,
+    critMultBonus: 0,
+    trunkCapBonus: 0,
+    allowTrunkSprint: false,
+    firewoodCapBonus: 0,
+    pickupRadiusBonus: 0,
+    smeltScrapDiscount: 0,
+    smeltFuelDiscount: 0,
+    treeRegrowSpeedBonus: 0,
+    walkSpeedMult: 1.0,
+    snowSlowReduction: 0,
+    canisterRadiusBonus: 0,
+    overdriveBonusMult: 1.0,
+  };
+
+  if (!Array.isArray(relicIds)) return mods;
+  for (const id of relicIds) {
+    const def = BALANCE.relics[id];
+    if (!def) continue;
+    if (def.heatPowerMult) mods.heatPowerMult += def.heatPowerMult;
+    if (def.axePowerMult) mods.axePowerMult += def.axePowerMult;
+    if (def.critResinBonus) mods.critResinBonus += def.critResinBonus;
+    if (def.critMultBonus) mods.critMultBonus += def.critMultBonus;
+    if (def.trunkCapBonus) mods.trunkCapBonus += def.trunkCapBonus;
+    if (def.allowTrunkSprint) mods.allowTrunkSprint = true;
+    if (def.firewoodCapBonus) mods.firewoodCapBonus += def.firewoodCapBonus;
+    if (def.pickupRadiusBonus) mods.pickupRadiusBonus += def.pickupRadiusBonus;
+    if (def.smeltScrapDiscount) mods.smeltScrapDiscount += def.smeltScrapDiscount;
+    if (def.smeltFuelDiscount) mods.smeltFuelDiscount += def.smeltFuelDiscount;
+    if (def.treeRegrowSpeedBonus) mods.treeRegrowSpeedBonus += def.treeRegrowSpeedBonus;
+    if (def.walkSpeedMult) mods.walkSpeedMult += def.walkSpeedMult;
+    if (def.snowSlowReduction) mods.snowSlowReduction = Math.min(0.75, mods.snowSlowReduction + def.snowSlowReduction);
+    if (def.canisterRadiusBonus) mods.canisterRadiusBonus += def.canisterRadiusBonus;
+    if (def.overdriveBonusMult) mods.overdriveBonusMult += def.overdriveBonusMult;
+  }
+  return mods;
+}
+
+/**
+ * 5.1 Stage 4+ 강철 주괴 제련 비용 계산
+ */
+export function getSmeltRecipe(hearthStage = 4, relicIds = []) {
+  const mods = getRelicModifiers(relicIds);
+  const stageDiscount = hearthStage >= 5 ? 1 : 0;
+  const scrapCost = Math.max(
+    BALANCE.smelting.minScrapPerSteel,
+    BALANCE.smelting.baseScrapPerSteel - stageDiscount - mods.smeltScrapDiscount
+  );
+  const fuelCost = Math.max(
+    BALANCE.smelting.minFuelPerSteel,
+    BALANCE.smelting.fuelCostPerSteel - mods.smeltFuelDiscount
+  );
+  return { scrapCost, fuelCost };
+}
+
+/**
  * 2.1 기본 걷기 속도 (m/s)
  * V_walk(L_boot) = 4.6 * (1 + 0.08 * L_boot)
  */
-export function getWalkSpeed(bootLevel = 0) {
-  return BALANCE.movement.baseWalkSpeed * (1 + BALANCE.movement.bootSpeedPerLevel * Math.max(0, bootLevel));
+export function getWalkSpeed(bootLevel = 0, relicIds = []) {
+  const mods = getRelicModifiers(relicIds);
+  return BALANCE.movement.baseWalkSpeed * (1 + BALANCE.movement.bootSpeedPerLevel * Math.max(0, bootLevel)) * mods.walkSpeedMult;
 }
 
 export function getSprintMultiplier() {
@@ -147,36 +223,40 @@ export function getTrunkCarrySpeedFactor(carryingTrunk = false, haulLevel = 0) {
  * 2.1 깊은 눈 감속 및 물리 차단 계수
  * <= 0.18m: 1.0, 0.18~0.72m: 선형 감속 (1.0 -> 0.42), >= 0.72m: 0.0 (이동 차단)
  */
-export function getSnowSpeedMultiplier(snowDepth = 0) {
+export function getSnowSpeedMultiplier(snowDepth = 0, relicIds = []) {
   if (snowDepth <= SNOW_SHALLOW_DEPTH) return 1.0;
   if (snowDepth >= SNOW_BARRIER_DEPTH) return 0.0;
+  const mods = getRelicModifiers(relicIds);
   const ratio = (snowDepth - SNOW_SHALLOW_DEPTH) / (SNOW_BARRIER_DEPTH - SNOW_SHALLOW_DEPTH);
-  return 1.0 - BALANCE.movement.snowSlowMaxPenalty * ratio;
+  return 1.0 - BALANCE.movement.snowSlowMaxPenalty * (1 - mods.snowSlowReduction) * ratio;
 }
 
 /**
- * 2.2 원목 운반 한도 (초반 1개 -> 최대 5개)
+ * 2.2 원목 운반 한도 (초반 1개 -> 최대 5개 + 유물)
  */
-export function getMaxCarryTrunks(haulLevel = 0) {
+export function getMaxCarryTrunks(haulLevel = 0, relicIds = []) {
+  const mods = getRelicModifiers(relicIds);
   return Math.min(
-    BALANCE.carry.maxTrunksCap,
-    BALANCE.carry.baseTrunks + Math.floor(Math.max(0, haulLevel) / BALANCE.carry.trunkHaulPerLevels)
+    BALANCE.carry.maxTrunksCap + mods.trunkCapBonus,
+    BALANCE.carry.baseTrunks + Math.floor(Math.max(0, haulLevel) / BALANCE.carry.trunkHaulPerLevels) + mods.trunkCapBonus
   );
 }
 
 /**
- * 2.2 땔감 운반 한도: 6 + 4*L + 2*L^2
+ * 2.2 땔감 운반 한도: 6 + 4*L + 2*L^2 (+ 유물)
  */
-export function getMaxCarryFirewood(haulLevel = 0) {
+export function getMaxCarryFirewood(haulLevel = 0, relicIds = []) {
   const lv = Math.max(0, haulLevel);
-  return BALANCE.carry.baseFirewood + BALANCE.carry.firewoodLinear * lv + BALANCE.carry.firewoodQuad * lv * lv;
+  const mods = getRelicModifiers(relicIds);
+  return BALANCE.carry.baseFirewood + BALANCE.carry.firewoodLinear * lv + BALANCE.carry.firewoodQuad * lv * lv + mods.firewoodCapBonus;
 }
 
 /**
- * 2.2 근접 수거 반경: 2.2 + 0.45*L (m)
+ * 2.2 근접 수거 반경: 2.2 + 0.45*L (m) (+ 유물)
  */
-export function getPickupRadius(haulLevel = 0) {
-  return BALANCE.carry.basePickupRadius + BALANCE.carry.pickupRadiusPerLevel * Math.max(0, haulLevel);
+export function getPickupRadius(haulLevel = 0, relicIds = []) {
+  const mods = getRelicModifiers(relicIds);
+  return BALANCE.carry.basePickupRadius + BALANCE.carry.pickupRadiusPerLevel * Math.max(0, haulLevel) + mods.pickupRadiusBonus;
 }
 
 /**
@@ -234,13 +314,14 @@ export function getSplitPieces(splitLevel = 0) {
 /**
  * 3.2 도끼 스윙 위력 (axePower)
  */
-export function getAxePower(axeLevel = 0, steelTier = 0) {
+export function getAxePower(axeLevel = 0, steelTier = 0, relicIds = []) {
   const lv = Math.max(0, axeLevel);
   const k = Math.max(0, steelTier);
+  const mods = getRelicModifiers(relicIds);
   const axeTerm = lv === 0
     ? BALANCE.chop.baseAxePower
     : BALANCE.chop.baseAxePower + BALANCE.chop.axeLinearFactor * lv * Math.pow(BALANCE.chop.axeExpBase, lv - 1);
-  return axeTerm * (1 + BALANCE.chop.steelTierBonus * k);
+  return axeTerm * (1 + BALANCE.chop.steelTierBonus * k) * mods.axePowerMult;
 }
 
 /**
@@ -267,29 +348,31 @@ export function isCriticalSplit(aimAngle, grainAngle, critLevel = 0) {
   return getLineAngleDiffRad(aimAngle, grainAngle) <= halfWindowRad;
 }
 
-export function getCritMultiplier(critLevel = 0) {
-  return BALANCE.chop.baseCritMult + BALANCE.chop.critMultPerLevel * Math.max(0, critLevel);
+export function getCritMultiplier(critLevel = 0, relicIds = []) {
+  const mods = getRelicModifiers(relicIds);
+  return BALANCE.chop.baseCritMult + BALANCE.chop.critMultPerLevel * Math.max(0, critLevel) + mods.critMultBonus;
 }
 
 /**
  * 3.2 장작 1조각 연료 & 재화 가치
  * 모탕 위 분할 시 +25% 보너스 적용
  */
-export function getFuelPerPiece(tier = 1, isCrit = false, critLevel = 0, onBlock = false) {
+export function getFuelPerPiece(tier = 1, isCrit = false, critLevel = 0, onBlock = false, relicIds = []) {
   const base = BALANCE.chop.baseFuelPerPiece * Math.pow(BALANCE.chop.fuelTierBase, Math.max(1, tier) - 1);
-  const critMult = isCrit ? getCritMultiplier(critLevel) : 1.0;
+  const critMult = isCrit ? getCritMultiplier(critLevel, relicIds) : 1.0;
   const blockMult = onBlock ? BALANCE.chop.onBlockBonusMult : 1.0;
   return base * critMult * blockMult;
 }
 
-export function getResinDrop(tier = 1, isCrit = false, isGoldenGiant = false, zone = 1) {
+export function getResinDrop(tier = 1, isCrit = false, isGoldenGiant = false, zone = 1, relicIds = []) {
+  const mods = getRelicModifiers(relicIds);
   if (isGoldenGiant) {
     return Math.round(
       BALANCE.chop.goldenLogResinBase * Math.pow(BALANCE.chop.goldenLogResinZoneGrowth, Math.max(0, zone - 1))
-    );
+    ) + (isCrit ? mods.critResinBonus : 0);
   }
   if (!isCrit) return 0;
-  return 1 + Math.floor(0.25 * Math.max(1, tier));
+  return 1 + Math.floor(0.25 * Math.max(1, tier)) + mods.critResinBonus;
 }
 
 export function getHearthStageSpec(stage = 1) {
@@ -297,11 +380,12 @@ export function getHearthStageSpec(stage = 1) {
   return BALANCE.hearthStages[clamped];
 }
 
-export function getTotalHeatPower(stage = 1, heatLevel = 0, currentFuel = 0) {
+export function getTotalHeatPower(stage = 1, heatLevel = 0, currentFuel = 0, relicIds = []) {
   const spec = getHearthStageSpec(stage);
+  const mods = getRelicModifiers(relicIds);
   const fuelRatio = Math.min(1, Math.max(0, currentFuel / spec.maxFuel));
   const fuelFactor = BALANCE.hearth.minResidualRatio + BALANCE.hearth.fuelRatioWeight * fuelRatio;
-  return spec.basePower * (1 + BALANCE.hearth.heatPowerPerLevel * Math.max(0, heatLevel)) * fuelFactor;
+  return spec.basePower * (1 + BALANCE.hearth.heatPowerPerLevel * Math.max(0, heatLevel)) * fuelFactor * mods.heatPowerMult;
 }
 
 /**
@@ -332,9 +416,10 @@ export function getFuelBurnRate(stage = 1) {
   return BALANCE.hearth.baseFuelBurnPerSec * Math.pow(BALANCE.hearth.stageFuelBurnGrowth, Math.max(1, stage) - 1);
 }
 
-export function getOverdriveGainPerPiece(isCrit = false, overdriveLevel = 0) {
+export function getOverdriveGainPerPiece(isCrit = false, overdriveLevel = 0, relicIds = []) {
+  const mods = getRelicModifiers(relicIds);
   const base = BALANCE.hearth.baseOverdrivePerPiece * (isCrit ? BALANCE.hearth.critOverdriveBonus : 1.0);
-  return base * (1 + BALANCE.hearth.overdriveChargePerLevel * Math.max(0, overdriveLevel));
+  return base * (1 + BALANCE.hearth.overdriveChargePerLevel * Math.max(0, overdriveLevel)) * mods.overdriveBonusMult;
 }
 
 export function getBeaconRadius(beaconLevel = 0) {

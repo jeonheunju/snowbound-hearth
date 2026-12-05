@@ -10,27 +10,32 @@ import {
   getHearthStageSpec,
   getTotalHeatPower,
   getTotalHeatRadius,
-} from './data/balance.js?v=4';
+} from './data/balance.js?v=5';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
+  RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=4';
-import { audio } from './audio.js?v=4';
+} from './data/upgrades.js?v=5';
+import { audio } from './audio.js?v=5';
 
 export class GameUI {
   constructor(game, callbacks = {}) {
     this.game = game;
     this.callbacks = callbacks;
     this.drawerOpen = false;
+    this.escapeModalOpen = false;
     this.activeTab = 'axe';
     this.pointerLocked = false;
     this.overlayDismissed = false;
+    this._lastRelicKey = null;
+    this._lastPendingRelicKey = null;
 
     this._cacheElements();
     this._bindEvents();
     this.renderDrawer();
+    this.renderRelicModal();
     this.update();
   }
 
@@ -60,7 +65,16 @@ export class GameUI {
     this.elDrawer = document.getElementById('forge-drawer');
     this.elTabList = document.getElementById('drawer-tabs');
     this.elRebuildCard = document.getElementById('drawer-rebuild-card');
+    this.elSmeltCard = document.getElementById('drawer-smelt-card');
+    this.elDrawerRelicStrip = document.getElementById('drawer-relic-strip');
     this.elUpgradeList = document.getElementById('drawer-upgrade-list');
+
+    this.elHudRelicStrip = document.getElementById('hud-relic-strip');
+    this.elRelicModal = document.getElementById('relic-modal');
+    this.elRelicChoices = document.getElementById('relic-choices');
+    this.elEscapeModal = document.getElementById('escape-modal');
+    this.elEscapeStats = document.getElementById('escape-stats');
+    this.elBtnEscapeContinue = document.getElementById('btn-escape-continue');
 
     this.elOverlay = document.getElementById('pointer-overlay');
     this.elToastLayer = document.getElementById('toast-layer');
@@ -113,6 +127,26 @@ export class GameUI {
         this._syncProtoActiveButtons();
       });
     });
+
+    this.elBtnEscapeContinue?.addEventListener('click', () => {
+      this.escapeModalOpen = false;
+      if (this.elEscapeModal) this.elEscapeModal.style.display = 'none';
+      this._syncOverlayVisibility();
+    });
+  }
+
+  isModalOpen() {
+    const pending = this.game.state.pendingRelicChoices?.length || 0;
+    return pending > 0 || this.escapeModalOpen;
+  }
+
+  _syncOverlayVisibility() {
+    if (this.elOverlay) {
+      this.elOverlay.classList.toggle(
+        'is-hidden',
+        this.pointerLocked || this.drawerOpen || this.overlayDismissed || this.isModalOpen()
+      );
+    }
   }
 
   _syncProtoActiveButtons() {
@@ -126,9 +160,7 @@ export class GameUI {
 
   setPointerLocked(locked) {
     this.pointerLocked = Boolean(locked);
-    if (this.elOverlay) {
-      this.elOverlay.classList.toggle('is-hidden', this.pointerLocked || this.drawerOpen || this.overlayDismissed);
-    }
+    this._syncOverlayVisibility();
   }
 
   toggleDrawer(forceState) {
@@ -140,9 +172,68 @@ export class GameUI {
       }
       this.renderDrawer();
     }
-    if (this.elOverlay) {
-      this.elOverlay.classList.toggle('is-hidden', this.pointerLocked || this.drawerOpen || this.overlayDismissed);
+    this._syncOverlayVisibility();
+  }
+
+  renderRelicModal() {
+    const choices = this.game.state.pendingRelicChoices || [];
+    this._lastPendingRelicKey = choices.join(',');
+    if (!this.elRelicModal || !this.elRelicChoices) return;
+
+    if (choices.length === 0) {
+      this.elRelicModal.style.display = 'none';
+      this._syncOverlayVisibility();
+      return;
     }
+
+    if (document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+
+    this.elRelicChoices.innerHTML = '';
+    for (const relicId of choices) {
+      const def = RELICS.find((r) => r.id === relicId);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'relic-choice-card';
+      card.innerHTML = `
+        <span class="rebuild-badge">${def?.tag || '유물'}</span>
+        <span class="relic-choice-name">${def?.name || relicId}</span>
+        <span class="relic-choice-desc">${def?.desc || ''}</span>
+      `;
+      card.addEventListener('click', () => {
+        if (this.game.chooseRelic(relicId)) {
+          audio.playForgeClang();
+          this.renderRelicModal();
+          this.renderDrawer();
+        }
+      });
+      this.elRelicChoices.appendChild(card);
+    }
+
+    this.elRelicModal.style.display = 'flex';
+    this._syncOverlayVisibility();
+  }
+
+  showEscapeModal(elapsedSec = this.game.state.elapsedSec) {
+    this.escapeModalOpen = true;
+    if (document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+    const totalSec = Math.max(0, Math.floor(elapsedSec || 0));
+    const mins = Math.floor(totalSec / 60);
+    const secs = String(totalSec % 60).padStart(2, '0');
+    const st = this.game.state.stats || {};
+    if (this.elEscapeStats) {
+      this.elEscapeStats.innerHTML = `
+        소요 시간 <strong>${mins}분 ${secs}초</strong> · 열원 <strong>STAGE ${this.game.state.hearth.stage}</strong><br />
+        누적 땔감 <strong>${Math.floor(st.totalFirewoodEarned || 0).toLocaleString()}</strong> · 제련 강철 <strong>${st.totalSteelSmelted || 0}</strong> · 보유 유물 <strong>${this.game.state.relics.length}종</strong>
+      `;
+    }
+    if (this.elEscapeModal) {
+      this.elEscapeModal.style.display = 'flex';
+    }
+    this._syncOverlayVisibility();
   }
 
   spawnBanner(text, isGold = false) {
@@ -167,13 +258,28 @@ export class GameUI {
         this.spawnBanner(`화강암 돌 수집 (${this.game.state.hearth.yardStonesCollected}/3)`, false);
       } else if (ev.propType === 'scrap') {
         this.spawnBanner(`고철 +${ev.amount} 채굴`, false);
+      } else if (ev.propType === 'crate_bonus') {
+        this.spawnBanner(`보급 보너스 · 황금 송진 +${ev.amount} / 강철 +10`, true);
       }
+      if (this.drawerOpen) this.renderDrawer();
+    } else if (ev.type === 'steel_smelted') {
+      this.spawnBanner(`강철 주괴 +${ev.count} 제련 완료!`, true);
+      if (this.drawerOpen) this.renderDrawer();
+    } else if (ev.type === 'crate_opened') {
+      this.spawnBanner('생존 보급상자 개봉! 유물 1종 선택', true);
+      this.renderRelicModal();
+    } else if (ev.type === 'relic_chosen') {
+      const def = RELICS.find((r) => r.id === ev.relicId);
+      this.spawnBanner(`유물 획득 · ${def ? def.name : ev.relicId}`, true);
+      this.renderRelicModal();
       if (this.drawerOpen) this.renderDrawer();
     } else if (ev.type === 'canister_exploded') {
       this.spawnBanner('매몰 가스통 대폭발! 반경 6m 눈벽 붕괴', true);
     } else if (ev.type === 'hearth_rebuilt') {
       this.spawnBanner(`STAGE ${ev.stage} · ${ev.name} 개축 완료!`, true);
       if (this.drawerOpen) this.renderDrawer();
+    } else if (ev.type === 'zone_unlocked') {
+      this.spawnBanner(`ZONE ${ev.zone} 해금!`, true);
     } else if (ev.type === 'heat_wave_triggered') {
       this.spawnBanner('HEAT WAVE! 폭염 충격파 방출', true);
     } else if (ev.type === 'beacon_placed') {
@@ -181,6 +287,9 @@ export class GameUI {
     } else if (ev.type === 'upgrade_bought') {
       this._syncProtoActiveButtons();
       if (this.drawerOpen) this.renderDrawer();
+    } else if (ev.type === 'game_escaped') {
+      this.spawnBanner('설산 관문 돌파! 혹한 탈출 성공!', true);
+      this.showEscapeModal(ev.elapsedSec);
     }
   }
 
@@ -232,6 +341,60 @@ export class GameUI {
         });
       } else {
         this.elRebuildCard.style.display = 'none';
+      }
+    }
+
+    if (this.elSmeltCard) {
+      if (state.hearth.stage >= 4) {
+        const smeltCheck = this.game.canSmeltSteel(1);
+        const haveScrap = Math.floor(state.resources.scrap || 0);
+        const haveFuel = Math.floor(state.hearth.currentFuel || 0);
+        this.elSmeltCard.style.display = 'block';
+        this.elSmeltCard.innerHTML = `
+          <div class="smelt-card-header">
+            <strong>강철 주괴 제련 (모루 / 용광로)</strong>
+            <span class="rebuild-badge">${smeltCheck.maxCount > 0 ? `최대 ${smeltCheck.maxCount}개 가능` : '재료 부족'}</span>
+          </div>
+          <div class="smelt-recipe-text">
+            비용: 고철 ${haveScrap}/${smeltCheck.recipe.scrapCost} · 열원 연료 ${haveFuel}/${smeltCheck.recipe.fuelCost} → 강철 주괴 +1
+          </div>
+          <div class="smelt-actions">
+            <button type="button" id="btn-smelt-one" class="smelt-btn" ${smeltCheck.can ? '' : 'disabled'}>강철 1개 제련</button>
+            <button type="button" id="btn-smelt-max" class="smelt-btn secondary" ${smeltCheck.maxCount > 0 ? '' : 'disabled'}>최대 제련 (${smeltCheck.maxCount})</button>
+          </div>
+        `;
+        document.getElementById('btn-smelt-one')?.addEventListener('click', () => {
+          if (this.game.smeltSteel(1) > 0) {
+            audio.playForgeClang();
+            this.renderDrawer();
+          }
+        });
+        document.getElementById('btn-smelt-max')?.addEventListener('click', () => {
+          const checkNow = this.game.canSmeltSteel(1);
+          if (checkNow.maxCount > 0 && this.game.smeltSteel(checkNow.maxCount) > 0) {
+            audio.playForgeClang();
+            this.renderDrawer();
+          }
+        });
+      } else {
+        this.elSmeltCard.style.display = 'none';
+      }
+    }
+
+    if (this.elDrawerRelicStrip) {
+      const owned = state.relics || [];
+      if (owned.length > 0) {
+        this.elDrawerRelicStrip.style.display = 'block';
+        const chips = owned.map((id) => {
+          const def = RELICS.find((r) => r.id === id);
+          return `<span class="drawer-relic-chip" title="${def?.desc || ''}">${def?.name || id}</span>`;
+        });
+        this.elDrawerRelicStrip.innerHTML = `
+          <div class="drawer-relic-title">보유 패시브 유물 (${owned.length}/${RELICS.length})</div>
+          <div class="drawer-relic-chips">${chips.join('')}</div>
+        `;
+      } else {
+        this.elDrawerRelicStrip.style.display = 'none';
       }
     }
 
@@ -324,10 +487,27 @@ export class GameUI {
       this.elSnowWallHint.classList.toggle('is-visible', p.snowBlockedTimer > 0);
     }
 
-    // 3. 우하단 손/배낭 적재 상태
+    // 3. 우하단 손/배낭 적재 상태 + 보유 유물 HUD 스트립
+    const ownedRelics = state.relics || [];
+    const relicKey = ownedRelics.join(',');
+    if (this.elHudRelicStrip && relicKey !== this._lastRelicKey) {
+      this._lastRelicKey = relicKey;
+      this.elHudRelicStrip.innerHTML = ownedRelics
+        .map((id) => {
+          const def = RELICS.find((r) => r.id === id);
+          return `<span class="hud-relic-pill" title="${def?.desc || ''}">${def?.name || id}</span>`;
+        })
+        .join('');
+    }
+
+    const pendingKey = (state.pendingRelicChoices || []).join(',');
+    if (pendingKey !== this._lastPendingRelicKey) {
+      this.renderRelicModal();
+    }
+
     if (this.elCarryStatus) {
-      const trunkCap = getMaxCarryTrunks(state.upgrades.haul_capacity);
-      const woodCap = getMaxCarryFirewood(state.upgrades.haul_capacity);
+      const trunkCap = getMaxCarryTrunks(state.upgrades.haul_capacity, state.relics);
+      const woodCap = getMaxCarryFirewood(state.upgrades.haul_capacity, state.relics);
       const roundCnt = p.carryRounds?.length || 0;
       const hasCarry = p.carryTrunks.length > 0 || roundCnt > 0 || p.carryFirewood.length > 0;
       this.elCarryStatus.textContent = roundCnt > 0
@@ -340,7 +520,7 @@ export class GameUI {
     const stage = state.hearth.stage;
     const stageSpec = getHearthStageSpec(stage);
     const isWave = state.hearth.heatWaveTimer > 0;
-    const pTotal = getTotalHeatPower(stage, state.upgrades.heat_output, state.hearth.currentFuel);
+    const pTotal = getTotalHeatPower(stage, state.upgrades.heat_output, state.hearth.currentFuel, state.relics);
     const rTotal = getTotalHeatRadius(stage, state.upgrades.heat_radius, isWave, state.hearth.currentFuel);
 
     const heatWaveReady = stage >= 2 && state.hearth.overdriveGauge >= 100 && !isWave;
@@ -387,6 +567,8 @@ export class GameUI {
     if (this.elWaveHint) {
       if (stage < 2) {
         this.elWaveHint.textContent = `돌 화덕 개축 필요: 장작 ${Math.floor(state.resources.firewood)}/60 · 앞마당 돌 ${state.hearth.yardStonesCollected}/3`;
+      } else if (stage >= 5 && !state.world.escaped && state.world.gateIceRatio <= 0.12) {
+        this.elWaveHint.textContent = '북쪽 설산 관문 해빙 완료! 관문 너머(북쪽)로 도보 탈출하세요!';
       } else if (isWave) {
         this.elWaveHint.textContent = `폭염 파동 가동 중 (${state.hearth.heatWaveTimer.toFixed(1)}s)`;
       } else if (state.hearth.overdriveGauge >= 100) {

@@ -31,10 +31,13 @@ import {
   getFuelBurnRate,
   getOverdriveGainPerPiece,
   getBeaconRadius,
+  getAutoWedgePeriod,
+  getRelicModifiers,
+  getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=4';
-import { UPGRADES, HEARTH_REBUILDS, getUpgradeCost } from './data/upgrades.js?v=4';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=4';
+} from './data/balance.js?v=5';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=5';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=5';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 
@@ -93,6 +96,8 @@ export function createInitialState() {
     world: {
       unlockedZone: 1,
       thawRatio: 0,
+      gateIceRatio: 1.0,
+      escaped: false,
       blizzardTimer: 240,
       blizzardActive: false,
       dozerTargetZone: 3,
@@ -115,11 +120,18 @@ export function createInitialState() {
     },
 
     relics: [],
+    pendingRelicChoices: [],
+    automation: {
+      wedgeTimer: 0,
+      cartTimer: 0,
+    },
     stats: {
       totalFirewoodEarned: 0,
       totalLogsSplit: 0,
       totalTreesFelled: 0,
       totalCrits: 0,
+      totalSteelSmelted: 0,
+      cratesOpened: 0,
     },
     prototypeSplitOverride: null,
   };
@@ -329,15 +341,15 @@ function rayVerticalCylinderHit(ox, oy, oz, dx, dy, dz, cx, baseY, cz, radius, h
 function createInitialEntities() {
   let nextId = 1;
 
-  // 앞마당 남동쪽 도달 가능한 소나무 5그루 + 눈벽 너머 Zone 1~3 침엽수 및 황금 고목
+  // Zone 1 ~ Zone 4 총 36그루 침엽수 (앞마당 5그루 즉시 도달 가능 + 외곽/비탈/폐광/산문 거목)
   const treeDefs = [
-    // t=0 도달 가능한 앞마당 가장자리 소나무 5그루 (T=1)
+    // Zone 1 앞마당 도달 가능한 소나무 5그루 (T=1)
     { x: 3.55, z: 3.35, tier: 1 },
     { x: 4.15, z: 1.05, tier: 1 },
     { x: -2.05, z: 3.95, tier: 1 },
-    { x: -2.75, z: 2.05, tier: 1 },
+    { x: -3.25, z: 2.75, tier: 1 },
     { x: 1.35, z: 5.05, tier: 1 },
-    // 눈벽 너머 Zone 1 외곽 소나무 7그루 (총 12그루)
+    // Zone 1 눈벽 너머 소나무 7그루 (총 12그루)
     { x: -3.7, z: -2.4, tier: 1 },
     { x: -0.35, z: -3.5, tier: 1 },
     { x: 3.4, z: -2.7, tier: 1 },
@@ -345,19 +357,33 @@ function createInitialEntities() {
     { x: -5.6, z: 1.4, tier: 1 },
     { x: 5.2, z: 4.6, tier: 1 },
     { x: -0.8, z: -5.8, tier: 1 },
-    // Zone 2 참나무 & 외곽 나무
+    // Zone 2 침엽수 벌목 비탈 (T=2 10그루 + T=4 황금 고목 1그루)
     { x: -5.8, z: -7.5, tier: 2 },
     { x: 4.9, z: -7.2, tier: 2 },
     { x: -8.6, z: -4.2, tier: 2 },
     { x: 8.2, z: -3.5, tier: 2 },
     { x: -2.5, z: -11.4, tier: 2 },
     { x: 2.8, z: -11.8, tier: 2 },
-    // Zone 3 설산 고목 & 거대 황금 고목
-    { x: -6.5, z: -15.5, tier: 3 },
-    { x: 6.2, z: -16.2, tier: 3 },
+    { x: -7.8, z: -11.2, tier: 2 },
+    { x: 7.4, z: -10.8, tier: 2 },
+    { x: -4.2, z: -14.2, tier: 2 },
+    { x: 4.6, z: -14.0, tier: 2 },
+    { x: 0.2, z: -14.8, tier: 4, golden: true },
+    // Zone 3 옛 폐광 입구 & 관리소 (T=3 11그루 + T=4 황금 고목 1그루)
+    { x: -6.5, z: -16.5, tier: 3 },
+    { x: 6.2, z: -16.8, tier: 3 },
     { x: -3.8, z: -20.5, tier: 3 },
     { x: 4.2, z: -21.0, tier: 3 },
-    { x: 0.2, z: -14.8, tier: 4, golden: true },
+    { x: -12.6, z: -17.5, tier: 3 },
+    { x: 12.2, z: -17.2, tier: 3 },
+    { x: -13.5, z: -23.5, tier: 3 },
+    { x: 13.0, z: -23.2, tier: 3 },
+    { x: -7.2, z: -25.2, tier: 3 },
+    { x: 7.5, z: -25.0, tier: 3 },
+    { x: -2.4, z: -24.5, tier: 3 },
+    { x: 0.4, z: -22.2, tier: 4, golden: true },
+    // Zone 4 산문 협곡 앞 최후의 거목 (T=4 황금 고목 1그루)
+    { x: -5.4, z: -29.2, tier: 4, golden: true },
   ];
 
   const trees = treeDefs.map((d) => ({
@@ -372,39 +398,63 @@ function createInitialEntities() {
     fallProgress: 0,
     fallDir: 0,
     regrowTimer: 0,
+    regrowProgress: 0,
     hitFlash: 0,
   }));
 
-  // Stage 2 개축용 화강암 돌 3개 (모닥불 북/서/동 외곽 2.4~2.7m 눈 속에 묻혀 시작)
-  // + 고철 잔해 + 매몰 가스통
+  // Zone 1~4 돌(3) · 고철 광맥(15) · 매몰 가스통(7) · 생존 보급상자(5)
   const propDefs = [
+    // Zone 1 앞마당 돌 3개 (Stage 2 조건)
     { type: 'stone', x: -0.8, z: -2.0, amount: 1, hp: 1, revealDepth: 0.56 },
     { type: 'stone', x: -3.1, z: 0.2, amount: 1, hp: 1, revealDepth: 0.56 },
     { type: 'stone', x: 1.15, z: -1.35, amount: 1, hp: 1, revealDepth: 0.56 },
 
+    // Zone 1 고철 + 가스통 + 첫 보급상자
     { type: 'scrap', x: -3.9, z: -0.9, amount: 18, hp: 24, revealDepth: 0.48 },
     { type: 'scrap', x: 0.6, z: -3.8, amount: 24, hp: 24, revealDepth: 0.48 },
     { type: 'scrap', x: -2.6, z: -5.4, amount: 28, hp: 30, revealDepth: 0.48 },
     { type: 'scrap', x: 4.1, z: -3.4, amount: 26, hp: 28, revealDepth: 0.48 },
-    { type: 'scrap', x: -5.4, z: -9.8, amount: 55, hp: 45, revealDepth: 0.48 },
-
     { type: 'canister', x: 2.2, z: -5.2, amount: 1, hp: 10, revealDepth: 0.65 },
+    { type: 'crate', x: 3.3, z: -3.5, amount: 1, hp: 1, revealDepth: 0.52 },
+
+    // Zone 2 비탈 고철 + 가스통 + 보급상자
+    { type: 'scrap', x: -5.4, z: -9.8, amount: 42, hp: 40, revealDepth: 0.48 },
+    { type: 'scrap', x: 5.2, z: -9.4, amount: 45, hp: 42, revealDepth: 0.48 },
+    { type: 'scrap', x: -1.6, z: -12.6, amount: 48, hp: 45, revealDepth: 0.48 },
+    { type: 'scrap', x: 3.6, z: -13.8, amount: 52, hp: 48, revealDepth: 0.48 },
     { type: 'canister', x: -1.8, z: -10.5, amount: 1, hp: 10, revealDepth: 0.65 },
-  ].map((p) => {
-    const type = p.type === 'scrap' || p.type === 'stone' || p.type === 'canister' ? p.type : 'scrap';
-    return {
-      id: nextId++,
-      type,
-      x: p.x,
-      z: p.z,
-      amount: p.amount,
-      hp: p.hp,
-      maxHp: p.hp,
-      revealDepth: p.revealDepth,
-      revealed: false,
-      collected: false,
-    };
-  });
+    { type: 'canister', x: 2.4, z: -12.4, amount: 1, hp: 10, revealDepth: 0.65 },
+    { type: 'crate', x: -4.8, z: -9.2, amount: 1, hp: 1, revealDepth: 0.55 },
+    { type: 'crate', x: 5.2, z: -11.5, amount: 1, hp: 1, revealDepth: 0.55 },
+
+    // Zone 3 폐광 & 관리소 고철 광맥 + 가스통 + 보급상자
+    { type: 'scrap', x: -9.2, z: -18.8, amount: 72, hp: 62, revealDepth: 0.5 },
+    { type: 'scrap', x: -10.8, z: -21.2, amount: 88, hp: 70, revealDepth: 0.5 },
+    { type: 'scrap', x: 9.4, z: -19.2, amount: 76, hp: 64, revealDepth: 0.5 },
+    { type: 'scrap', x: 10.6, z: -22.4, amount: 95, hp: 75, revealDepth: 0.5 },
+    { type: 'scrap', x: -0.6, z: -21.8, amount: 110, hp: 80, revealDepth: 0.5 },
+    { type: 'canister', x: -6.2, z: -20.0, amount: 1, hp: 10, revealDepth: 0.68 },
+    { type: 'canister', x: 6.0, z: -20.4, amount: 1, hp: 10, revealDepth: 0.68 },
+    { type: 'crate', x: -9.2, z: -20.5, amount: 1, hp: 1, revealDepth: 0.58 },
+    { type: 'crate', x: 8.8, z: -19.8, amount: 1, hp: 1, revealDepth: 0.58 },
+
+    // Zone 4 산문 협곡 빙벽 앞 고철 + 연쇄 폭파용 페어 가스통
+    { type: 'scrap', x: -4.2, z: -27.5, amount: 120, hp: 90, revealDepth: 0.52 },
+    { type: 'scrap', x: 4.5, z: -27.8, amount: 120, hp: 90, revealDepth: 0.52 },
+    { type: 'canister', x: -2.2, z: -29.5, amount: 1, hp: 10, revealDepth: 0.72 },
+    { type: 'canister', x: 2.2, z: -30.5, amount: 1, hp: 10, revealDepth: 0.72 },
+  ].map((p) => ({
+    id: nextId++,
+    type: p.type,
+    x: p.x,
+    z: p.z,
+    amount: p.amount,
+    hp: p.hp,
+    maxHp: p.hp,
+    revealDepth: p.revealDepth,
+    revealed: false,
+    collected: false,
+  }));
 
   return { trees, props: propDefs, nextId };
 }
@@ -493,6 +543,16 @@ export class GameController {
       return true;
     }
 
+    // Stage 4+ 모루(Anvil) 반경
+    if (this.state.hearth.stage >= 4 && Math.hypot(nx - WORLD.anvilPos.x, nz - WORLD.anvilPos.z) < r + 0.45) {
+      return true;
+    }
+
+    // Zone 4 산문 만년설 빙벽 (해빙 전까지 산문 통과 차단)
+    if (this.state.world.gateIceRatio > 0.12 && nz < -33.2 && Math.abs(nx) < 5.5) {
+      return true;
+    }
+
     // 서 있는 나무 줄기 반경
     for (const tree of this.state.entities.trees) {
       if (tree.state !== 'standing') continue;
@@ -544,11 +604,14 @@ export class GameController {
       wishZ /= wishLen;
     }
 
+    const relics = this.state.relics;
+    const mods = getRelicModifiers(relics);
     const curSnow = this.snowGrid.getDepthAtWorld(p.x, p.z);
-    const snowSpeedMult = Math.max(0.28, getSnowSpeedMultiplier(curSnow));
-    const sprintMult = input.sprint && p.carryTrunks.length === 0 ? getSprintMultiplier() : 1.0;
+    const snowSpeedMult = Math.max(0.28, getSnowSpeedMultiplier(curSnow, relics));
+    const canSprint = input.sprint && (p.carryTrunks.length === 0 || mods.allowTrunkSprint);
+    const sprintMult = canSprint ? getSprintMultiplier() : 1.0;
     const carryMult = getTrunkCarrySpeedFactor(p.carryTrunks.length > 0, up.haul_capacity);
-    const speed = getWalkSpeed(up.boot_speed) * sprintMult * carryMult * snowSpeedMult;
+    const speed = getWalkSpeed(up.boot_speed, relics) * sprintMult * carryMult * snowSpeedMult;
 
     p.vx = wishX * speed;
     p.vz = wishZ * speed;
@@ -630,7 +693,7 @@ export class GameController {
     let bestTarget = null;
     let bestScore = Infinity;
 
-    // 1. 열원 체크 (땔감 소지 시 또는 개축 가능 시 최우선)
+    // 1. 열원 / Stage 4+ 모루(강철 제련) 체크
     const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
     const hRadius = this.state.hearth.stage >= 3 ? 1.55 : 1.35;
     const tHearth = rayVerticalCylinderHit(
@@ -640,7 +703,9 @@ export class GameController {
     );
     const rebuildCheck = this.canRebuildHearth();
     const stageSpec = getHearthStageSpec(this.state.hearth.stage);
-    if (tHearth < Infinity && (p.carryFirewood.length > 0 || rebuildCheck.can)) {
+    const smeltRecipe = getSmeltRecipe(this.state.hearth.stage, this.state.relics);
+
+    if (tHearth < Infinity && (p.carryFirewood.length > 0 || rebuildCheck.can || this.state.hearth.stage >= 4)) {
       if (p.carryFirewood.length > 0) {
         bestTarget = {
           kind: 'hearth',
@@ -648,16 +713,43 @@ export class GameController {
           dist: tHearth,
           prompt: `[E] ${stageSpec.name}에 장작 넣기 (보유 ${p.carryFirewood.length}개)`,
         };
-      } else {
+      } else if (rebuildCheck.can) {
         bestTarget = {
           kind: 'hearth_rebuild',
           id: 'hearth',
           dist: tHearth,
           prompt: `[E] STAGE ${rebuildCheck.def.targetStage} · ${rebuildCheck.def.name} 개축`,
         };
+      } else if (this.state.hearth.stage >= 4) {
+        bestTarget = {
+          kind: 'smelt',
+          id: 'hearth',
+          dist: tHearth,
+          prompt: `[E] 강철 주괴 제련 (고철 ${smeltRecipe.scrapCost} · 연료 ${smeltRecipe.fuelCost} → 강철 +1)`,
+        };
       }
-      p.targetInfo = bestTarget;
-      return bestTarget;
+      if (bestTarget) {
+        p.targetInfo = bestTarget;
+        return bestTarget;
+      }
+    }
+
+    if (this.state.hearth.stage >= 4) {
+      const aGy = getGroundElevation(WORLD.anvilPos.x, WORLD.anvilPos.z);
+      const tAnvil = raySphereHit(
+        ox, oy, oz, dx, dy, dz,
+        WORLD.anvilPos.x, aGy + 0.52, WORLD.anvilPos.z,
+        0.95, reach
+      );
+      if (tAnvil < bestScore) {
+        bestScore = tAnvil;
+        bestTarget = {
+          kind: 'smelt',
+          id: 'anvil',
+          dist: tAnvil,
+          prompt: `[E] 모루 강철 주괴 제련 (고철 ${smeltRecipe.scrapCost} · 연료 ${smeltRecipe.fuelCost} → 강철 +1)`,
+        };
+      }
     }
 
     // 2. 모탕 위 토막 / 모탕 위 원목 / 빈 모탕 배치
@@ -757,7 +849,7 @@ export class GameController {
       }
       if (minTrT < bestScore) {
         bestScore = minTrT;
-        const trunkCap = getMaxCarryTrunks(this.state.upgrades.haul_capacity);
+        const trunkCap = getMaxCarryTrunks(this.state.upgrades.haul_capacity, this.state.relics);
         const roundsCnt = getRoundsPerTrunk(tr.tier);
         bestTarget = {
           kind: 'trunk',
@@ -787,11 +879,12 @@ export class GameController {
       }
     }
 
-    // 5. 노출된 월드 오브젝트 (돌 / 고철 / 가스통)
+    // 5. 노출된 월드 오브젝트 (돌 / 고철 / 가스통 / 생존 보급상자)
+    const mods = getRelicModifiers(this.state.relics);
     for (const prop of this.state.entities.props) {
       if (prop.collected || !prop.revealed) continue;
       const prGy = getGroundElevation(prop.x, prop.z);
-      const t = raySphereHit(ox, oy, oz, dx, dy, dz, prop.x, prGy + 0.28, prop.z, 0.65, reach);
+      const t = raySphereHit(ox, oy, oz, dx, dy, dz, prop.x, prGy + 0.3, prop.z, 0.72, reach);
       if (t < bestScore) {
         bestScore = t;
         let prompt = '';
@@ -799,8 +892,11 @@ export class GameController {
           prompt = `[E] 화강암 돌 줍기 (${this.state.hearth.yardStonesCollected}/3)`;
         } else if (prop.type === 'scrap') {
           prompt = `[좌클릭] 고철 채굴 (HP ${Math.ceil(prop.hp)}/${Math.ceil(prop.maxHp)})`;
+        } else if (prop.type === 'crate') {
+          prompt = '[E] 생존 보급상자 열기 (유물 3택)';
         } else {
-          prompt = '[좌클릭] 매몰 가스통 기폭! (반경 6m 폭파)';
+          const blastR = (6.0 + mods.canisterRadiusBonus).toFixed(1);
+          prompt = `[좌클릭] 매몰 가스통 기폭! (반경 ${blastR}m 폭파)`;
         }
         bestTarget = {
           kind: 'prop',
@@ -846,9 +942,9 @@ export class GameController {
     p.swingCooldown = getSwingCooldownSec(this.state.upgrades.axe_power);
     const target = this.updateTargetRaycast();
     const steelTier = this.state.hearth.stage >= 4 ? 1 : 0;
-    const damage = getAxePower(this.state.upgrades.axe_power, steelTier);
+    const damage = getAxePower(this.state.upgrades.axe_power, steelTier, this.state.relics);
 
-    if (!target || target.kind === 'hearth' || target.kind === 'hearth_rebuild' || target.kind === 'block' || target.kind === 'woodPiece' || target.kind === 'drop_hint') {
+    if (!target || target.kind === 'hearth' || target.kind === 'hearth_rebuild' || target.kind === 'smelt' || target.kind === 'block' || target.kind === 'woodPiece' || target.kind === 'drop_hint') {
       this.events.push({ type: 'axe_whiff' });
       return { hit: false };
     }
@@ -953,9 +1049,9 @@ export class GameController {
       if (idx >= 0) this.state.entities.rounds.splice(idx, 1);
 
       const pieceCount = onBlock ? getSplitPieces(this.getActiveSplitLevel()) : BALANCE.chop.groundSplitPieces;
-      const fuelPerPiece = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, onBlock);
+      const fuelPerPiece = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, onBlock, this.state.relics);
       const resinDrop = onBlock
-        ? getResinDrop(round.tier, isCrit, round.isGoldenGiant, this.state.world.unlockedZone)
+        ? getResinDrop(round.tier, isCrit, round.isGoldenGiant, this.state.world.unlockedZone, this.state.relics)
         : 0;
       if (resinDrop > 0) {
         this.state.resources.resin += resinDrop;
@@ -998,13 +1094,7 @@ export class GameController {
 
       // 모탕 옆 대기 중이던 다음 토막이 있으면 자동으로 모탕 위로 슬라이드 안착
       if (onBlock) {
-        const queued = this.state.entities.rounds.find((r) => !r.onBlock && r.onBlockQueue);
-        if (queued) {
-          queued.onBlock = true;
-          queued.onBlockQueue = false;
-          queued.x = WORLD.blockPos.x;
-          queued.z = WORLD.blockPos.z;
-        }
+        this._advanceBlockQueue();
       }
 
       this.events.push({
@@ -1048,11 +1138,162 @@ export class GameController {
     return { hit: false };
   }
 
-  _detonateCanister(prop) {
-    if (!prop || prop.collected) return;
+  _advanceBlockQueue() {
+    if (this.state.entities.rounds.some((r) => r.onBlock)) return;
+    const queued = this.state.entities.rounds.find((r) => !r.onBlock && r.onBlockQueue);
+    if (queued) {
+      queued.onBlock = true;
+      queued.onBlockQueue = false;
+      queued.x = WORLD.blockPos.x;
+      queued.z = WORLD.blockPos.z;
+    }
+  }
+
+  _autoSplitOneBlockRound() {
+    let targetRound = this.state.entities.rounds.find((r) => r.onBlock && !r.isGoldenGiant);
+    if (!targetRound) {
+      targetRound = this.state.entities.rounds.find((r) => r.onBlockQueue && !r.isGoldenGiant);
+    }
+    if (!targetRound) return false;
+
+    const idx = this.state.entities.rounds.indexOf(targetRound);
+    if (idx >= 0) this.state.entities.rounds.splice(idx, 1);
+
+    const pieceCount = getSplitPieces(this.getActiveSplitLevel());
+    const fuelPerPiece = getFuelPerPiece(targetRound.tier, false, this.state.upgrades.crit_mastery, true, this.state.relics);
+    this.state.stats.totalLogsSplit += 1;
+
+    const stepAngle = (Math.PI * 2) / pieceCount;
+    const originX = WORLD.blockPos.x;
+    const originZ = WORLD.blockPos.z;
+    const originY = getGroundElevation(originX, originZ) + 0.92;
+
+    for (let i = 0; i < pieceCount; i++) {
+      if (this.state.entities.woodPieces.length >= WORLD.pools.maxWoodPieces) {
+        this.state.entities.woodPieces.shift();
+      }
+      const midAngle = stepAngle * (i + 0.5);
+      const speed = 2.0 + Math.random() * 1.1;
+      this.state.entities.woodPieces.push({
+        id: this.nextEntityId++,
+        x: originX + Math.cos(midAngle) * 0.14,
+        y: originY,
+        z: originZ + Math.sin(midAngle) * 0.14,
+        vx: Math.cos(midAngle) * speed,
+        vy: 2.3 + Math.random() * 1.0,
+        vz: Math.sin(midAngle) * speed,
+        rotX: 0,
+        rotY: midAngle,
+        rotZ: 0,
+        pieceCount,
+        tier: targetRound.tier,
+        fuel: fuelPerPiece,
+        isCrit: false,
+        isGolden: false,
+        age: 0,
+        state: 'ground',
+      });
+    }
+
+    this._advanceBlockQueue();
+    this.events.push({
+      type: 'round_split',
+      pieceCount,
+      isCrit: false,
+      isGolden: false,
+      onBlock: true,
+      resinDrop: 0,
+      x: originX,
+      y: originY,
+      z: originZ,
+    });
+    return true;
+  }
+
+  _detonateCanister(rootProp) {
+    if (!rootProp || rootProp.collected) return;
+    const mods = getRelicModifiers(this.state.relics);
+    const blastRadius = 6.0 + mods.canisterRadiusBonus;
+    const queue = [rootProp];
+
+    while (queue.length > 0) {
+      const prop = queue.shift();
+      if (!prop || prop.collected) continue;
+      prop.collected = true;
+      this.snowGrid.applyExplosionBlast(prop.x, prop.z, blastRadius, 28.0);
+      this.events.push({ type: 'canister_exploded', x: prop.x, z: prop.z, radius: blastRadius });
+
+      // 반경 내 다른 가스통이 있으면 연쇄 기폭
+      for (const other of this.state.entities.props) {
+        if (other.collected || other.type !== 'canister') continue;
+        const d = Math.hypot(other.x - prop.x, other.z - prop.z);
+        if (d <= blastRadius + 1.2 && this.snowGrid.getDepthAtWorld(other.x, other.z) < 2.2) {
+          queue.push(other);
+        }
+      }
+    }
+  }
+
+  /**
+   * Stage 4+ 강철 주괴 제련
+   */
+  canSmeltSteel(count = 1) {
+    const hearth = this.state.hearth;
+    if (hearth.stage < 4) return { can: false, maxCount: 0, recipe: getSmeltRecipe(4, this.state.relics) };
+    const recipe = getSmeltRecipe(hearth.stage, this.state.relics);
+    const maxByScrap = Math.floor(this.state.resources.scrap / recipe.scrapCost);
+    const maxByFuel = Math.floor(hearth.currentFuel / recipe.fuelCost);
+    const maxCount = Math.min(maxByScrap, maxByFuel);
+    return { can: maxCount >= count && count > 0, maxCount, recipe };
+  }
+
+  smeltSteel(count = 1) {
+    const check = this.canSmeltSteel(1);
+    if (!check.can) return 0;
+    const actual = Math.min(Math.max(1, Math.floor(count)), check.maxCount);
+    if (actual <= 0) return 0;
+
+    this.state.resources.scrap -= check.recipe.scrapCost * actual;
+    this.state.hearth.currentFuel -= check.recipe.fuelCost * actual;
+    this.state.resources.steel += actual;
+    this.state.stats.totalSteelSmelted += actual;
+
+    this.events.push({ type: 'steel_smelted', count: actual });
+    return actual;
+  }
+
+  /**
+   * 생존 보급상자 개봉 -> 미보유 유물 3택 제공
+   */
+  openSupplyCrate(prop) {
+    if (!prop || prop.collected || prop.type !== 'crate') return [];
     prop.collected = true;
-    this.snowGrid.applyExplosionBlast(prop.x, prop.z, 6.0, 26.0);
-    this.events.push({ type: 'canister_exploded', x: prop.x, z: prop.z, radius: 6.0 });
+    this.state.stats.cratesOpened += 1;
+
+    const pool = RELICS.filter((r) => !this.state.relics.includes(r.id));
+    const shuffled = pool.slice().sort(() => Math.random() - 0.5);
+    const choices = shuffled.slice(0, 3).map((r) => r.id);
+
+    if (choices.length > 0) {
+      this.state.pendingRelicChoices = choices;
+      this.events.push({ type: 'crate_opened', choices, x: prop.x, z: prop.z });
+    } else {
+      // 모든 유물을 이미 수집한 경우 송진 & 강철 보너스 지급
+      this.state.resources.resin += 25;
+      this.state.resources.steel += 10;
+      this.events.push({ type: 'prop_collected', propType: 'crate_bonus', amount: 25, x: prop.x, z: prop.z });
+    }
+    return choices;
+  }
+
+  chooseRelic(relicId) {
+    if (!this.state.pendingRelicChoices.includes(relicId)) return false;
+    if (!this.state.relics.includes(relicId)) {
+      this.state.relics.push(relicId);
+    }
+    this.state.pendingRelicChoices = [];
+    this.events.push({ type: 'relic_chosen', relicId });
+    return true;
   }
 
   /**
@@ -1102,20 +1343,32 @@ export class GameController {
       }
     }
 
-    // 3. 앞마당 돌 줍기
-    if (target && target.kind === 'prop' && target.propType === 'stone') {
+    // 2-1. Stage 4+ 모루/용광로 강철 주괴 제련
+    if (target && target.kind === 'smelt') {
+      const smelted = this.smeltSteel(1);
+      if (smelted > 0) {
+        return { action: 'smelt_steel', count: smelted };
+      }
+    }
+
+    // 3. 앞마당 돌 줍기 & 생존 보급상자 열기
+    if (target && target.kind === 'prop') {
       const prop = this.state.entities.props.find((pr) => pr.id === target.id && !pr.collected);
-      if (prop) {
+      if (prop && prop.type === 'stone') {
         prop.collected = true;
         this.state.hearth.yardStonesCollected += prop.amount;
         this.events.push({ type: 'prop_collected', propType: 'stone', amount: prop.amount, x: prop.x, z: prop.z });
         return { action: 'collect_stone' };
       }
+      if (prop && prop.type === 'crate') {
+        const choices = this.openSupplyCrate(prop);
+        return { action: 'open_crate', choices };
+      }
     }
 
     // 4. 쓰러진 원목 어깨에 메기
     if (target && target.kind === 'trunk' && !target.onBlock) {
-      const cap = getMaxCarryTrunks(this.state.upgrades.haul_capacity);
+      const cap = getMaxCarryTrunks(this.state.upgrades.haul_capacity, this.state.relics);
       if (p.carryTrunks.length < cap) {
         const idx = this.state.entities.trunks.findIndex((t) => t.id === target.id);
         if (idx >= 0) {
@@ -1208,9 +1461,9 @@ export class GameController {
     }
 
     // 7. 근접 반경 내 땔감 수동 즉시 수거 폴백
-    const firewoodCap = getMaxCarryFirewood(this.state.upgrades.haul_capacity);
+    const firewoodCap = getMaxCarryFirewood(this.state.upgrades.haul_capacity, this.state.relics);
     if (p.carryFirewood.length < firewoodCap) {
-      const pickupR = getPickupRadius(this.state.upgrades.haul_capacity);
+      const pickupR = getPickupRadius(this.state.upgrades.haul_capacity, this.state.relics);
       let picked = 0;
       for (let i = this.state.entities.woodPieces.length - 1; i >= 0; i--) {
         if (p.carryFirewood.length >= firewoodCap) break;
@@ -1243,7 +1496,7 @@ export class GameController {
     this.state.stats.totalFirewoodEarned += firewoodGain;
 
     if (this.state.hearth.stage >= 2 && this.state.hearth.heatWaveTimer <= 0) {
-      const gain = getOverdriveGainPerPiece(piece.isCrit, this.state.upgrades.overdrive_charge);
+      const gain = getOverdriveGainPerPiece(piece.isCrit, this.state.upgrades.overdrive_charge, this.state.relics);
       this.state.hearth.overdriveGauge = Math.min(100, this.state.hearth.overdriveGauge + gain);
     }
 
@@ -1271,9 +1524,24 @@ export class GameController {
     hearth.heatWaveTimer = spec.waveDuration;
     hearth.heatWaveDirAngle = dirAngle;
 
-    const pTotal = getTotalHeatPower(hearth.stage, this.state.upgrades.heat_output, hearth.currentFuel);
+    const pTotal = getTotalHeatPower(hearth.stage, this.state.upgrades.heat_output, hearth.currentFuel, this.state.relics);
     const rTotal = getTotalHeatRadius(hearth.stage, this.state.upgrades.heat_radius, true, hearth.currentFuel);
     this.snowGrid.applyDirectionalPulse(WORLD.hearthPos.x, WORLD.hearthPos.z, dirAngle, rTotal * 1.15, pTotal * 4.2);
+
+    // 폭염 파동 부채꼴 내부 매몰 가스통 자동 기폭
+    for (const prop of this.state.entities.props) {
+      if (prop.collected || prop.type !== 'canister') continue;
+      const dx = prop.x - WORLD.hearthPos.x;
+      const dz = prop.z - WORLD.hearthPos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= rTotal * 1.15) {
+        const ang = Math.atan2(dz, dx);
+        const diff = Math.abs(Math.atan2(Math.sin(ang - dirAngle), Math.cos(ang - dirAngle)));
+        if (diff <= 0.72) {
+          this._detonateCanister(prop);
+        }
+      }
+    }
 
     this.events.push({
       type: 'heat_wave_triggered',
@@ -1379,8 +1647,9 @@ export class GameController {
     // 1. 1인칭 플레이어 이동 & 눈벽 충돌
     this.updatePlayer(clampedDt, input);
 
-    // 2. 서 있는 나무 쓰러짐 애니메이션 및 해빙토 자연 재생
-    const regrowInterval = Math.max(8, 28 / (1 + 0.14 * this.state.upgrades.tree_regrow));
+    // 2. 서 있는 나무 쓰러짐 애니메이션 및 해빙토 자연 재생 (새싹 성장 포함)
+    const mods = getRelicModifiers(this.state.relics);
+    const regrowInterval = Math.max(6, 28 / (1 + 0.14 * this.state.upgrades.tree_regrow + mods.treeRegrowSpeedBonus));
     for (const tree of this.state.entities.trees) {
       if (tree.hitFlash > 0) tree.hitFlash = Math.max(0, tree.hitFlash - clampedDt);
 
@@ -1389,6 +1658,7 @@ export class GameController {
         if (tree.fallProgress >= 1) {
           tree.state = 'stump';
           tree.regrowTimer = regrowInterval;
+          tree.regrowProgress = 0;
 
           // 쓰러진 위치에 긴 원목(WholeTrunk) 생성
           const trunkOffset = 1.65;
@@ -1411,10 +1681,12 @@ export class GameController {
         const snowAtTree = this.snowGrid.getDepthAtWorld(tree.x, tree.z);
         if (snowAtTree < 0.55) {
           tree.regrowTimer -= clampedDt;
+          tree.regrowProgress = Math.min(1, Math.max(0, 1 - tree.regrowTimer / regrowInterval));
           if (tree.regrowTimer <= 0) {
             tree.state = 'standing';
             tree.hp = tree.maxHp;
             tree.fallProgress = 0;
+            tree.regrowProgress = 0;
           }
         }
       }
@@ -1426,8 +1698,8 @@ export class GameController {
     const hearthX = WORLD.hearthPos.x;
     const hearthY = getGroundElevation(hearthX, WORLD.hearthPos.z) + 0.62;
     const hearthZ = WORLD.hearthPos.z;
-    const firewoodCap = getMaxCarryFirewood(this.state.upgrades.haul_capacity);
-    const pickupRadius = getPickupRadius(this.state.upgrades.haul_capacity);
+    const firewoodCap = getMaxCarryFirewood(this.state.upgrades.haul_capacity, this.state.relics);
+    const pickupRadius = getPickupRadius(this.state.upgrades.haul_capacity, this.state.relics);
 
     let pullingCount = 0;
     for (let i = 0; i < pieces.length; i++) {
@@ -1519,7 +1791,7 @@ export class GameController {
       }
     }
 
-    // 4. 열원 연소 · 비콘 보조 해빙 · SnowGrid 실시간 해빙 (과충전 반경 보너스 포함)
+    // 4. 열원 연소 · 자동 설비(자동 쐐기/레일 수레) · 비콘 보조 해빙 · SnowGrid 실시간 해빙
     const hearth = this.state.hearth;
     const stageSpec = getHearthStageSpec(hearth.stage);
     hearth.currentFuel = Math.max(0, hearth.currentFuel - getFuelBurnRate(hearth.stage) * clampedDt);
@@ -1529,7 +1801,33 @@ export class GameController {
       hearth.heatWaveTimer = Math.max(0, hearth.heatWaveTimer - clampedDt);
     }
 
-    const pTotal = getTotalHeatPower(hearth.stage, this.state.upgrades.heat_output, hearth.currentFuel);
+    if (this.state.upgrades.auto_wedge > 0) {
+      this.state.automation.wedgeTimer += clampedDt;
+      const period = getAutoWedgePeriod(this.state.upgrades.auto_wedge);
+      if (this.state.automation.wedgeTimer >= period) {
+        this.state.automation.wedgeTimer = 0;
+        this._autoSplitOneBlockRound();
+      }
+    }
+
+    if (this.state.upgrades.auto_cart > 0) {
+      this.state.automation.cartTimer += clampedDt;
+      const cartPeriod = Math.max(0.6, 3.2 - this.state.upgrades.auto_cart * 0.2);
+      if (this.state.automation.cartTimer >= cartPeriod) {
+        this.state.automation.cartTimer = 0;
+        const looseIdx = pieces.findIndex((wp) => wp.state === 'ground' && wp.age > 0.3);
+        if (looseIdx >= 0) {
+          const wp = pieces[looseIdx];
+          wp.state = 'tossed';
+          wp.tossT = 0;
+          wp.tossStartX = wp.x;
+          wp.tossStartY = wp.y;
+          wp.tossStartZ = wp.z;
+        }
+      }
+    }
+
+    const pTotal = getTotalHeatPower(hearth.stage, this.state.upgrades.heat_output, hearth.currentFuel, this.state.relics);
     const rTotal = getTotalHeatRadius(hearth.stage, this.state.upgrades.heat_radius, isWaveActive, hearth.currentFuel);
     const waveMult = isWaveActive ? stageSpec.waveMult : 1.0;
 
@@ -1557,16 +1855,24 @@ export class GameController {
       );
     }
 
-    // 5. 노출된 돌 / 고철 / 가스통 상태 갱신
+    // 5. 노출된 돌 / 고철 / 가스통 / 생존 보급상자 상태 갱신
     for (const prop of this.state.entities.props) {
       if (prop.collected) continue;
       const snowD = this.snowGrid.getDepthAtWorld(prop.x, prop.z);
       prop.revealed = snowD <= prop.revealDepth;
     }
 
-    // 6. 전체 해빙률 & 구역 해금
+    // 6. 전체 해빙률 · 구역 해금 · Zone 4 산문 만년설 빙벽 해빙 및 탈출 엔딩 판정
     const thawRatio = this.snowGrid.getThawRatio();
     this.state.world.thawRatio = thawRatio;
+    const gateClearedRatio = this.snowGrid.getRadiusClearedRatio(0, -33.2, 4.5);
+    this.state.world.gateIceRatio = Math.max(0, 1 - gateClearedRatio);
+
+    if (!this.state.world.escaped && this.state.world.gateIceRatio <= 0.12 && p.z < -34.8 && Math.abs(p.x) < 4.5) {
+      this.state.world.escaped = true;
+      this.events.push({ type: 'game_escaped', elapsedSec: this.state.elapsedSec });
+    }
+
     let zone = 1;
     if (thawRatio >= 0.80) zone = 4;
     else if (thawRatio >= 0.48) zone = 3;

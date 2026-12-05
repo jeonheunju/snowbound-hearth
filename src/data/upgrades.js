@@ -3,7 +3,7 @@
  * Reference: docs/01_GAME_DESIGN_AND_AGY_SPEC.md, docs/02_BALANCE_AND_FORMULAS.md
  */
 
-import { calcExponentialCost } from './balance.js?v=4';
+import { calcExponentialCost } from './balance.js?v=5';
 
 export const UPGRADE_TABS = Object.freeze([
   { id: 'axe', label: '도끼 & 운반', subLabel: 'AXE & HAUL' },
@@ -212,3 +212,60 @@ export const CURRENCY_LABELS = Object.freeze({
   steel: '강철',
   resin: '황금 송진',
 });
+
+export const RELICS = Object.freeze([
+  {
+    id: 'relic_bellows',
+    name: '황동 풀무',
+    tag: '화력',
+    desc: '열원의 총 열출력(P_total)이 영구적으로 +25% 증가합니다.',
+  },
+  {
+    id: 'relic_whetstone',
+    name: '장인의 숫돌',
+    tag: '벌목',
+    desc: '도끼의 절단·채굴 위력이 영구적으로 +30% 상승합니다.',
+  },
+  {
+    id: 'relic_resin_tap',
+    name: '송진 채취관',
+    tag: '송진',
+    desc: '결 크리티컬 시 황금 송진 +2개 추가 드랍 및 배율 +0.5x를 부여합니다.',
+  },
+  {
+    id: 'relic_sled_runner',
+    name: '강철 썰매 날',
+    tag: '운반',
+    desc: '원목 운반 한도 +1개 및 원목 운반 중에도 Shift 달리기를 허용합니다.',
+  },
+  {
+    id: 'relic_fur_gloves',
+    name: '산양 가죽 장갑',
+    tag: '수거',
+    desc: '땔감 소지 한도 +8개 및 자동 수거 반경 +1.2m를 부여합니다.',
+  },
+  {
+    id: 'relic_slag_crucible',
+    name: '보온 도가니',
+    tag: '제련',
+    desc: '강철 주괴 제련 시 고철 비용 -1개, 연료 비용 -20을 절감합니다.',
+  },
+  {
+    id: 'relic_pine_cone',
+    name: '만년설 솔방울',
+    tag: '재생',
+    desc: '해빙토 위 침엽수 자연 재생 속도가 +45% 빨라집니다.',
+  },
+  {
+    id: 'relic_thermos',
+    name: '조난자의 보온병',
+    tag: '기동',
+    desc: '도보 이동 속도 +15% 및 깊은 눈 감속 페널티를 35% 완화합니다.',
+  },
+  {
+    id: 'relic_blast_cap',
+    name: '광산 뇌관',
+    tag: '폭발',
+    desc: '가스통 폭발 반경 +2.5m 및 폭염 게이지 충전량 +30%를 부여합니다.',
+  },
+]);

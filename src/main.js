@@ -3,11 +3,11 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=4';
-import { GameRenderer } from './render.js?v=4';
-import { GameUI } from './ui.js?v=4';
-import { audio } from './audio.js?v=4';
-import { PLAYER } from './config.js?v=4';
+import { GameController } from './game.js?v=5';
+import { GameRenderer } from './render.js?v=5';
+import { GameUI } from './ui.js?v=5';
+import { audio } from './audio.js?v=5';
+import { PLAYER } from './config.js?v=5';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -68,7 +68,7 @@ canvas.addEventListener('contextmenu', (e) => {
 });
 
 canvas.addEventListener('mousedown', (e) => {
-  if (ui.drawerOpen) return;
+  if (ui.drawerOpen || ui.isModalOpen()) return;
   audio.init();
 
   if (e.button === 0) {
@@ -92,7 +92,7 @@ window.addEventListener('mouseup', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
-  if (ui.drawerOpen) return;
+  if (ui.drawerOpen || ui.isModalOpen()) return;
   if (document.pointerLockElement === canvas) {
     game.rotateLook(-e.movementX * PLAYER.mouseSensitivity, -e.movementY * PLAYER.mouseSensitivity);
   } else if (fallbackDragLook) {
@@ -104,6 +104,8 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (ui.isModalOpen()) return;
+
   if (e.code === 'Tab') {
     e.preventDefault();
     ui.toggleDrawer();
@@ -228,7 +230,7 @@ function animate(now) {
   lastTime = now;
 
   // 좌클릭 홀드 시 일정 리듬 자동 연속 스윙 (광클 방지)
-  if (swingHeld && !ui.drawerOpen && game.state.player.swingCooldown <= 0) {
+  if (swingHeld && !ui.drawerOpen && !ui.isModalOpen() && game.state.player.swingCooldown <= 0) {
     game.performPrimarySwing();
   }
 
@@ -252,6 +254,20 @@ function animate(now) {
       audio.playDrop();
     } else if (ev.type === 'canister_exploded') {
       audio.playExplosion();
+    } else if (ev.type === 'steel_smelted' || ev.type === 'relic_chosen' || ev.type === 'hearth_rebuilt') {
+      audio.playForgeClang();
+    } else if (ev.type === 'crate_opened') {
+      audio.playCritSplit(4);
+      swingHeld = false;
+      fallbackDragLook = false;
+      input.forward = input.backward = input.left = input.right = input.sprint = input.jump = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else if (ev.type === 'game_escaped') {
+      audio.playForgeClang();
+      swingHeld = false;
+      fallbackDragLook = false;
+      input.forward = input.backward = input.left = input.right = input.sprint = input.jump = false;
+      if (document.pointerLockElement) document.exitPointerLock();
     } else if (ev.type === 'piece_stoked') {
       if (stokeSoundCooldown <= 0) {
         audio.playStokeFire(ev.isCrit);
