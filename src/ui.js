@@ -10,15 +10,15 @@ import {
   getHearthStageSpec,
   getTotalHeatPower,
   getTotalHeatRadius,
-} from './data/balance.js?v=5';
+} from './data/balance.js?v=6';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=5';
-import { audio } from './audio.js?v=5';
+} from './data/upgrades.js?v=6';
+import { audio } from './audio.js?v=6';
 
 export class GameUI {
   constructor(game, callbacks = {}) {
@@ -26,6 +26,8 @@ export class GameUI {
     this.callbacks = callbacks;
     this.drawerOpen = false;
     this.escapeModalOpen = false;
+    this.settingsModalOpen = false;
+    this.mouseSensScale = 1.0;
     this.activeTab = 'axe';
     this.pointerLocked = false;
     this.overlayDismissed = false;
@@ -80,7 +82,28 @@ export class GameUI {
     this.elToastLayer = document.getElementById('toast-layer');
     this.elBtnForge = document.getElementById('btn-open-forge');
     this.elBtnMute = document.getElementById('btn-toggle-mute');
+    this.elBtnSettings = document.getElementById('btn-open-settings');
+    this.elSettingsModal = document.getElementById('settings-modal');
+    this.elBtnCloseSettings = document.getElementById('btn-close-settings');
+    this.elBtnSettingsMute = document.getElementById('btn-settings-mute');
+    this.elInputMasterVolume = document.getElementById('input-master-volume');
+    this.elLabelMasterVolume = document.getElementById('label-master-volume');
+    this.elInputMouseSens = document.getElementById('input-mouse-sens');
+    this.elLabelMouseSens = document.getElementById('label-mouse-sens');
+    this.elBtnResetSave = document.getElementById('btn-reset-save');
+    this.elResetConfirmBox = document.getElementById('settings-reset-confirm');
+    this.elBtnResetConfirm = document.getElementById('btn-reset-confirm');
+    this.elBtnResetCancel = document.getElementById('btn-reset-cancel');
     this.elProtoButtons = document.querySelectorAll('[data-proto-split]');
+  }
+
+  _syncMuteButtons() {
+    const label = audio.muted ? '음소거 해제' : '사운드 켜짐';
+    for (const btn of [this.elBtnMute, this.elBtnSettingsMute]) {
+      if (!btn) continue;
+      btn.textContent = label;
+      btn.classList.toggle('is-muted', audio.muted);
+    }
   }
 
   _bindEvents() {
@@ -95,9 +118,60 @@ export class GameUI {
 
     this.elBtnMute?.addEventListener('click', (e) => {
       e.stopPropagation();
-      const muted = audio.toggleMute();
-      this.elBtnMute.textContent = muted ? '음소거 해제' : '사운드 켜짐';
-      this.elBtnMute.classList.toggle('is-muted', muted);
+      audio.toggleMute();
+      this._syncMuteButtons();
+    });
+
+    this.elBtnSettings?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleSettings(true);
+    });
+
+    this.elBtnCloseSettings?.addEventListener('click', () => {
+      this.toggleSettings(false);
+    });
+
+    this.elSettingsModal?.addEventListener('click', (e) => {
+      if (e.target === this.elSettingsModal) {
+        this.toggleSettings(false);
+      }
+    });
+
+    this.elBtnSettingsMute?.addEventListener('click', () => {
+      audio.toggleMute();
+      this._syncMuteButtons();
+    });
+
+    this.elInputMasterVolume?.addEventListener('input', (e) => {
+      const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+      audio.setVolume(pct / 100);
+      if (this.elLabelMasterVolume) {
+        this.elLabelMasterVolume.textContent = `${pct}%`;
+      }
+    });
+
+    this.elInputMouseSens?.addEventListener('input', (e) => {
+      const pct = Math.max(40, Math.min(200, Number(e.target.value) || 100));
+      this.mouseSensScale = pct / 100;
+      if (this.elLabelMouseSens) {
+        this.elLabelMouseSens.textContent = `${pct}%`;
+      }
+    });
+
+    this.elBtnResetSave?.addEventListener('click', () => {
+      if (this.elBtnResetSave) this.elBtnResetSave.style.display = 'none';
+      if (this.elResetConfirmBox) this.elResetConfirmBox.style.display = 'flex';
+    });
+
+    this.elBtnResetCancel?.addEventListener('click', () => {
+      if (this.elResetConfirmBox) this.elResetConfirmBox.style.display = 'none';
+      if (this.elBtnResetSave) this.elBtnResetSave.style.display = 'inline-flex';
+    });
+
+    this.elBtnResetConfirm?.addEventListener('click', () => {
+      this.game.resetStorage();
+      audio.playForgeClang();
+      this.toggleSettings(false);
     });
 
     this.elRebuildQuickBtn?.addEventListener('click', (e) => {
@@ -137,7 +211,27 @@ export class GameUI {
 
   isModalOpen() {
     const pending = this.game.state.pendingRelicChoices?.length || 0;
-    return pending > 0 || this.escapeModalOpen;
+    return pending > 0 || this.escapeModalOpen || this.settingsModalOpen;
+  }
+
+  toggleSettings(forceState) {
+    this.settingsModalOpen = typeof forceState === 'boolean' ? forceState : !this.settingsModalOpen;
+    if (this.elResetConfirmBox) this.elResetConfirmBox.style.display = 'none';
+    if (this.elBtnResetSave) this.elBtnResetSave.style.display = 'inline-flex';
+
+    if (this.settingsModalOpen) {
+      if (this.drawerOpen) {
+        this.toggleDrawer(false);
+      }
+      if (document.pointerLockElement) {
+        document.exitPointerLock();
+      }
+      this._syncMuteButtons();
+      if (this.elSettingsModal) this.elSettingsModal.style.display = 'flex';
+    } else if (this.elSettingsModal) {
+      this.elSettingsModal.style.display = 'none';
+    }
+    this._syncOverlayVisibility();
   }
 
   _syncOverlayVisibility() {
@@ -290,6 +384,19 @@ export class GameUI {
     } else if (ev.type === 'game_escaped') {
       this.spawnBanner('설산 관문 돌파! 혹한 탈출 성공!', true);
       this.showEscapeModal(ev.elapsedSec);
+    } else if (ev.type === 'game_reset') {
+      this.escapeModalOpen = false;
+      this.settingsModalOpen = false;
+      if (this.elEscapeModal) this.elEscapeModal.style.display = 'none';
+      if (this.elSettingsModal) this.elSettingsModal.style.display = 'none';
+      if (this.drawerOpen) this.toggleDrawer(false);
+      this._lastRelicKey = null;
+      this._lastPendingRelicKey = null;
+      this._syncProtoActiveButtons();
+      this.renderRelicModal();
+      this.renderDrawer();
+      this.update();
+      this.spawnBanner('진행 데이터가 초기화되었습니다.', true);
     }
   }
 

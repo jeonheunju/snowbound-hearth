@@ -7,6 +7,7 @@ class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.volume = 1.0;
     this.masterGain = null;
     this.whiteNoiseBuffer = null;
     this.brownNoiseBuffer = null;
@@ -27,7 +28,7 @@ class SoundEngine {
 
     this.ctx = new AudioCtx();
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = 0.55;
+    this.masterGain.gain.value = this.muted ? 0 : 0.55 * this.volume;
     this.masterGain.connect(this.ctx.destination);
 
     this._buildNoiseBuffers();
@@ -58,8 +59,16 @@ class SoundEngine {
   setMuted(muted) {
     this.muted = Boolean(muted);
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.55, this.ctx.currentTime, 0.02);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.55 * this.volume, this.ctx.currentTime, 0.02);
     }
+  }
+
+  setVolume(ratio) {
+    this.volume = Math.max(0, Math.min(1, Number(ratio) || 0));
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.55 * this.volume, this.ctx.currentTime, 0.02);
+    }
+    return this.volume;
   }
 
   toggleMute() {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=5" />
+  <link rel="stylesheet" href="./style.css?v=6" />
   <script type="importmap">
     {
       "imports": {
@@ -79,8 +79,9 @@
   </header>
   <div id="hud-relic-strip" class="hud-relic-strip" aria-label="보유 유물"></div>
 
-  <!-- 우상단 단조 드로어 & 사운드 토글 -->
+  <!-- 우상단 설정 · 사운드 토글 · 단조 드로어 -->
   <div class="hud-top-right">
+    <button id="btn-open-settings" type="button" class="ghost-action-btn">설정</button>
     <button id="btn-toggle-mute" type="button" class="ghost-action-btn">사운드 켜짐</button>
     <button id="btn-open-forge" type="button" class="ghost-action-btn">단조 · 업그레이드 [TAB]</button>
   </div>
@@ -153,6 +154,54 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=5"></script>
+  <!-- 설정 및 데이터 초기화 모달 -->
+  <div id="settings-modal" class="choice-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="게임 설정">
+    <div class="choice-modal-panel settings-modal-panel">
+      <div class="settings-modal-header">
+        <h2>설정</h2>
+        <button id="btn-close-settings" type="button" class="drawer-close-btn">닫기</button>
+      </div>
+      <div class="settings-body">
+        <div class="settings-row">
+          <div class="settings-label-group">
+            <strong>사운드 출력</strong>
+            <span>배경 장작불 및 타격 효과음 음소거 전환</span>
+          </div>
+          <button id="btn-settings-mute" type="button" class="ghost-action-btn">사운드 켜짐</button>
+        </div>
+        <div class="settings-row">
+          <div class="settings-label-group">
+            <strong>전체 볼륨</strong>
+            <span id="label-master-volume">100%</span>
+          </div>
+          <input id="input-master-volume" type="range" min="0" max="100" value="100" class="settings-slider" />
+        </div>
+        <div class="settings-row">
+          <div class="settings-label-group">
+            <strong>마우스 시점 감도</strong>
+            <span id="label-mouse-sens">100%</span>
+          </div>
+          <input id="input-mouse-sens" type="range" min="40" max="200" value="100" class="settings-slider" />
+        </div>
+        <hr class="settings-divider" />
+        <div class="settings-danger-zone">
+          <div class="settings-label-group">
+            <strong>진행 데이터 초기화</strong>
+            <span>열원 단계, 해빙된 지형, 보유 자원·유물·업그레이드를 모두 삭제하고 처음부터 시작합니다.</span>
+          </div>
+          <button id="btn-reset-save" type="button" class="settings-reset-btn">진행 데이터 초기화</button>
+          <div id="settings-reset-confirm" class="settings-reset-confirm" style="display: none;">
+            <span class="settings-confirm-text">정말 모든 진행 데이터를 삭제하고 초기화할까요?</span>
+            <div class="settings-confirm-actions">
+              <button id="btn-reset-confirm" type="button" class="settings-reset-confirm-btn">초기화 실행</button>
+              <button id="btn-reset-cancel" type="button" class="drawer-close-btn">취소</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js?v=6"></script>
 </body>
 </html>

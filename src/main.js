@@ -3,11 +3,11 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=5';
-import { GameRenderer } from './render.js?v=5';
-import { GameUI } from './ui.js?v=5';
-import { audio } from './audio.js?v=5';
-import { PLAYER } from './config.js?v=5';
+import { GameController } from './game.js?v=6';
+import { GameRenderer } from './render.js?v=6';
+import { GameUI } from './ui.js?v=6';
+import { audio } from './audio.js?v=6';
+import { PLAYER } from './config.js?v=6';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -93,17 +93,23 @@ window.addEventListener('mouseup', (e) => {
 
 window.addEventListener('mousemove', (e) => {
   if (ui.drawerOpen || ui.isModalOpen()) return;
+  const sens = PLAYER.mouseSensitivity * (ui.mouseSensScale || 1.0);
   if (document.pointerLockElement === canvas) {
-    game.rotateLook(-e.movementX * PLAYER.mouseSensitivity, -e.movementY * PLAYER.mouseSensitivity);
+    game.rotateLook(-e.movementX * sens, -e.movementY * sens);
   } else if (fallbackDragLook) {
     const dx = e.clientX - lastPointerPos.x;
     const dy = e.clientY - lastPointerPos.y;
     lastPointerPos = { x: e.clientX, y: e.clientY };
-    game.rotateLook(-dx * PLAYER.mouseSensitivity, -dy * PLAYER.mouseSensitivity);
+    game.rotateLook(-dx * sens, -dy * sens);
   }
 });
 
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && ui.settingsModalOpen) {
+    ui.toggleSettings(false);
+    return;
+  }
+
   if (ui.isModalOpen()) return;
 
   if (e.code === 'Tab') {
@@ -264,6 +270,11 @@ function animate(now) {
       if (document.pointerLockElement) document.exitPointerLock();
     } else if (ev.type === 'game_escaped') {
       audio.playForgeClang();
+      swingHeld = false;
+      fallbackDragLook = false;
+      input.forward = input.backward = input.left = input.right = input.sprint = input.jump = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else if (ev.type === 'game_reset') {
       swingHeld = false;
       fallbackDragLook = false;
       input.forward = input.backward = input.left = input.right = input.sprint = input.jump = false;

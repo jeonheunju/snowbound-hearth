@@ -35,9 +35,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=5';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=5';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=5';
+} from './data/balance.js?v=6';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=6';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=6';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 
@@ -1940,5 +1940,8 @@ export class GameController {
     this.state = createInitialState();
     this.snowGrid.reset();
     this._seedInitialWorld();
+    this.events.length = 0;
+    this.events.push({ type: 'game_reset' });
+    return true;
   }
 }

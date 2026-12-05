@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=5';
+import { GameController } from '../src/game.js?v=6';
 import {
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
@@ -13,9 +13,9 @@ import {
   getTotalHeatPower,
   getHearthStageSpec,
   getSmeltRecipe,
-} from '../src/data/balance.js?v=5';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=5';
-import { WORLD, getGroundElevation } from '../src/config.js?v=5';
+} from '../src/data/balance.js?v=6';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=6';
+import { WORLD, getGroundElevation } from '../src/config.js?v=6';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -379,6 +379,16 @@ function runQA() {
   assert.equal(restored.state.hearth.stage, 5);
   assert.equal(restored.state.relics.length, st.relics.length);
   assert.equal(restored.state.world.escaped, true);
+
+  // 17. resetStorage() 전체 초기화 검증
+  assert.equal(game.resetStorage(), true);
+  assert.equal(globalThis.localStorage.getItem('snowbound_hearth_save_v2'), null, 'Saved storage cleared on reset');
+  assert.equal(game.state.hearth.stage, 1, 'Hearth stage reset to 1');
+  assert.equal(game.state.resources.firewood, 0, 'Firewood reset to 0');
+  assert.equal(game.state.resources.steel, 0, 'Steel reset to 0');
+  assert.equal(game.state.relics.length, 0, 'Relics reset to empty');
+  assert.equal(game.state.world.escaped, false, 'Escaped state reset to false');
+  assert.ok(game.consumeEvents().some((e) => e.type === 'game_reset'), 'game_reset event emitted');
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),

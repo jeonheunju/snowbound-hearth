@@ -918,3 +918,123 @@ html, body {
     grid-template-columns: 1fr;
   }
 }
+
+/* 설정 모달 및 진행 데이터 초기화 UI */
+.settings-modal-panel {
+  width: min(480px, 94vw);
+  text-align: left;
+  padding: 22px 24px;
+}
+
+.settings-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.settings-modal-header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  color: #fff6dc;
+}
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.settings-label-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settings-label-group strong {
+  font-size: 0.88rem;
+  color: #f4f7fb;
+}
+
+.settings-label-group span {
+  font-size: 0.75rem;
+  color: var(--text-sub);
+  line-height: 1.35;
+}
+
+.settings-slider {
+  width: 145px;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+.settings-divider {
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  margin: 4px 0;
+}
+
+.settings-danger-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(230, 57, 70, 0.09);
+  border: 1px solid rgba(230, 57, 70, 0.34);
+}
+
+.settings-reset-btn {
+  align-self: flex-start;
+  background: rgba(230, 57, 70, 0.2);
+  color: #ffb4b4;
+  border: 1px solid rgba(230, 57, 70, 0.55);
+  border-radius: 6px;
+  padding: 8px 14px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.settings-reset-btn:hover {
+  background: rgba(230, 57, 70, 0.34);
+}
+
+.settings-reset-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-confirm-text {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #ffd1d1;
+}
+
+.settings-confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.settings-reset-confirm-btn {
+  background: #e63946;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.settings-reset-confirm-btn:hover {
+  background: #ff4d5a;
+}

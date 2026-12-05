@@ -4,14 +4,14 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=5';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=6';
 import {
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
   getHearthStageSpec,
   getTotalHeatRadius,
   isCriticalSplit,
-} from './data/balance.js?v=5';
+} from './data/balance.js?v=6';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -1192,7 +1192,9 @@ export class GameRenderer {
     }
 
     // 6. Beacons
+    const activeBeaconIds = new Set();
     for (const b of this.game.state.hearth.beacons) {
+      activeBeaconIds.add(b.id);
       if (!this.beaconMeshMap.has(b.id)) {
         const grp = new THREE.Group();
         const gy = getGroundElevation(b.x, b.z);
@@ -1209,6 +1211,12 @@ export class GameRenderer {
         grp.add(brazier, flame, light);
         this.scene.add(grp);
         this.beaconMeshMap.set(b.id, grp);
+      }
+    }
+    for (const [id, grp] of this.beaconMeshMap) {
+      if (!activeBeaconIds.has(id)) {
+        this.scene.remove(grp);
+        this.beaconMeshMap.delete(id);
       }
     }
   }
@@ -1320,6 +1328,23 @@ export class GameRenderer {
           color: PALETTE.fireCore,
         });
       }
+    } else if (ev.type === 'game_reset') {
+      for (const map of [
+        this.treeMeshMap,
+        this.trunkMeshMap,
+        this.roundMeshMap,
+        this.propMeshMap,
+        this.beaconMeshMap,
+      ]) {
+        for (const obj of map.values()) {
+          this.scene.remove(obj);
+        }
+        map.clear();
+      }
+      this.lastRenderedStage = -1;
+      this.shockwaveAnim.active = false;
+      this.shockwaveMesh.visible = false;
+      this.syncSnowMesh(true);
     }
   }
 
