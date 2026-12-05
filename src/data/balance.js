@@ -48,6 +48,12 @@ export const BALANCE = Object.freeze({
     trunkHpGrowth: 2.6,
     baseRoundHp: 10,
     roundHpGrowth: 2.8,
+    goldenBaseTreeHp: 68,
+    goldenTreeZoneGrowth: 1.85,
+    goldenBaseTrunkHp: 24,
+    goldenTrunkZoneGrowth: 1.75,
+    goldenBaseRoundHp: 22,
+    goldenRoundZoneGrowth: 1.75,
     baseAxePower: 10,
     axeLinearFactor: 4.5,
     axeExpBase: 1.14,
@@ -86,6 +92,8 @@ export const BALANCE = Object.freeze({
     baseOverdrivePerPiece: 4.5,
     critOverdriveBonus: 2.0,
     overdriveChargePerLevel: 0.14,
+    stokePulseDurationSec: 6.0,
+    stokePulseMaxRadiusBonus: 0.18,
   },
 
   beacon: {
@@ -260,9 +268,13 @@ export function getPickupRadius(haulLevel = 0, relicIds = []) {
 }
 
 /**
- * 3.1 서 있는 나무 벌목 체력: 18 * 2.9^(T - 1)
+ * 3.1 서 있는 나무 벌목 체력:
+ * 일반 18 * 2.9^(T - 1), 거대 황금 고목은 unlockedZone 연동 (Zone 1 기준 68 HP)
  */
-export function getTreeMaxHp(tier = 1) {
+export function getTreeMaxHp(tier = 1, isGoldenGiant = false, unlockedZone = 1) {
+  if (isGoldenGiant) {
+    return BALANCE.chop.goldenBaseTreeHp * Math.pow(BALANCE.chop.goldenTreeZoneGrowth, Math.max(1, unlockedZone) - 1);
+  }
   return BALANCE.chop.baseTreeHp * Math.pow(BALANCE.chop.treeHpGrowth, Math.max(1, tier) - 1);
 }
 
@@ -276,16 +288,23 @@ export function getRoundsPerTrunk(tier = 1) {
 }
 
 /**
- * 원목 토막 내기용 체력
+ * 원목 토막 내기용 체력 (거대 황금 고목은 unlockedZone 연동)
  */
-export function getTrunkMaxHp(tier = 1) {
+export function getTrunkMaxHp(tier = 1, isGoldenGiant = false, unlockedZone = 1) {
+  if (isGoldenGiant) {
+    return BALANCE.chop.goldenBaseTrunkHp * Math.pow(BALANCE.chop.goldenTrunkZoneGrowth, Math.max(1, unlockedZone) - 1);
+  }
   return BALANCE.chop.baseTrunkHp * Math.pow(BALANCE.chop.trunkHpGrowth, Math.max(1, tier) - 1);
 }
 
 /**
- * 3.1 토막 1개 분할 내구도: 10 * 2.8^(T - 1)
+ * 3.1 토막 1개 분할 내구도:
+ * 일반 10 * 2.8^(T - 1), 거대 황금 고목은 unlockedZone 연동 (Zone 1 기준 22 HP)
  */
-export function getRoundMaxHp(tier = 1) {
+export function getRoundMaxHp(tier = 1, isGoldenGiant = false, unlockedZone = 1) {
+  if (isGoldenGiant) {
+    return BALANCE.chop.goldenBaseRoundHp * Math.pow(BALANCE.chop.goldenRoundZoneGrowth, Math.max(1, unlockedZone) - 1);
+  }
   return BALANCE.chop.baseRoundHp * Math.pow(BALANCE.chop.roundHpGrowth, Math.max(1, tier) - 1);
 }
 
@@ -399,11 +418,18 @@ export function getOverchargeRadiusMultiplier(currentFuel = 0, maxFuel = 100) {
   return 1 + BALANCE.hearth.overchargeMaxRadiusBonus * excess;
 }
 
-export function getTotalHeatRadius(stage = 1, radiusLevel = 0, isWaveActive = false, currentFuel = 0) {
+export function getStokePulseRadiusMultiplier(stokePulseTimer = 0) {
+  if (stokePulseTimer <= 0) return 1.0;
+  const ratio = Math.min(1, Math.max(0, stokePulseTimer / BALANCE.hearth.stokePulseDurationSec));
+  return 1 + BALANCE.hearth.stokePulseMaxRadiusBonus * Math.pow(ratio, 0.75);
+}
+
+export function getTotalHeatRadius(stage = 1, radiusLevel = 0, isWaveActive = false, currentFuel = 0, stokePulseTimer = 0) {
   const spec = getHearthStageSpec(stage);
   const waveFactor = isWaveActive ? BALANCE.hearth.waveRadiusMult : 1.0;
   const overchargeFactor = getOverchargeRadiusMultiplier(currentFuel, spec.maxFuel);
-  return spec.baseRadius * (1 + BALANCE.hearth.heatRadiusPerLevel * Math.max(0, radiusLevel)) * overchargeFactor * waveFactor;
+  const stokePulseFactor = getStokePulseRadiusMultiplier(stokePulseTimer);
+  return spec.baseRadius * (1 + BALANCE.hearth.heatRadiusPerLevel * Math.max(0, radiusLevel)) * overchargeFactor * waveFactor * stokePulseFactor;
 }
 
 export function getSnowMeltRateAtDistance(distance, pTotal, rTotal, waveMult = 1.0, relicMult = 1.0) {

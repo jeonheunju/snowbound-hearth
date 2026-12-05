@@ -283,6 +283,7 @@ html, body {
 }
 
 .ghost-action-btn {
+  position: relative;
   background: rgba(18, 23, 30, 0.42);
   backdrop-filter: blur(6px);
   color: #ffffff;
@@ -303,6 +304,24 @@ html, body {
 
 .ghost-action-btn.is-muted {
   opacity: 0.65;
+}
+
+.ghost-action-btn.has-notify-dot::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff922b;
+  box-shadow: 0 0 8px rgba(255, 146, 43, 0.9);
+  animation: tabBadgePulse 1.8s ease-in-out infinite;
+}
+
+@keyframes tabBadgePulse {
+  0%, 100% { transform: scale(0.95); opacity: 0.85; }
+  50% { transform: scale(1.22); opacity: 1; }
 }
 
 /* 하단 중앙 열원 & 폭염 바 */

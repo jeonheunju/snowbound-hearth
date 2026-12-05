@@ -3,11 +3,11 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=6';
-import { GameRenderer } from './render.js?v=6';
-import { GameUI } from './ui.js?v=6';
-import { audio } from './audio.js?v=6';
-import { PLAYER } from './config.js?v=6';
+import { GameController } from './game.js?v=7';
+import { GameRenderer } from './render.js?v=7';
+import { GameUI } from './ui.js?v=7';
+import { audio } from './audio.js?v=7';
+import { PLAYER } from './config.js?v=7';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -248,7 +248,7 @@ function animate(now) {
     if (ev.type === 'footstep') {
       audio.playFootstep(ev.surface);
     } else if (ev.type === 'axe_hit') {
-      audio.playThud();
+      audio.playThud(ev);
     } else if (ev.type === 'tree_falling') {
       audio.playTreeFall();
     } else if (ev.type === 'round_split') {

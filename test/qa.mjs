@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=6';
+import { GameController } from '../src/game.js?v=7';
 import {
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
@@ -13,9 +13,11 @@ import {
   getTotalHeatPower,
   getHearthStageSpec,
   getSmeltRecipe,
-} from '../src/data/balance.js?v=6';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=6';
-import { WORLD, getGroundElevation } from '../src/config.js?v=6';
+  getTreeMaxHp,
+  getRoundMaxHp,
+} from '../src/data/balance.js?v=7';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=7';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=7';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -389,6 +391,60 @@ function runQA() {
   assert.equal(game.state.relics.length, 0, 'Relics reset to empty');
   assert.equal(game.state.world.escaped, false, 'Escaped state reset to false');
   assert.ok(game.consumeEvents().some((e) => e.type === 'game_reset'), 'game_reset event emitted');
+
+  // 18. M2 폴리싱 5종 수식/물리/프롬프트/펄스 검증
+  // 18-a. 거대 황금 고목 Zone 연동 체력 수식 검증
+  const goldenZ1TreeHp = getTreeMaxHp(4, true, 1);
+  const goldenZ1RoundHp = getRoundMaxHp(4, true, 1);
+  assert.ok(goldenZ1TreeHp >= 60 && goldenZ1TreeHp <= 80, `Zone 1 golden giant tree HP in [60,80] (got ${goldenZ1TreeHp})`);
+  assert.ok(goldenZ1RoundHp >= 20 && goldenZ1RoundHp <= 25, `Zone 1 golden giant round HP in [20,25] (got ${goldenZ1RoundHp})`);
+  assert.ok(
+    getTreeMaxHp(4, true, 4) > getTreeMaxHp(4, true, 2) && getTreeMaxHp(4, true, 2) > goldenZ1TreeHp,
+    'Golden giant HP scales progressively across Zones 1-4'
+  );
+
+  // 18-b. FOV(75~78), 사거리(3.8m), 수평 충돌 밀어내기(0.85~1.1m) 검증
+  assert.equal(PLAYER.reach, 3.8, 'Axe/interact reach expanded to 3.8m');
+  assert.ok(PLAYER.fov >= 75 && PLAYER.fov <= 78, `FOV widened to ${PLAYER.fov} deg`);
+  const tNear = game.state.entities.trees[0];
+  game.state.player.x = tNear.x + 0.35;
+  game.state.player.z = tNear.z;
+  stepSim(game, 0.05);
+  assert.ok(
+    Math.hypot(game.state.player.x - tNear.x, game.state.player.z - tNear.z) >= 0.85,
+    'Player horizontally pushed out from standing tree trunk (>= 0.85m)'
+  );
+
+  // 18-c. 원목/토막 HP 프롬프트 & axe_hit damageRatio + 6s 장작 투입 반경 확장 펄스 검증
+  game.state.entities.trunks.push({
+    id: game.nextEntityId++,
+    x: WORLD.blockPos.x,
+    z: WORLD.blockPos.z,
+    rotY: 0,
+    tier: 1,
+    isGoldenGiant: true,
+    roundsLeft: 4,
+    hp: 24,
+    maxHp: 24,
+    onBlock: true,
+  });
+  game.state.player.x = WORLD.blockPos.x - 1.4;
+  game.state.player.z = WORLD.blockPos.z;
+  const blkGy = getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z);
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, blkGy + 0.78);
+  const trunkRay = game.updateTargetRaycast();
+  assert.ok(trunkRay?.prompt.includes('HP 24/24'), `Trunk prompt displays HP readout: ${trunkRay?.prompt}`);
+
+  game.state.player.carryFirewood.push({ tier: 1, fuel: 4, isCrit: false, isGolden: false });
+  game.state.player.x = WORLD.hearthPos.x + 1.4;
+  game.state.player.z = WORLD.hearthPos.z + 1.0;
+  lookAt(game, WORLD.hearthPos.x, WORLD.hearthPos.z, 0.6);
+  assert.equal(game.performInteract()?.action, 'feed_hearth');
+  stepSim(game, 0.5);
+  assert.ok(game.state.hearth.stokePulseTimer > 5.0, 'Stoking firewood activates 6s radius expansion pulse');
+  const rBase = getTotalHeatRadius(1, 0, false, game.state.hearth.currentFuel, 0);
+  const rPulsed = getTotalHeatRadius(1, 0, false, game.state.hearth.currentFuel, game.state.hearth.stokePulseTimer);
+  assert.ok(rPulsed > rBase * 1.1, `Heat radius expanded by stoke pulse (${rBase.toFixed(2)}m -> ${rPulsed.toFixed(2)}m)`);
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),

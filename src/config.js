@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md, docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-export const VERSION = '6';
+export const VERSION = '7';
 
 export const PALETTE = Object.freeze({
   // Snow & Soil
@@ -40,18 +40,19 @@ export const PALETTE = Object.freeze({
   skyHorizon: '#dfcab4',
   skyZenith: '#5f768f',
   fogColor: 0xb8c6d4,
-  fogDensity: 0.015,
+  fogDensity: 0.0105,
   sunColor: 0xffe4b5,
   hemiSky: 0xb4cde4,
   hemiGround: 0x5c4838,
 });
 
 export const PLAYER = Object.freeze({
+  fov: 76,
   eyeHeight: 1.68,
   radius: 0.42,
   gravity: 20.0,
   jumpSpeed: 6.6,
-  reach: 3.4,
+  reach: 3.8,
   mouseSensitivity: 0.0022,
   worldBound: 41.0,
   spawnX: 0.4,

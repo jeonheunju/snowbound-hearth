@@ -137,48 +137,67 @@ class SoundEngine {
   }
 
   /**
-   * 2. 나무 쓰러지는 굉음 (playTreeFall)
+   * 2. 나무 쓰러지는 굉음 (playTreeFall) — 저음 전자음 제거, 건조한 목재 크랙 연쇄 + 지면 노이즈 충격
    */
   playTreeFall() {
     this.init();
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.muted || !this.whiteNoiseBuffer) return;
 
     const now = this.ctx.currentTime;
-    // 목재 뒤틀림 끼이익 스윕
-    const creak = this.ctx.createOscillator();
-    const creakGain = this.ctx.createGain();
-    creak.type = 'sawtooth';
-    creak.frequency.setValueAtTime(240, now);
-    creak.frequency.exponentialRampToValueAtTime(115, now + 0.42);
+    const crackSteps = [
+      { delay: 0.0, freq: 1450, dur: 0.036, vol: 0.24 },
+      { delay: 0.065, freq: 1850, dur: 0.032, vol: 0.28 },
+      { delay: 0.14, freq: 2200, dur: 0.04, vol: 0.3 },
+      { delay: 0.225, freq: 2600, dur: 0.035, vol: 0.34 },
+      { delay: 0.31, freq: 2950, dur: 0.046, vol: 0.38 },
+    ];
+    for (const step of crackSteps) {
+      const t = now + step.delay;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.whiteNoiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(step.freq * (0.94 + Math.random() * 0.12), t);
+      bp.Q.setValueAtTime(2.6, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(step.vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + step.dur);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      src.start(t, Math.random() * 0.5, step.dur + 0.01);
+    }
 
-    const lp = this.ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(680, now);
-
-    creakGain.gain.setValueAtTime(0.01, now);
-    creakGain.gain.linearRampToValueAtTime(0.16, now + 0.1);
-    creakGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-
-    creak.connect(lp);
-    lp.connect(creakGain);
-    creakGain.connect(this.masterGain);
-    creak.start(now);
-    creak.stop(now + 0.46);
-
-    // 0.58초 후 바닥에 묵직하게 떨어지는 쿵 충격음
+    // 0.56초 후 지면 충격: 초단기 로우패스 노이즈 쿵 + 가지 부서짐 스냅
     const thudTime = now + 0.56;
-    const boom = this.ctx.createOscillator();
-    const boomGain = this.ctx.createGain();
-    boom.type = 'sine';
-    boom.frequency.setValueAtTime(98, thudTime);
-    boom.frequency.exponentialRampToValueAtTime(34, thudTime + 0.24);
+    if (this.brownNoiseBuffer) {
+      const thud = this.ctx.createBufferSource();
+      thud.buffer = this.brownNoiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(155, thudTime);
+      const tGain = this.ctx.createGain();
+      tGain.gain.setValueAtTime(0.46, thudTime);
+      tGain.gain.exponentialRampToValueAtTime(0.001, thudTime + 0.115);
+      thud.connect(lp);
+      lp.connect(tGain);
+      tGain.connect(this.masterGain);
+      thud.start(thudTime, Math.random() * 0.4, 0.125);
+    }
 
-    boomGain.gain.setValueAtTime(0.45, thudTime);
-    boomGain.gain.exponentialRampToValueAtTime(0.001, thudTime + 0.26);
-    boom.connect(boomGain);
-    boomGain.connect(this.masterGain);
-    boom.start(thudTime);
-    boom.stop(thudTime + 0.28);
+    const crunch = this.ctx.createBufferSource();
+    crunch.buffer = this.whiteNoiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(920, thudTime);
+    bp.Q.setValueAtTime(1.8, thudTime);
+    const cGain = this.ctx.createGain();
+    cGain.gain.setValueAtTime(0.24, thudTime);
+    cGain.gain.exponentialRampToValueAtTime(0.001, thudTime + 0.08);
+    crunch.connect(bp);
+    bp.connect(cGain);
+    cGain.connect(this.masterGain);
+    crunch.start(thudTime, Math.random() * 0.5, 0.09);
   }
 
   /**
@@ -265,7 +284,7 @@ class SoundEngine {
   }
 
   /**
-   * 4. 도끼질 & 장작 분할 (playChop / playCritSplit) — 날카로운 나무결 파열 어택 + 묵직한 모탕 울림
+   * 4. 도끼질 & 장작 분할 (playChop / playCritSplit) — 저음 사인파 제거, 날카로운 '쩍!' 파열음 + 모탕 노이즈 공명
    */
   playChop(pieces = 2) {
     this.init();
@@ -278,20 +297,8 @@ class SoundEngine {
       this.comboCount = 0;
     }
     this.lastChopTime = now;
-    const pitchMult = Math.min(1.22, Math.pow(2, this.comboCount / 18));
-
-    // 짧은 모탕 임팩트 (둔탁한 저음 전자음 비중 축소: 96Hz -> 54Hz, 60ms)
-    const osc = this.ctx.createOscillator();
-    const oscGain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(96 * pitchMult, now);
-    osc.frequency.exponentialRampToValueAtTime(54, now + 0.055);
-    oscGain.gain.setValueAtTime(0.22, now);
-    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.062);
-    osc.connect(oscGain);
-    oscGain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.07);
+    const jitter = 0.92 + Math.random() * 0.16;
+    const pitchMult = Math.min(1.22, Math.pow(2, this.comboCount / 18)) * jitter;
 
     // 모탕 바디 공명 (240Hz lowpass brown noise)
     if (this.brownNoiseBuffer) {
@@ -299,43 +306,43 @@ class SoundEngine {
       stump.buffer = this.brownNoiseBuffer;
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(240, now);
+      lp.frequency.setValueAtTime(240 * jitter, now);
       const sGain = this.ctx.createGain();
-      sGain.gain.setValueAtTime(0.38, now);
-      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      sGain.gain.setValueAtTime(0.42, now);
+      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.068);
       stump.connect(lp);
       lp.connect(sGain);
       sGain.connect(this.masterGain);
-      stump.start(now, Math.random() * 0.4, 0.085);
+      stump.start(now, Math.random() * 0.4, 0.075);
     }
 
-    // 날카로운 나무결 파열 노이즈 어택 (950Hz+ highpass + 1450/2650Hz 듀얼 포먼트)
+    // 날카로운 '쩍!' 나무결 완파 파열음 (1150Hz highpass + 1700/3200Hz 듀얼 포먼트)
     if (this.whiteNoiseBuffer) {
       const snap = this.ctx.createBufferSource();
       snap.buffer = this.whiteNoiseBuffer;
       const hp = this.ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.setValueAtTime(950, now);
+      hp.frequency.setValueAtTime(1150 * jitter, now);
       const hpGain = this.ctx.createGain();
-      hpGain.gain.setValueAtTime(0.36, now);
-      hpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
+      hpGain.gain.setValueAtTime(0.48, now);
+      hpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
       snap.connect(hp);
       hp.connect(hpGain);
       hpGain.connect(this.masterGain);
-      snap.start(now, Math.random() * 0.5, 0.03);
+      snap.start(now, Math.random() * 0.5, 0.036);
 
       const crackCount = pieces >= 4 ? 2 : 1;
       for (let i = 0; i < crackCount; i++) {
-        const offset = i * 0.024;
-        [1450, 2650].forEach((bandFreq, bIdx) => {
+        const offset = i * 0.022;
+        [1700, 3200].forEach((bandFreq, bIdx) => {
           const src = this.ctx.createBufferSource();
           src.buffer = this.whiteNoiseBuffer;
           const bp = this.ctx.createBiquadFilter();
           bp.type = 'bandpass';
           bp.frequency.setValueAtTime(bandFreq * pitchMult * (1 + i * 0.12), now + offset);
-          bp.Q.setValueAtTime(bIdx === 0 ? 2.2 : 2.8, now + offset);
+          bp.Q.setValueAtTime(bIdx === 0 ? 2.2 : 2.9, now + offset);
           const nGain = this.ctx.createGain();
-          nGain.gain.setValueAtTime(bIdx === 0 ? 0.34 : 0.24, now + offset);
+          nGain.gain.setValueAtTime(bIdx === 0 ? 0.38 : 0.3, now + offset);
           nGain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.075);
           src.connect(bp);
           bp.connect(nGain);
@@ -351,13 +358,13 @@ class SoundEngine {
     if (!this.ctx || this.muted) return;
 
     const now = this.ctx.currentTime;
-    // 아케이드 3화음 대신 단단한 송진 원목의 탄력 있는 공명 타격 (580Hz / 870Hz 120ms 감쇠 + 3600Hz 파열 스냅)
+    const jitter = 0.92 + Math.random() * 0.16;
     [580, 870].forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.01);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.86, now + 0.11);
+      osc.frequency.setValueAtTime(freq * jitter, now + idx * 0.01);
+      osc.frequency.exponentialRampToValueAtTime(freq * jitter * 0.86, now + 0.11);
       gain.gain.setValueAtTime(idx === 0 ? 0.2 : 0.14, now + idx * 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
       osc.connect(gain);
@@ -371,48 +378,79 @@ class SoundEngine {
       resinSnap.buffer = this.whiteNoiseBuffer;
       const hp = this.ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.setValueAtTime(3600, now);
+      hp.frequency.setValueAtTime(3800 * jitter, now);
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.24, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      gain.gain.setValueAtTime(0.28, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
       resinSnap.connect(hp);
       hp.connect(gain);
       gain.connect(this.masterGain);
-      resinSnap.start(now, Math.random() * 0.5, 0.09);
+      resinSnap.start(now, Math.random() * 0.5, 0.095);
     }
   }
 
-  playThud() {
+  playThud(opts = {}) {
     this.init();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
+    const jitter = 0.92 + Math.random() * 0.16;
 
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(118, now);
-    osc.frequency.exponentialRampToValueAtTime(58, now + 0.055);
-    gain.gain.setValueAtTime(0.24, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.062);
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.07);
+    if (this.brownNoiseBuffer) {
+      const body = this.ctx.createBufferSource();
+      body.buffer = this.brownNoiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(220 * jitter, now);
+      const bGain = this.ctx.createGain();
+      bGain.gain.setValueAtTime(0.32, now);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.058);
+      body.connect(lp);
+      lp.connect(bGain);
+      bGain.connect(this.masterGain);
+      body.start(now, Math.random() * 0.4, 0.065);
+    }
 
     if (this.whiteNoiseBuffer) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.whiteNoiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(1350, now);
+      bp.frequency.setValueAtTime(1350 * jitter, now);
       bp.Q.setValueAtTime(2.5, now);
       const nGain = this.ctx.createGain();
-      nGain.gain.setValueAtTime(0.24, now);
+      nGain.gain.setValueAtTime(0.28, now);
       nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
       src.connect(bp);
       bp.connect(nGain);
       nGain.connect(this.masterGain);
       src.start(now, Math.random() * 0.5, 0.055);
+
+      // 모탕 위 통나무/토막 타격 시 '쩌적-' 섬유질 갈라짐 임펄스 연쇄
+      if (opts.kind === 'round' || opts.kind === 'trunk') {
+        const crackStrength = 0.18 + 0.15 * Math.min(1, opts.damageRatio || 0);
+        const impulses = [
+          { delay: 0.014, freq: 2050 },
+          { delay: 0.034, freq: 2650 },
+          { delay: 0.056, freq: 3250 },
+        ];
+        for (let i = 0; i < impulses.length; i++) {
+          const imp = impulses[i];
+          const t = now + imp.delay;
+          const cSrc = this.ctx.createBufferSource();
+          cSrc.buffer = this.whiteNoiseBuffer;
+          const cBp = this.ctx.createBiquadFilter();
+          cBp.type = 'bandpass';
+          cBp.frequency.setValueAtTime(imp.freq * jitter, t);
+          cBp.Q.setValueAtTime(3.2, t);
+          const cGain = this.ctx.createGain();
+          cGain.gain.setValueAtTime(crackStrength * (1 - i * 0.18), t);
+          cGain.gain.exponentialRampToValueAtTime(0.001, t + 0.026);
+          cSrc.connect(cBp);
+          cBp.connect(cGain);
+          cGain.connect(this.masterGain);
+          cSrc.start(t, Math.random() * 0.5, 0.032);
+        }
+      }
     }
   }
 

@@ -10,15 +10,15 @@ import {
   getHearthStageSpec,
   getTotalHeatPower,
   getTotalHeatRadius,
-} from './data/balance.js?v=6';
+} from './data/balance.js?v=7';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=6';
-import { audio } from './audio.js?v=6';
+} from './data/upgrades.js?v=7';
+import { audio } from './audio.js?v=7';
 
 export class GameUI {
   constructor(game, callbacks = {}) {
@@ -33,6 +33,7 @@ export class GameUI {
     this.overlayDismissed = false;
     this._lastRelicKey = null;
     this._lastPendingRelicKey = null;
+    this._stagnationNotifiedKey = null;
 
     this._cacheElements();
     this._bindEvents();
@@ -330,15 +331,16 @@ export class GameUI {
     this._syncOverlayVisibility();
   }
 
-  spawnBanner(text, isGold = false) {
+  spawnBanner(text, isGold = false, durationMs = 1350) {
     if (!this.elToastLayer) return;
     const item = document.createElement('div');
     item.className = `floating-banner${isGold ? ' is-gold' : ''}`;
+    item.style.animationDuration = `${durationMs}ms`;
     item.textContent = text;
     this.elToastLayer.appendChild(item);
     setTimeout(() => {
       item.remove();
-    }, 1350);
+    }, durationMs);
   }
 
   handleGameEvent(ev) {
@@ -392,6 +394,7 @@ export class GameUI {
       if (this.drawerOpen) this.toggleDrawer(false);
       this._lastRelicKey = null;
       this._lastPendingRelicKey = null;
+      this._stagnationNotifiedKey = null;
       this._syncProtoActiveButtons();
       this.renderRelicModal();
       this.renderDrawer();
@@ -628,7 +631,13 @@ export class GameUI {
     const stageSpec = getHearthStageSpec(stage);
     const isWave = state.hearth.heatWaveTimer > 0;
     const pTotal = getTotalHeatPower(stage, state.upgrades.heat_output, state.hearth.currentFuel, state.relics);
-    const rTotal = getTotalHeatRadius(stage, state.upgrades.heat_radius, isWave, state.hearth.currentFuel);
+    const rTotal = getTotalHeatRadius(
+      stage,
+      state.upgrades.heat_radius,
+      isWave,
+      state.hearth.currentFuel,
+      state.hearth.stokePulseTimer
+    );
 
     const heatWaveReady = stage >= 2 && state.hearth.overdriveGauge >= 100 && !isWave;
     const radiusCleared =
@@ -636,21 +645,31 @@ export class GameUI {
 
     if (this.elHeatVignette) {
       this.elHeatVignette.classList.toggle('is-ready', heatWaveReady || isWave);
-      this.elHeatVignette.classList.toggle('is-stagnant', !heatWaveReady && !isWave && radiusCleared);
+      this.elHeatVignette.classList.remove('is-stagnant');
     }
     if (this.elActionCallout) {
       if (heatWaveReady) {
         this.elActionCallout.textContent = '[Q] 폭염 파동 준비 완료! — 눈벽을 향해 발사하세요';
         this.elActionCallout.classList.add('is-visible', 'is-wave');
-      } else if (radiusCleared) {
-        this.elActionCallout.textContent = stage === 1 && state.hearth.yardStonesCollected < 3
-          ? `[TAB] 복사열 반사판 강화 · 앞마당 돌(${state.hearth.yardStonesCollected}/3)로 화덕 개축`
-          : '[TAB] 복사열 반사판 / 화덕 개축으로 해빙 반경 확장';
-        this.elActionCallout.classList.add('is-visible');
-        this.elActionCallout.classList.remove('is-wave');
       } else {
         this.elActionCallout.classList.remove('is-visible', 'is-wave');
       }
+    }
+
+    if (radiusCleared && !heatWaveReady && !isWave) {
+      const stagKey = `${stage}:${state.upgrades.heat_radius}:${state.hearth.yardStonesCollected >= 3 ? 1 : 0}`;
+      if (this._stagnationNotifiedKey !== stagKey) {
+        this._stagnationNotifiedKey = stagKey;
+        const msg = stage === 1 && state.hearth.yardStonesCollected < 3
+          ? `[TAB] 복사열 반사판 강화 · 앞마당 돌(${state.hearth.yardStonesCollected}/3)로 화덕 개축`
+          : '[TAB] 복사열 반사판 / 화덕 개축으로 해빙 반경 확장';
+        this.spawnBanner(msg, false, 4000);
+      }
+    }
+
+    if (this.elBtnForge) {
+      const canRebuild = this.game.canRebuildHearth().can;
+      this.elBtnForge.classList.toggle('has-notify-dot', (radiusCleared || canRebuild) && !this.drawerOpen);
     }
 
     if (this.elHearthTitle) {

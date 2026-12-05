@@ -4,14 +4,14 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=6';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=7';
 import {
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
   getHearthStageSpec,
   getTotalHeatRadius,
   isCriticalSplit,
-} from './data/balance.js?v=6';
+} from './data/balance.js?v=7';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -89,7 +89,7 @@ export class GameRenderer {
     this.scene.fog = new THREE.FogExp2(PALETTE.fogColor, PALETTE.fogDensity);
 
     this.camera = new THREE.PerspectiveCamera(
-      68,
+      PLAYER.fov || 76,
       window.innerWidth / window.innerHeight,
       0.08,
       180
@@ -666,10 +666,11 @@ export class GameRenderer {
    * 1인칭 오른손 도끼 + 어깨 원목 + 왼손 땔감 다발 뷰모델
    */
   _initFirstPersonViewmodels() {
-    // 1. 우측 하단 도끼 뷰모델
+    // 1. 우측 하단 도끼 뷰모델 (시야 개방감을 위해 가장자리로 살짝 물림)
     this.axeViewGroup = new THREE.Group();
-    this.axeBasePos = new THREE.Vector3(0.36, -0.34, -0.52);
+    this.axeBasePos = new THREE.Vector3(0.44, -0.40, -0.56);
     this.axeViewGroup.position.copy(this.axeBasePos);
+    this.axeViewGroup.scale.setScalar(0.84);
     this.camera.add(this.axeViewGroup);
 
     const handleMat = this._matteMat(0x7c5333, { roughness: 0.88 });
@@ -698,8 +699,9 @@ export class GameRenderer {
 
     // 2. 우측 어깨 운반 원목 뷰모델
     this.trunkViewGroup = new THREE.Group();
-    this.trunkViewGroup.position.set(0.42, -0.24, -0.45);
+    this.trunkViewGroup.position.set(0.52, -0.32, -0.52);
     this.trunkViewGroup.rotation.set(0.25, -0.18, 0.12);
+    this.trunkViewGroup.scale.setScalar(0.82);
     const carryTrunkMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.14, 0.16, 1.35, 10),
       [
@@ -715,8 +717,9 @@ export class GameRenderer {
 
     // 3. 좌측 팔 땔감 다발 뷰모델 (최대 6조각 시각적 누적)
     this.bundleViewGroup = new THREE.Group();
-    this.bundleViewGroup.position.set(-0.34, -0.35, -0.48);
+    this.bundleViewGroup.position.set(-0.44, -0.41, -0.54);
     this.bundleViewGroup.rotation.set(0.25, 0.45, -0.18);
+    this.bundleViewGroup.scale.setScalar(0.82);
     this.bundleWedgeMeshes = [];
     const bundleGeom = createWedgeGeometry(4, 0.14, 0.36);
     const bundleMat = this._matteMat(0xffffff, { roughness: 0.88, vertexColors: true });
@@ -742,8 +745,9 @@ export class GameRenderer {
 
     // 4. 왼손 토막 운반 뷰모델 (멀리서 토막 가져올 때)
     this.roundViewGroup = new THREE.Group();
-    this.roundViewGroup.position.set(-0.34, -0.32, -0.46);
+    this.roundViewGroup.position.set(-0.38, -0.38, -0.52);
     this.roundViewGroup.rotation.set(0.22, 0.35, -0.1);
+    this.roundViewGroup.scale.setScalar(0.84);
     const carryRoundMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.14, 0.14, 0.24, 10),
       [
@@ -766,12 +770,14 @@ export class GameRenderer {
 
     // 공유 머티리얼
     this.matBark = this._matteMat(PALETTE.pineBark, { roughness: 0.94 });
-    this.matBarkGolden = this._matteMat(0x7d5318, {
-      roughness: 0.84,
+    this.matBarkGolden = this._matteMat(0x2e1f16, { roughness: 0.94 });
+    this.matGoldenResinGlow = this._matteMat(PALETTE.goldenResin, {
+      roughness: 0.35,
       emissive: PALETTE.goldenResin,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 1.45,
     });
     this.matPine = this._matteMat(PALETTE.pineNeedles, { roughness: 0.9 });
+    this.matPineAncient = this._matteMat(0x1f3a27, { roughness: 0.88 });
     this.matPineGolden = this._matteMat(PALETTE.pineNeedlesGolden, {
       roughness: 0.84,
       emissive: 0x6b4f00,
@@ -779,6 +785,8 @@ export class GameRenderer {
     });
     this.matSnowCap = this._matteMat(PALETTE.snowSun, { roughness: 0.88 });
     this.matWoodInner = this._matteMat(PALETTE.woodInner, { roughness: 0.86 });
+    this.matSplitInner = this._matteMat(PALETTE.woodInner, { roughness: 0.86, side: THREE.DoubleSide });
+    this.matCrackSeam = this._matteMat(0x140b06, { roughness: 0.98 });
     this.matStone = this._matteMat(PALETTE.graniteStone, { roughness: 0.91 });
     this.matScrap = this._matteMat(PALETTE.scrapRust, { roughness: 0.85, metalness: 0.15 });
     this.matCanister = this._matteMat(PALETTE.canisterRed, { roughness: 0.82, metalness: 0.14 });
@@ -916,18 +924,48 @@ export class GameRenderer {
     trunk.castShadow = true;
     upperPivot.add(trunk);
 
-    const needleMat = tree.isGoldenGiant ? this.matPineGolden : this.matPine;
-    for (let t = 0; t < 3; t++) {
-      const r = (1.3 - t * 0.28) * scale;
-      const h = (1.6 - t * 0.2) * scale;
+    const needleMat = tree.isGoldenGiant ? this.matPineAncient : this.matPine;
+    const tierLayers = tree.isGoldenGiant ? 4 : 3;
+    for (let t = 0; t < tierLayers; t++) {
+      const r = (1.3 - t * 0.24) * scale;
+      const h = (1.6 - t * 0.16) * scale;
       const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), needleMat);
-      cone.position.y = (1.85 + t * 0.92) * scale;
+      cone.position.y = (1.85 + t * 0.85) * scale;
       cone.castShadow = true;
       upperPivot.add(cone);
 
       const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.82, h * 0.42, 7), this.matSnowCap);
-      cap.position.y = (1.85 + t * 0.92) * scale + h * 0.3;
+      cap.position.y = (1.85 + t * 0.85) * scale + h * 0.3;
       upperPivot.add(cap);
+    }
+
+    if (tree.isGoldenGiant) {
+      // 짙은 고목 줄기 위 빛나는 황금 송진 링 3개 + 송진 옹이 결정 4개
+      for (let i = 0; i < 3; i++) {
+        const ringY = (0.62 + i * 0.72) * scale;
+        const ringR = (0.24 - i * 0.025) * scale;
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(ringR, 0.032 * scale, 6, 14),
+          this.matGoldenResinGlow
+        );
+        ring.rotation.x = Math.PI * 0.5;
+        ring.rotation.y = i * 0.4;
+        ring.position.y = ringY;
+        upperPivot.add(ring);
+      }
+      for (let k = 0; k < 4; k++) {
+        const ang = (k / 4) * Math.PI * 2 + 0.4;
+        const knot = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.095 * scale, 0),
+          this.matGoldenResinGlow
+        );
+        knot.position.set(
+          Math.cos(ang) * 0.23 * scale,
+          (0.45 + k * 0.52) * scale,
+          Math.sin(ang) * 0.23 * scale
+        );
+        upperPivot.add(knot);
+      }
     }
 
     root.add(upperPivot);
@@ -966,6 +1004,18 @@ export class GameRenderer {
     cyl.receiveShadow = true;
     grp.add(cyl);
 
+    if (trunk.isGoldenGiant) {
+      for (const xOff of [-0.52, 0.48]) {
+        const resinBand = new THREE.Mesh(
+          new THREE.TorusGeometry(0.285 * scale, 0.03 * scale, 6, 14),
+          this.matGoldenResinGlow
+        );
+        resinBand.rotation.y = Math.PI * 0.5;
+        resinBand.position.set(xOff, 0.26 * scale, 0);
+        grp.add(resinBand);
+      }
+    }
+
     const gy = getGroundElevation(trunk.x, trunk.z);
     grp.position.set(trunk.x, gy, trunk.z);
     grp.rotation.y = -trunk.rotY;
@@ -976,27 +1026,74 @@ export class GameRenderer {
   _createRoundMesh(round) {
     const grp = new THREE.Group();
     const scale = 1 + (round.tier - 1) * 0.12;
-    const cyl = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.42 * scale, 0.44 * scale, 0.52, 12),
-      [
-        round.isGoldenGiant ? this.matBarkGolden : this.matBark,
-        this.matWoodInner,
-        this.matWoodInner,
-      ]
-    );
-    cyl.position.y = 0.26;
-    cyl.castShadow = true;
-    cyl.receiveShadow = true;
-    grp.add(cyl);
+    const rTop = 0.42 * scale;
+    const rBot = 0.44 * scale;
+    const h = 0.52;
+    const outerMat = round.isGoldenGiant ? this.matBarkGolden : this.matBark;
 
-    // 윗면 결 가이드 라인
+    const splitPivot = new THREE.Group();
+    splitPivot.rotation.y = round.grainAngle;
+    grp.add(splitPivot);
+
+    const buildHalfGroup = (flipHalf) => {
+      const holder = new THREE.Group();
+      const inner = new THREE.Group();
+      if (flipHalf) inner.rotation.y = Math.PI;
+      holder.add(inner);
+
+      const halfGeom = new THREE.CylinderGeometry(rTop, rBot, h, 7, 1, false, 0, Math.PI);
+      const halfCyl = new THREE.Mesh(halfGeom, [outerMat, this.matWoodInner, this.matWoodInner]);
+      halfCyl.position.y = h * 0.5;
+      halfCyl.castShadow = true;
+      halfCyl.receiveShadow = true;
+      inner.add(halfCyl);
+
+      const innerFace = new THREE.Mesh(new THREE.PlaneGeometry(rBot * 2, h), this.matSplitInner);
+      innerFace.rotation.y = Math.PI * 0.5;
+      innerFace.position.y = h * 0.5;
+      inner.add(innerFace);
+
+      if (round.isGoldenGiant) {
+        const resinArc = new THREE.Mesh(
+          new THREE.TorusGeometry(rBot * 0.99, 0.028 * scale, 5, 10, Math.PI),
+          this.matGoldenResinGlow
+        );
+        resinArc.rotation.x = Math.PI * 0.5;
+        resinArc.rotation.z = -Math.PI * 0.5;
+        resinArc.position.y = h * 0.5;
+        inner.add(resinArc);
+      }
+
+      splitPivot.add(holder);
+      return holder;
+    };
+
+    const halfA = buildHalfGroup(false);
+    const halfB = buildHalfGroup(true);
+
+    // 타격 시 절단선을 따라 깊어지는 짙은 균열(Crack/Fissure)
+    const crackGroup = new THREE.Group();
+    const crackTop = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.018, rBot * 1.96), this.matCrackSeam);
+    crackTop.position.y = h + 0.004;
+    const crackFront = new THREE.Mesh(new THREE.BoxGeometry(0.026, h, 0.03), this.matCrackSeam);
+    crackFront.position.set(0, h * 0.5, rBot * 0.96);
+    const crackBack = new THREE.Mesh(new THREE.BoxGeometry(0.026, h, 0.03), this.matCrackSeam);
+    crackBack.position.set(0, h * 0.5, -rBot * 0.96);
+    crackGroup.add(crackTop, crackFront, crackBack);
+    crackGroup.visible = false;
+    splitPivot.add(crackGroup);
+
+    // 윗면 결 가이드 라인 (splitPivot의 Z축 = 결 방향)
     const grainMat = new THREE.MeshBasicMaterial({ color: PALETTE.goldenResin, transparent: true, opacity: 0.85 });
-    const grainBar = new THREE.Mesh(new THREE.PlaneGeometry(0.78 * scale, 0.05), grainMat);
+    const grainBar = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.78 * scale), grainMat);
     grainBar.rotation.x = -Math.PI * 0.5;
-    grainBar.rotation.z = round.grainAngle - Math.PI * 0.5;
-    grainBar.position.y = 0.528;
-    grp.add(grainBar);
+    grainBar.position.y = h + 0.014;
+    splitPivot.add(grainBar);
 
+    grp.userData.splitPivot = splitPivot;
+    grp.userData.halfA = halfA;
+    grp.userData.halfB = halfB;
+    grp.userData.crackGroup = crackGroup;
     grp.userData.grainBar = grainBar;
     grp.userData.grainMat = grainMat;
 
@@ -1135,7 +1232,29 @@ export class GameRenderer {
       const rx = round.onBlock ? WORLD.blockPos.x : round.x;
       const rz = round.onBlock ? WORLD.blockPos.z : round.z;
       const gy = getGroundElevation(rx, rz);
-      mesh.position.set(rx, gy + (round.onBlock ? 0.62 : 0.02), rz);
+      const hopY = round.popAnim > 0 ? Math.sin(Math.min(1, round.popAnim) * Math.PI) * 0.24 : 0;
+      mesh.position.set(rx, gy + (round.onBlock ? 0.62 : 0.02) + hopY, rz);
+
+      const dmgRatio = Math.min(1, Math.max(0, 1 - round.hp / Math.max(1, round.maxHp)));
+      const { halfA, halfB, crackGroup } = mesh.userData;
+      if (crackGroup && halfA && halfB) {
+        if (dmgRatio > 0.01) {
+          crackGroup.visible = true;
+          crackGroup.scale.x = 0.6 + dmgRatio * 2.4;
+          const sep = dmgRatio * 0.042;
+          const tilt = dmgRatio * 0.085;
+          halfA.position.x = sep;
+          halfA.rotation.z = -tilt;
+          halfB.position.x = -sep;
+          halfB.rotation.z = tilt;
+        } else {
+          crackGroup.visible = false;
+          halfA.position.x = 0;
+          halfA.rotation.z = 0;
+          halfB.position.x = 0;
+          halfB.rotation.z = 0;
+        }
+      }
 
       const critReady = round.onBlock && isCriticalSplit(p.yaw, round.grainAngle, this.game.state.upgrades.crit_mastery);
       mesh.userData.grainBar.visible = Boolean(round.onBlock);
@@ -1232,18 +1351,21 @@ export class GameRenderer {
     }
 
     if (ev.type === 'axe_hit') {
-      const count = ev.kind === 'scrap' ? 8 : 10;
-      const col = ev.kind === 'scrap' ? PALETTE.scrapRust : PALETTE.woodInner;
+      const isWoodSplit = ev.kind === 'round' || ev.kind === 'trunk';
+      const count = ev.kind === 'scrap' ? 8 : (isWoodSplit ? 14 : 10);
       for (let i = 0; i < count; i++) {
+        const col = ev.kind === 'scrap'
+          ? PALETTE.scrapRust
+          : (isWoodSplit && i % 3 === 0 ? PALETTE.pineBark : (i % 2 === 0 ? PALETTE.woodRing : PALETTE.woodInner));
         this.spawnParticle({
-          x: ev.x,
+          x: ev.x + (isWoodSplit ? (Math.random() - 0.5) * 0.16 : 0),
           y: ev.y,
-          z: ev.z,
-          vx: (Math.random() - 0.5) * 3.4,
-          vy: 1.6 + Math.random() * 2.2,
-          vz: (Math.random() - 0.5) * 3.4,
+          z: ev.z + (isWoodSplit ? (Math.random() - 0.5) * 0.16 : 0),
+          vx: (Math.random() - 0.5) * (isWoodSplit ? 4.4 : 3.4),
+          vy: (isWoodSplit ? 2.1 : 1.6) + Math.random() * 2.4,
+          vz: (Math.random() - 0.5) * (isWoodSplit ? 4.4 : 3.4),
           gravity: -12,
-          scale: 0.72,
+          scale: isWoodSplit && i % 3 === 0 ? 0.56 : 0.72,
           maxLife: 0.45,
           color: col,
         });
@@ -1519,7 +1641,13 @@ export class GameRenderer {
       }
     }
 
-    const rTotal = getTotalHeatRadius(stage, state.upgrades.heat_radius, isWave, state.hearth.currentFuel);
+    const rTotal = getTotalHeatRadius(
+      stage,
+      state.upgrades.heat_radius,
+      isWave,
+      state.hearth.currentFuel,
+      state.hearth.stokePulseTimer
+    );
     this.hearthLight.intensity = (3.4 + fuelRatio * 3.4 + stage * 0.7) * (isWave ? 1.55 : 1.0) * pulse;
     this.hearthLight.distance = Math.max(15, rTotal * 2.25);
     this.heatRadiusRing.scale.setScalar(rTotal);

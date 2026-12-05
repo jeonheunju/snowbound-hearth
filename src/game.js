@@ -35,9 +35,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=6';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=6';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=6';
+} from './data/balance.js?v=7';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=7';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=7';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 
@@ -79,6 +79,7 @@ export function createInitialState() {
       overdriveGauge: 0,
       heatWaveTimer: 0,
       heatWaveDirAngle: -Math.PI * 0.5,
+      stokePulseTimer: 0,
       yardStonesCollected: 0,
       radiusClearedRatio: 0,
       beacons: [],
@@ -338,7 +339,7 @@ function rayVerticalCylinderHit(ox, oy, oz, dx, dy, dz, cx, baseY, cz, radius, h
   return bestT;
 }
 
-function createInitialEntities() {
+function createInitialEntities(unlockedZone = 1) {
   let nextId = 1;
 
   // Zone 1 ~ Zone 4 총 36그루 침엽수 (앞마당 5그루 즉시 도달 가능 + 외곽/비탈/폐광/산문 거목)
@@ -392,8 +393,8 @@ function createInitialEntities() {
     z: d.z,
     tier: d.tier,
     isGoldenGiant: Boolean(d.golden),
-    hp: getTreeMaxHp(d.tier),
-    maxHp: getTreeMaxHp(d.tier),
+    hp: getTreeMaxHp(d.tier, Boolean(d.golden), unlockedZone),
+    maxHp: getTreeMaxHp(d.tier, Boolean(d.golden), unlockedZone),
     state: 'standing',
     fallProgress: 0,
     fallDir: 0,
@@ -470,7 +471,7 @@ export class GameController {
   }
 
   _seedInitialWorld() {
-    const seeded = createInitialEntities();
+    const seeded = createInitialEntities(this.state.world.unlockedZone);
     this.state.entities.trees = seeded.trees;
     this.state.entities.props = seeded.props;
     this.nextEntityId = seeded.nextId;
@@ -516,10 +517,32 @@ export class GameController {
     };
   }
 
+  _getClosestPointOnTrunk(px, pz, trunk) {
+    const c = Math.cos(trunk.rotY);
+    const s = Math.sin(trunk.rotY);
+    const halfLen = 1.05;
+    const ax = trunk.x - c * halfLen;
+    const az = trunk.z - s * halfLen;
+    const bx = trunk.x + c * halfLen;
+    const bz = trunk.z + s * halfLen;
+    const abx = bx - ax;
+    const abz = bz - az;
+    const lenSq = abx * abx + abz * abz || 1;
+    const t = Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / lenSq));
+    const cx = ax + abx * t;
+    const cz = az + abz * t;
+    return { cx, cz, dist: Math.hypot(px - cx, pz - cz) };
+  }
+
+  _getTreeMinSep(tree) {
+    if (tree.isGoldenGiant) return 1.1;
+    return Math.max(0.88, 0.86 + (tree.tier - 1) * 0.08);
+  }
+
   /**
-   * 플레이어 위치가 구조물/서있는 나무와 충돌하는지 검사
+   * 플레이어 위치가 구조물/서있는 나무/원목과 충돌하는지 검사
    */
-  _collidesWithSolid(nx, nz) {
+  _collidesWithSolid(nx, nz, curX = nx, curZ = nz) {
     const r = PLAYER.radius;
 
     // 산장(Cabin) 박스 영역
@@ -534,18 +557,24 @@ export class GameController {
 
     // 열원(Hearth) 반경
     const hearthR = this.state.hearth.stage >= 3 ? 1.12 : 0.65;
-    if (Math.hypot(nx - WORLD.hearthPos.x, nz - WORLD.hearthPos.z) < r + hearthR) {
+    const hMin = r + hearthR;
+    if (Math.hypot(nx - WORLD.hearthPos.x, nz - WORLD.hearthPos.z) < hMin &&
+        Math.hypot(nx - WORLD.hearthPos.x, nz - WORLD.hearthPos.z) <= Math.hypot(curX - WORLD.hearthPos.x, curZ - WORLD.hearthPos.z)) {
       return true;
     }
 
-    // 모탕(Chopping Block) 반경
-    if (Math.hypot(nx - WORLD.blockPos.x, nz - WORLD.blockPos.z) < r + 0.62) {
+    // 모탕(Chopping Block) 반경 (최소 이격 1.05m)
+    const bDist = Math.hypot(nx - WORLD.blockPos.x, nz - WORLD.blockPos.z);
+    if (bDist < 1.05 && bDist <= Math.hypot(curX - WORLD.blockPos.x, curZ - WORLD.blockPos.z)) {
       return true;
     }
 
     // Stage 4+ 모루(Anvil) 반경
-    if (this.state.hearth.stage >= 4 && Math.hypot(nx - WORLD.anvilPos.x, nz - WORLD.anvilPos.z) < r + 0.45) {
-      return true;
+    if (this.state.hearth.stage >= 4) {
+      const aDist = Math.hypot(nx - WORLD.anvilPos.x, nz - WORLD.anvilPos.z);
+      if (aDist < r + 0.48 && aDist <= Math.hypot(curX - WORLD.anvilPos.x, curZ - WORLD.anvilPos.z)) {
+        return true;
+      }
     }
 
     // Zone 4 산문 만년설 빙벽 (해빙 전까지 산문 통과 차단)
@@ -553,16 +582,66 @@ export class GameController {
       return true;
     }
 
-    // 서 있는 나무 줄기 반경
+    // 서 있는 나무 줄기 / 거대 고목 (0.88m ~ 1.10m)
     for (const tree of this.state.entities.trees) {
       if (tree.state !== 'standing') continue;
-      const trunkR = 0.28 + (tree.tier - 1) * 0.08;
-      if (Math.hypot(nx - tree.x, nz - tree.z) < r + trunkR) {
+      const minSep = this._getTreeMinSep(tree);
+      const nextDist = Math.hypot(nx - tree.x, nz - tree.z);
+      if (nextDist < minSep && nextDist <= Math.hypot(curX - tree.x, curZ - tree.z)) {
         return true;
       }
     }
 
+    // 쓰러진 원목 (0.85m 최소 이격)
+    for (const trunk of this.state.entities.trunks) {
+      if (trunk.onBlock) continue;
+      const nextSeg = this._getClosestPointOnTrunk(nx, nz, trunk);
+      if (nextSeg.dist < 0.85) {
+        const curSeg = this._getClosestPointOnTrunk(curX, curZ, trunk);
+        if (nextSeg.dist <= curSeg.dist) {
+          return true;
+        }
+      }
+    }
+
     return false;
+  }
+
+  _resolveHorizontalPushOut(p) {
+    const pushAway = (cx, cz, minDist) => {
+      const dx = p.x - cx;
+      const dz = p.z - cz;
+      const dist = Math.hypot(dx, dz);
+      if (dist >= minDist) return;
+      const ux = dist > 0.0001 ? dx / dist : 0;
+      const uz = dist > 0.0001 ? dz / dist : 1;
+      const nx = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, cx + ux * minDist));
+      const nz = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, cz + uz * minDist));
+      if (!this._isBlockedByDeepSnow(nx, nz)) {
+        p.x = nx;
+        p.z = nz;
+      }
+    };
+
+    const hearthR = (this.state.hearth.stage >= 3 ? 1.12 : 0.65) + PLAYER.radius;
+    pushAway(WORLD.hearthPos.x, WORLD.hearthPos.z, hearthR);
+    pushAway(WORLD.blockPos.x, WORLD.blockPos.z, 1.05);
+    if (this.state.hearth.stage >= 4) {
+      pushAway(WORLD.anvilPos.x, WORLD.anvilPos.z, PLAYER.radius + 0.48);
+    }
+
+    for (const tree of this.state.entities.trees) {
+      if (tree.state !== 'standing') continue;
+      pushAway(tree.x, tree.z, this._getTreeMinSep(tree));
+    }
+
+    for (const trunk of this.state.entities.trunks) {
+      if (trunk.onBlock) continue;
+      const seg = this._getClosestPointOnTrunk(p.x, p.z, trunk);
+      if (seg.dist < 0.85) {
+        pushAway(seg.cx, seg.cz, 0.85);
+      }
+    }
   }
 
   /**
@@ -624,7 +703,7 @@ export class GameController {
       const edgeX = nx + Math.sign(stepX) * PLAYER.radius;
       if (this._isBlockedByDeepSnow(edgeX, p.z) || this._isBlockedByDeepSnow(nx, p.z)) {
         hitDeepSnow = true;
-      } else if (!this._collidesWithSolid(nx, p.z)) {
+      } else if (!this._collidesWithSolid(nx, p.z, p.x, p.z)) {
         p.x = nx;
       }
     }
@@ -635,10 +714,12 @@ export class GameController {
       const edgeZ = nz + Math.sign(stepZ) * PLAYER.radius;
       if (this._isBlockedByDeepSnow(p.x, edgeZ) || this._isBlockedByDeepSnow(p.x, nz)) {
         hitDeepSnow = true;
-      } else if (!this._collidesWithSolid(p.x, nz)) {
+      } else if (!this._collidesWithSolid(p.x, nz, p.x, p.z)) {
         p.z = nz;
       }
     }
+
+    this._resolveHorizontalPushOut(p);
 
     if (hitDeepSnow) {
       p.snowBlockedTimer = 1.0;
@@ -773,7 +854,7 @@ export class GameController {
           onBlock: true,
           critReady,
           dist: tRound,
-          prompt: `[좌클릭] 모탕 위 땔감 ${pieces}등분 분할 (+25%${critReady ? ' · 결 크리티컬!' : ''})`,
+          prompt: `[좌클릭] 모탕 위 땔감 ${pieces}등분 분할 (HP ${Math.ceil(roundOnBlock.hp)}/${Math.ceil(roundOnBlock.maxHp)} · +25%${critReady ? ' · 결 크리티컬!' : ''})`,
         };
       }
     } else if (trunkOnBlock) {
@@ -790,7 +871,7 @@ export class GameController {
           id: trunkOnBlock.id,
           onBlock: true,
           dist: tTrunkBlock,
-          prompt: `[좌클릭] 모탕 위 원목 토막 내기 (${roundsCnt}토막)`,
+          prompt: `[좌클릭] 모탕 위 원목 토막 내기 (${roundsCnt}토막 · HP ${Math.ceil(trunkOnBlock.hp)}/${Math.ceil(trunkOnBlock.maxHp)})`,
         };
       }
     } else if (p.carryTrunks.length > 0 || (p.carryRounds && p.carryRounds.length > 0)) {
@@ -828,7 +909,7 @@ export class GameController {
           onBlock: false,
           critReady: false,
           dist: t,
-          prompt: `${actionHint}[좌클릭] 현장 2등분 (기본 장작)`,
+          prompt: `${actionHint}[좌클릭] 현장 2등분 (HP ${Math.ceil(r.hp)}/${Math.ceil(r.maxHp)})`,
         };
       }
     }
@@ -856,7 +937,7 @@ export class GameController {
           id: tr.id,
           onBlock: false,
           dist: minTrT,
-          prompt: `[좌클릭] 원목 토막 내기 (${roundsCnt}토막) · [E] 들기 (${p.carryTrunks.length}/${trunkCap})`,
+          prompt: `[좌클릭] 원목 토막 내기 (${roundsCnt}토막 · HP ${Math.ceil(tr.hp)}/${Math.ceil(tr.maxHp)}) · [E] 들기 (${p.carryTrunks.length}/${trunkCap})`,
         };
       }
     }
@@ -975,7 +1056,16 @@ export class GameController {
       trunk.hp = Math.max(0, trunk.hp - damage);
       if (trunk.hp > 0) {
         const ty = getGroundElevation(trunk.x, trunk.z) + (trunk.onBlock ? 0.78 : 0.35);
-        this.events.push({ type: 'axe_hit', kind: 'trunk', x: trunk.x, y: ty, z: trunk.z, isCrit: false });
+        this.events.push({
+          type: 'axe_hit',
+          kind: 'trunk',
+          onBlock: Boolean(trunk.onBlock),
+          damageRatio: 1 - trunk.hp / Math.max(1, trunk.maxHp),
+          x: trunk.x,
+          y: ty,
+          z: trunk.z,
+          isCrit: false,
+        });
         return { hit: true, bucked: false };
       }
 
@@ -985,24 +1075,26 @@ export class GameController {
 
       const count = trunk.roundsLeft || getRoundsPerTrunk(trunk.tier);
       const hasRoundOnBlock = this.state.entities.rounds.some((r) => r.onBlock);
+      const roundHp = getRoundMaxHp(trunk.tier, trunk.isGoldenGiant, this.state.world.unlockedZone);
 
       if (trunk.onBlock) {
         for (let i = 0; i < count; i++) {
           const seatOnBlock = i === 0 && !hasRoundOnBlock;
-          const qOffset = i - 1;
           this.state.entities.rounds.push({
             id: this.nextEntityId++,
-            x: seatOnBlock ? WORLD.blockPos.x : WORLD.blockPos.x - 0.88,
-            z: seatOnBlock ? WORLD.blockPos.z : WORLD.blockPos.z + 0.32 + qOffset * 0.62,
+            x: WORLD.blockPos.x,
+            z: WORLD.blockPos.z,
             tier: trunk.tier,
             isGoldenGiant: trunk.isGoldenGiant,
-            hp: getRoundMaxHp(trunk.tier),
-            maxHp: getRoundMaxHp(trunk.tier),
+            hp: roundHp,
+            maxHp: roundHp,
             grainAngle: (Math.random() * Math.PI) - Math.PI * 0.5,
             onBlock: seatOnBlock,
             onBlockQueue: !seatOnBlock,
+            popAnim: 0,
           });
         }
+        this._relayoutBlockQueue();
       } else {
         const c = Math.cos(trunk.rotY);
         const s = Math.sin(trunk.rotY);
@@ -1014,11 +1106,12 @@ export class GameController {
             z: trunk.z + s * offset + (Math.random() - 0.5) * 0.25,
             tier: trunk.tier,
             isGoldenGiant: trunk.isGoldenGiant,
-            hp: getRoundMaxHp(trunk.tier),
-            maxHp: getRoundMaxHp(trunk.tier),
+            hp: roundHp,
+            maxHp: roundHp,
             grainAngle: (Math.random() * Math.PI) - Math.PI * 0.5,
             onBlock: false,
             onBlockQueue: false,
+            popAnim: 0,
           });
         }
       }
@@ -1041,7 +1134,16 @@ export class GameController {
 
       const rGy = getGroundElevation(round.x, round.z);
       if (round.hp > 0) {
-        this.events.push({ type: 'axe_hit', kind: 'round', x: round.x, y: rGy + (onBlock ? 0.85 : 0.45), z: round.z, isCrit });
+        this.events.push({
+          type: 'axe_hit',
+          kind: 'round',
+          onBlock,
+          damageRatio: 1 - round.hp / Math.max(1, round.maxHp),
+          x: round.x,
+          y: rGy + (onBlock ? 0.85 : 0.45),
+          z: round.z,
+          isCrit,
+        });
         return { hit: true, split: false, isCrit };
       }
 
@@ -1138,14 +1240,48 @@ export class GameController {
     return { hit: false };
   }
 
+  _getQueuedSlotPosition(slotIdx) {
+    const baseAngle = Math.PI * 0.62;
+    const angle = baseAngle + slotIdx * 0.56;
+    const radius = 1.28;
+    return {
+      x: WORLD.blockPos.x + Math.cos(angle) * radius,
+      z: WORLD.blockPos.z + Math.sin(angle) * radius,
+    };
+  }
+
+  _relayoutBlockQueue() {
+    const queued = this.state.entities.rounds.filter((r) => !r.onBlock && r.onBlockQueue);
+    for (let i = 0; i < queued.length; i++) {
+      const pos = this._getQueuedSlotPosition(i);
+      queued[i].x = pos.x;
+      queued[i].z = pos.z;
+    }
+  }
+
   _advanceBlockQueue() {
     if (this.state.entities.rounds.some((r) => r.onBlock)) return;
-    const queued = this.state.entities.rounds.find((r) => !r.onBlock && r.onBlockQueue);
+    if (this.state.entities.trunks.some((t) => t.onBlock)) return;
+
+    let queued = this.state.entities.rounds.find((r) => !r.onBlock && r.onBlockQueue);
+    if (!queued) {
+      let bestDist = 2.4;
+      for (const r of this.state.entities.rounds) {
+        if (r.onBlock) continue;
+        const d = Math.hypot(r.x - WORLD.blockPos.x, r.z - WORLD.blockPos.z);
+        if (d <= bestDist) {
+          bestDist = d;
+          queued = r;
+        }
+      }
+    }
     if (queued) {
       queued.onBlock = true;
       queued.onBlockQueue = false;
       queued.x = WORLD.blockPos.x;
       queued.z = WORLD.blockPos.z;
+      queued.popAnim = 1.0;
+      this._relayoutBlockQueue();
     }
   }
 
@@ -1373,7 +1509,13 @@ export class GameController {
         const idx = this.state.entities.trunks.findIndex((t) => t.id === target.id);
         if (idx >= 0) {
           const [trunk] = this.state.entities.trunks.splice(idx, 1);
-          p.carryTrunks.push({ tier: trunk.tier, isGoldenGiant: trunk.isGoldenGiant, roundsLeft: trunk.roundsLeft });
+          p.carryTrunks.push({
+            tier: trunk.tier,
+            isGoldenGiant: trunk.isGoldenGiant,
+            roundsLeft: trunk.roundsLeft,
+            hp: trunk.hp,
+            maxHp: trunk.maxHp,
+          });
           this.events.push({ type: 'pickup', item: 'trunk' });
           return { action: 'pickup_trunk' };
         }
@@ -1422,6 +1564,7 @@ export class GameController {
       const trunkData = p.carryTrunks.pop();
       const dropX = placeOnBlock ? WORLD.blockPos.x : p.x + Math.sin(p.yaw) * 1.65;
       const dropZ = placeOnBlock ? WORLD.blockPos.z : p.z + Math.cos(p.yaw) * 1.65;
+      const fallbackHp = getTrunkMaxHp(trunkData.tier, Boolean(trunkData.isGoldenGiant), this.state.world.unlockedZone);
 
       this.state.entities.trunks.push({
         id: this.nextEntityId++,
@@ -1431,8 +1574,8 @@ export class GameController {
         tier: trunkData.tier,
         isGoldenGiant: Boolean(trunkData.isGoldenGiant),
         roundsLeft: trunkData.roundsLeft || getRoundsPerTrunk(trunkData.tier),
-        hp: getTrunkMaxHp(trunkData.tier),
-        maxHp: getTrunkMaxHp(trunkData.tier),
+        hp: trunkData.hp ?? fallbackHp,
+        maxHp: trunkData.maxHp ?? fallbackHp,
         onBlock: placeOnBlock,
       });
       this.events.push({ type: 'drop', item: 'trunk', onBlock: placeOnBlock });
@@ -1443,6 +1586,7 @@ export class GameController {
       const rData = p.carryRounds.pop();
       const dropX = placeOnBlock ? WORLD.blockPos.x : p.x + Math.sin(p.yaw) * 1.35;
       const dropZ = placeOnBlock ? WORLD.blockPos.z : p.z + Math.cos(p.yaw) * 1.35;
+      const fallbackRoundHp = getRoundMaxHp(rData.tier, Boolean(rData.isGoldenGiant), this.state.world.unlockedZone);
 
       this.state.entities.rounds.push({
         id: this.nextEntityId++,
@@ -1450,11 +1594,12 @@ export class GameController {
         z: dropZ,
         tier: rData.tier,
         isGoldenGiant: Boolean(rData.isGoldenGiant),
-        hp: rData.hp ?? getRoundMaxHp(rData.tier),
-        maxHp: rData.maxHp ?? getRoundMaxHp(rData.tier),
+        hp: rData.hp ?? fallbackRoundHp,
+        maxHp: rData.maxHp ?? fallbackRoundHp,
         grainAngle: rData.grainAngle ?? (Math.random() * Math.PI - Math.PI * 0.5),
         onBlock: placeOnBlock,
         onBlockQueue: false,
+        popAnim: placeOnBlock ? 1.0 : 0,
       });
       this.events.push({ type: 'drop', item: 'round', onBlock: placeOnBlock });
       return { action: placeOnBlock ? 'place_round_on_block' : 'drop_round' };
@@ -1492,6 +1637,7 @@ export class GameController {
     const firewoodGain = Math.max(1, Math.round(fuelGain));
 
     this.state.hearth.currentFuel = Math.min(spec.maxFuel, this.state.hearth.currentFuel + fuelGain);
+    this.state.hearth.stokePulseTimer = BALANCE.hearth.stokePulseDurationSec;
     this.state.resources.firewood += firewoodGain;
     this.state.stats.totalFirewoodEarned += firewoodGain;
 
@@ -1664,6 +1810,7 @@ export class GameController {
           const trunkOffset = 1.65;
           const tx = tree.x + Math.cos(tree.fallDir) * trunkOffset;
           const tz = tree.z + Math.sin(tree.fallDir) * trunkOffset;
+          const tMaxHp = getTrunkMaxHp(tree.tier, tree.isGoldenGiant, this.state.world.unlockedZone);
           this.state.entities.trunks.push({
             id: this.nextEntityId++,
             x: tx,
@@ -1672,8 +1819,8 @@ export class GameController {
             tier: tree.tier,
             isGoldenGiant: tree.isGoldenGiant,
             roundsLeft: getRoundsPerTrunk(tree.tier),
-            hp: getTrunkMaxHp(tree.tier),
-            maxHp: getTrunkMaxHp(tree.tier),
+            hp: tMaxHp,
+            maxHp: tMaxHp,
           });
           this.events.push({ type: 'trunk_spawned', x: tx, z: tz });
         }
@@ -1684,11 +1831,18 @@ export class GameController {
           tree.regrowProgress = Math.min(1, Math.max(0, 1 - tree.regrowTimer / regrowInterval));
           if (tree.regrowTimer <= 0) {
             tree.state = 'standing';
+            tree.maxHp = getTreeMaxHp(tree.tier, tree.isGoldenGiant, this.state.world.unlockedZone);
             tree.hp = tree.maxHp;
             tree.fallProgress = 0;
             tree.regrowProgress = 0;
           }
         }
+      }
+    }
+
+    for (const round of this.state.entities.rounds) {
+      if (round.popAnim > 0) {
+        round.popAnim = Math.max(0, round.popAnim - clampedDt * 3.8);
       }
     }
 
@@ -1800,6 +1954,9 @@ export class GameController {
     if (isWaveActive) {
       hearth.heatWaveTimer = Math.max(0, hearth.heatWaveTimer - clampedDt);
     }
+    if (hearth.stokePulseTimer > 0) {
+      hearth.stokePulseTimer = Math.max(0, hearth.stokePulseTimer - clampedDt);
+    }
 
     if (this.state.upgrades.auto_wedge > 0) {
       this.state.automation.wedgeTimer += clampedDt;
@@ -1828,7 +1985,13 @@ export class GameController {
     }
 
     const pTotal = getTotalHeatPower(hearth.stage, this.state.upgrades.heat_output, hearth.currentFuel, this.state.relics);
-    const rTotal = getTotalHeatRadius(hearth.stage, this.state.upgrades.heat_radius, isWaveActive, hearth.currentFuel);
+    const rTotal = getTotalHeatRadius(
+      hearth.stage,
+      this.state.upgrades.heat_radius,
+      isWaveActive,
+      hearth.currentFuel,
+      hearth.stokePulseTimer
+    );
     const waveMult = isWaveActive ? stageSpec.waveMult : 1.0;
 
     this.snowGrid.applyHeatMelt(
@@ -1879,6 +2042,12 @@ export class GameController {
     else if (thawRatio >= 0.18) zone = 2;
     if (zone > this.state.world.unlockedZone) {
       this.state.world.unlockedZone = zone;
+      for (const tree of this.state.entities.trees) {
+        if (tree.isGoldenGiant && tree.state === 'standing' && tree.hp >= tree.maxHp) {
+          tree.maxHp = getTreeMaxHp(tree.tier, true, zone);
+          tree.hp = tree.maxHp;
+        }
+      }
       this.events.push({ type: 'zone_unlocked', zone });
     }
 
