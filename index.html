@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SNOWBOUND HEARTH — 눈에 갇힌 화로</title>
+  <link rel="stylesheet" href="./style.css?v=2" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- 좌상단 초미니멀 Boxless HUD -->
+  <header class="hud-top-left">
+    <div id="hud-thaw-pct" class="thaw-percent">0.00%</div>
+    <div id="hud-zone-label" class="zone-caption">ZONE 1 · 산장 앞마당 &amp; 장작 창고</div>
+    <div class="thin-progress-track">
+      <div id="hud-thaw-fill" class="thin-progress-fill"></div>
+    </div>
+
+    <div class="resource-stack">
+      <div class="res-line">
+        <span class="res-icon" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="#d9a76a">
+            <path d="M3 13l11-9 3 3-11 9H3v-3z"/>
+          </svg>
+        </span>
+        <span id="res-firewood" class="res-value">0</span>
+        <span class="res-name">장작</span>
+      </div>
+
+      <div class="res-line">
+        <span class="res-icon" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="#98a8b8">
+            <path d="M4 6h12l2 4-8 6-8-6 2-4z"/>
+          </svg>
+        </span>
+        <span id="res-scrap-steel" class="res-value">0</span>
+        <span class="res-name">고철 / 강철</span>
+      </div>
+
+      <div class="res-line">
+        <span class="res-icon" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="#ffb703">
+            <path d="M10 2l5 8-5 8-5-8 5-8z"/>
+          </svg>
+        </span>
+        <span id="res-resin" class="res-value">0</span>
+        <span class="res-name">황금 송진</span>
+      </div>
+    </div>
+
+    <div class="hotkey-hints">
+      <div><span class="kbd-tag">TAB</span>단조 / 업그레이드</div>
+      <div><span class="kbd-tag">SPACE</span>폭염 파동 방출</div>
+    </div>
+
+    <div id="hud-aim-status" class="aim-status-line">2등분 절단 조준 중</div>
+  </header>
+
+  <!-- 우상단 단조 드로어 & 사운드 토글 -->
+  <div class="hud-top-right">
+    <button id="btn-toggle-mute" type="button" class="ghost-action-btn">사운드 켜짐</button>
+    <button id="btn-open-forge" type="button" class="ghost-action-btn">단조 · 업그레이드 [TAB]</button>
+  </div>
+
+  <!-- 플로팅 타격/크리티컬 배너 -->
+  <div id="toast-layer" class="toast-layer"></div>
+
+  <!-- 하단 중앙 열원 단계 & 연료/폭염 게이지 -->
+  <section class="hud-bottom-center">
+    <button id="btn-quick-rebuild" type="button" class="quick-rebuild-pill"></button>
+    <div class="hearth-title-row">
+      <span id="hearth-stage-title" class="hearth-stage-name">STAGE 1 · 작은 모닥불</span>
+      <span id="hearth-live-stats" class="hearth-live-stats">반경 3.2m · 화력 1.0</span>
+    </div>
+    <div id="hearth-bar-wrap" class="hearth-bars-clickable" title="폭염 100% 충전 시 클릭 또는 SPACE로 발사">
+      <div class="fuel-bar-track">
+        <div id="hearth-fuel-fill" class="fuel-bar-fill"></div>
+      </div>
+      <div class="wave-bar-track">
+        <div id="hearth-wave-fill" class="wave-bar-fill"></div>
+      </div>
+    </div>
+    <div id="hearth-wave-hint" class="wave-hint-text">모탕의 통나무를 결에 맞춰 쪼개고 커서로 쓸어 화로에 넣으세요</div>
+  </section>
+
+  <!-- 우하단 Milestone 1 십자/피자 분할 즉시 검증 바 -->
+  <div class="proto-split-bar">
+    <span>분할 모드:</span>
+    <button type="button" class="proto-btn is-active" data-proto-split="auto">기본</button>
+    <button type="button" class="proto-btn" data-proto-split="0">[1] 2등분</button>
+    <button type="button" class="proto-btn" data-proto-split="1">[2] 십자 4</button>
+    <button type="button" class="proto-btn" data-proto-split="3">[3] 피자 8</button>
+    <button id="btn-proto-golden" type="button" class="proto-btn">[4] 황금고목</button>
+  </div>
+
+  <!-- 3탭 업그레이드 슬라이드 드로어 -->
+  <aside id="forge-drawer" class="forge-drawer" aria-label="단조 및 업그레이드">
+    <div class="drawer-top-bar">
+      <h2>단조 &amp; 설비 개축</h2>
+      <button id="btn-close-drawer" type="button" class="drawer-close-btn">닫기 [TAB]</button>
+    </div>
+    <div id="drawer-tabs" class="drawer-tabs"></div>
+    <div id="drawer-rebuild-card" class="drawer-rebuild-card" style="display: none;"></div>
+    <div id="drawer-upgrade-list" class="drawer-upgrade-list"></div>
+  </aside>
+
+  <script type="module" src="./src/main.js?v=2"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "snowbound-hearth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SNOWBOUND HEARTH — 3D Matte Low-Poly Survival Incremental Game",
+  "scripts": {
+    "start": "node scripts/dev-server.mjs",
+    "sim": "node test/balance-sim.mjs",
+    "qa": "node test/qa.mjs"
+  }
+}

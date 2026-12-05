@@ -1,0 +1,550 @@
+/* SNOWBOUND HEARTH — Ultra-Minimal Boxless HUD & Forge Drawer Styles */
+:root {
+  --text-main: #f4f7fb;
+  --text-sub: #d0dae6;
+  --amber: #ff922b;
+  --gold: #ffb703;
+  --ice-blue: #9ec5eb;
+  --drawer-bg: rgba(22, 27, 34, 0.88);
+  --drawer-border: rgba(255, 255, 255, 0.12);
+  --shadow-strong: 0 2px 10px rgba(10, 14, 20, 0.78), 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #52657a;
+  font-family: 'Pretendard', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--text-main);
+}
+
+#game-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  cursor: crosshair;
+}
+
+/* 초미니멀 Boxless 좌상단 HUD */
+.hud-top-left {
+  position: fixed;
+  top: 22px;
+  left: 26px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.thaw-percent {
+  font-size: 2.55rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: #ffffff;
+  text-shadow: var(--shadow-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.zone-caption {
+  margin-top: 5px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-sub);
+  text-shadow: var(--shadow-strong);
+}
+
+.thin-progress-track {
+  margin-top: 7px;
+  width: 220px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.thin-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--ice-blue), #ffffff);
+  transition: width 0.2s ease-out;
+}
+
+.resource-stack {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.res-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-shadow: var(--shadow-strong);
+}
+
+.res-icon {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.8));
+}
+
+.res-value {
+  font-size: 1.18rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.res-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-sub);
+  opacity: 0.92;
+}
+
+.hotkey-hints {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: rgba(244, 247, 251, 0.86);
+  text-shadow: var(--shadow-strong);
+}
+
+.kbd-tag {
+  display: inline-block;
+  padding: 1px 5px;
+  margin-right: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.aim-status-line {
+  margin-top: 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #e3ecf5;
+  text-shadow: var(--shadow-strong);
+  transition: color 0.12s ease;
+}
+
+.aim-status-line.is-crit {
+  color: var(--gold);
+}
+
+/* 우상단 미니멀 액션 버튼 */
+.hud-top-right {
+  position: fixed;
+  top: 22px;
+  right: 26px;
+  display: flex;
+  gap: 10px;
+  z-index: 15;
+}
+
+.ghost-action-btn {
+  background: rgba(18, 23, 30, 0.42);
+  backdrop-filter: blur(6px);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 7px 13px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ghost-action-btn:hover {
+  background: rgba(255, 146, 43, 0.28);
+  border-color: var(--amber);
+}
+
+.ghost-action-btn.is-muted {
+  opacity: 0.65;
+}
+
+/* 하단 중앙 열원 & 폭염 바 */
+.hud-bottom-center {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  z-index: 10;
+  width: min(440px, 88vw);
+}
+
+.hearth-title-row {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  text-shadow: var(--shadow-strong);
+  pointer-events: none;
+}
+
+.hearth-stage-name {
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.hearth-live-stats {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-sub);
+}
+
+.hearth-bars-clickable {
+  width: 100%;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fuel-bar-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(15, 20, 26, 0.55);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.fuel-bar-fill {
+  height: 100%;
+  width: 35%;
+  background: linear-gradient(90deg, #ff6b1a, #ffd166);
+  transition: width 0.12s linear;
+}
+
+.wave-bar-track {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.wave-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--gold);
+  transition: width 0.15s ease-out;
+}
+
+.wave-bar-fill.is-ready {
+  background: #fff3b0;
+  box-shadow: 0 0 10px #ffb703;
+}
+
+.wave-bar-fill.is-active {
+  background: #ff5400;
+}
+
+.wave-hint-text {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-sub);
+  text-shadow: var(--shadow-strong);
+  pointer-events: none;
+}
+
+.quick-rebuild-pill {
+  display: none;
+  margin-bottom: 4px;
+  padding: 6px 14px;
+  border-radius: 99px;
+  border: 1px solid var(--gold);
+  background: rgba(255, 183, 3, 0.24);
+  color: #fff6d6;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  text-shadow: var(--shadow-strong);
+}
+
+/* 우하단 Milestone 1 분할 즉시 검증용 미니 바 */
+.proto-split-bar {
+  position: fixed;
+  right: 20px;
+  bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  z-index: 12;
+  font-size: 0.72rem;
+  color: rgba(244, 247, 251, 0.78);
+  text-shadow: var(--shadow-strong);
+}
+
+.proto-btn {
+  background: rgba(16, 20, 26, 0.42);
+  color: #e4ecf5;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  padding: 3px 7px;
+  font-size: 0.71rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.proto-btn.is-active {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: rgba(255, 183, 3, 0.16);
+}
+
+/* 플로팅 크리티컬/이벤트 배너 */
+.toast-layer {
+  position: fixed;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.floating-banner {
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: var(--shadow-strong);
+  animation: floatUpFade 1.35s ease-out forwards;
+}
+
+.floating-banner.is-gold {
+  font-size: 1.22rem;
+  color: var(--gold);
+}
+
+@keyframes floatUpFade {
+  0% { opacity: 0; transform: translateY(10px) scale(0.95); }
+  15% { opacity: 1; transform: translateY(0) scale(1.02); }
+  80% { opacity: 1; transform: translateY(-14px) scale(1); }
+  100% { opacity: 0; transform: translateY(-24px) scale(0.98); }
+}
+
+/* 우측 슬라이드 3탭 업그레이드 드로어 (rgba(22, 27, 34, 0.88)) */
+.forge-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: min(410px, 92vw);
+  height: 100vh;
+  background: var(--drawer-bg);
+  backdrop-filter: blur(10px);
+  border-left: 1px solid var(--drawer-border);
+  transform: translateX(102%);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+}
+
+.forge-drawer.is-open {
+  transform: translateX(0);
+}
+
+.drawer-top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.drawer-top-bar h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.drawer-close-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  border-radius: 5px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 0.78rem;
+}
+
+.drawer-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.drawer-tab-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  color: var(--text-sub);
+  padding: 8px 6px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.drawer-tab-btn span {
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.drawer-tab-btn small {
+  font-size: 0.62rem;
+  opacity: 0.7;
+}
+
+.drawer-tab-btn.is-active {
+  background: rgba(255, 146, 43, 0.2);
+  border-color: var(--amber);
+  color: #ffffff;
+}
+
+.drawer-rebuild-card {
+  border: 1px solid rgba(255, 183, 3, 0.45);
+  background: rgba(255, 183, 3, 0.09);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.rebuild-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.88rem;
+}
+
+.rebuild-badge {
+  font-size: 0.7rem;
+  color: var(--gold);
+  font-weight: 700;
+}
+
+.rebuild-desc {
+  margin: 6px 0;
+  font-size: 0.76rem;
+  color: var(--text-sub);
+  line-height: 1.4;
+}
+
+.rebuild-reqs {
+  font-size: 0.74rem;
+  color: #ffe8a3;
+  margin-bottom: 8px;
+}
+
+.drawer-upgrade-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.upgrade-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.upgrade-info {
+  flex: 1;
+}
+
+.upgrade-title-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+
+.upgrade-lv {
+  font-size: 0.74rem;
+  color: var(--amber);
+  font-weight: 700;
+}
+
+.upgrade-info p {
+  margin: 4px 0 7px;
+  font-size: 0.74rem;
+  color: var(--text-sub);
+  line-height: 1.35;
+}
+
+.upgrade-costs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cost-chip {
+  font-size: 0.71rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.cost-chip.ok {
+  color: #9ef0b8;
+}
+
+.cost-chip.lack {
+  color: #ff9b9b;
+}
+
+.upgrade-buy-btn {
+  background: var(--amber);
+  color: #15191f;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 13px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.upgrade-buy-btn:disabled {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.42);
+  cursor: not-allowed;
+}
