@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md, docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-export const VERSION = '9';
+export const VERSION = '10';
 
 export const PALETTE = Object.freeze({
   // Snow & Soil
@@ -55,8 +55,8 @@ export const PLAYER = Object.freeze({
   reach: 3.8,
   mouseSensitivity: 0.0022,
   worldBound: 41.0,
-  spawnX: 0.4,
-  spawnZ: 3.6,
+  spawnX: 0,
+  spawnZ: 3.4,
   spawnYaw: Math.PI,
   spawnPitch: -0.08,
 });
@@ -64,11 +64,13 @@ export const PLAYER = Object.freeze({
 export const WORLD = Object.freeze({
   gridSegments: 95,       // 95 segments => 96 x 96 = 9,216 vertices
   fieldSize: 88,          // 88m x 88m snowfield
-  hearthPos: { x: -0.8, y: 0, z: 0.6 },
-  blockPos: { x: 2.0, y: 0, z: 1.8 },
-  anvilPos: { x: -2.35, y: 0, z: 1.35 },
-  cabinPos: { x: -6.4, y: 0, z: -2.4 },
-  woodshedPos: { x: 6.2, y: 0, z: 2.6 },
+  hearthPos: { x: 0, y: 0, z: 0 },
+  blockPos: { x: 5.0, y: 0, z: 0.2 },
+  anvilPos: { x: -5.0, y: 0, z: 0.2 },
+  cabinPos: { x: 0, y: 0, z: 7.5 },
+  woodshedPos: { x: 8.6, y: 0, z: 5.6 },
+  yardSafeRadius: 9.5,
+  minTreeSpacing: 4.0,
   bridgePos: { x: 0.2, y: 0, z: -13.5 },
   minePos: { x: -10.5, y: 0, z: -22.5 },
   outpostPos: { x: 10.2, y: 0, z: -21.5 },
@@ -85,8 +87,8 @@ export const WORLD = Object.freeze({
  * 설산 기저 지형 높이 함수 (해빙 후 드러나는 흙바닥 고도)
  */
 export function getGroundElevation(x, z) {
-  const distFromYard = Math.hypot(x - 0.5, z - 1.6);
-  const yardFlatMask = Math.min(1, Math.max(0, (distFromYard - 4.5) / 6.2));
+  const distFromYard = Math.hypot(x, z - 0.8);
+  const yardFlatMask = Math.min(1, Math.max(0, (distFromYard - 7.8) / 5.5));
   const northSlope = z < -1.5 ? Math.pow(Math.min(36, -1.5 - z), 1.12) * 0.105 : 0;
   const sideBowl = Math.pow(Math.abs(x) / 26, 1.8) * 1.35;
   const undulation = 0.14 * Math.sin(x * 0.19) * Math.cos(z * 0.17);

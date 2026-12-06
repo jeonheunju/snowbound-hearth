@@ -18,15 +18,15 @@ import {
   getOverdriveGainPerPiece,
   getBeaconRadius,
   getAutoWedgePeriod,
-} from './data/balance.js?v=9';
+} from './data/balance.js?v=10';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=9';
-import { audio } from './audio.js?v=9';
+} from './data/upgrades.js?v=10';
+import { audio } from './audio.js?v=10';
 
 const UPGRADE_ICONS = Object.freeze({
   axe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-4 4-6-6 4-4z"/><path d="M10 10L4 20"/><path d="M14 4l2-2"/></svg>',

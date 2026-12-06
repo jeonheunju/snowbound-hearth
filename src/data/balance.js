@@ -42,14 +42,14 @@ export const BALANCE = Object.freeze({
   },
 
   chop: {
-    baseTreeHp: 18,
-    treeHpGrowth: 2.9,
-    baseTrunkHp: 10,
-    trunkHpGrowth: 2.6,
+    baseTreeHp: 50,
+    treeHpGrowth: 2.0,
+    baseTrunkHp: 12,
+    trunkHpGrowth: 2.4,
     baseRoundHp: 10,
-    roundHpGrowth: 2.8,
-    goldenBaseTreeHp: 68,
-    goldenTreeZoneGrowth: 1.85,
+    roundHpGrowth: 2.6,
+    goldenBaseTreeHp: 110,
+    goldenTreeZoneGrowth: 1.75,
     goldenBaseTrunkHp: 24,
     goldenTrunkZoneGrowth: 1.75,
     goldenBaseRoundHp: 22,
@@ -61,6 +61,7 @@ export const BALANCE = Object.freeze({
     baseSwingCooldownSec: 0.48,
     swingCooldownSpeedPerLevel: 0.04,
     minSwingCooldownSec: 0.22,
+    swingImpactDelaySec: 0.14,
     baseCritAngleDeg: 18,
     critAnglePerLevelDeg: 2.5,
     maxCritAngleDeg: 40,
@@ -488,21 +489,27 @@ export function calcExponentialCost(baseCost, growth, level = 0) {
 
 /**
  * 1인칭 초기 적설 두께 생성:
- * - 모닥불(-0.8, 0.6), 모탕(2.0, 1.8), 스폰(0.4, 3.6)을 잇는 남측 앞마당 반경은 t=0 이동 자유 (< 0.52m)
- * - 북쪽 z < -1.1 및 외곽 설원은 0.78m 이상 깊은 눈벽(>= 0.72m 물리 차단) 형성
+ * - 열원(0,0), 모탕(5.0,0.2), 강화소(-5.0,0.2), 스폰(0,3.4), 산장(0,7.5)을 잇는 앞마당 및 초기 외곽 소나무 진입로는 t=0 이동 자유 (< 0.58m)
+ * - 북쪽 z < -3.2 및 외곽 설원은 0.78m 이상 깊은 눈벽(>= 0.72m 물리 차단) 형성
  * - Zone 1 -> 2 -> 3 -> 4로 갈수록 0.45m ~ 8.5m로 두꺼워짐
  */
-export function getInitialSnowDepthAt(x, z, hearthX = -0.8, hearthZ = 0.6) {
+export function getInitialSnowDepthAt(x, z, hearthX = 0, hearthZ = 0) {
   const distHearth = Math.hypot(x - hearthX, z - hearthZ);
-  if (distHearth < 1.35) return 0;
+  if (distHearth < 1.55) return 0;
 
-  const distBlock = Math.hypot(x - 2.0, z - 1.8);
-  if (distBlock < 1.05) return 0.04;
+  const distBlock = Math.hypot(x - 5.0, z - 0.2);
+  if (distBlock < 1.5) return 0.04;
 
-  // 앞마당 남동쪽 작업 공간(스폰 ~ 모탕 ~ 첫 소나무 5그루)은 발목~정강이 깊이(< 0.55m)로 열려 있음
-  const distClearing = Math.hypot(x - 0.85, z - 2.55);
-  const clearingWeight = z >= -1.05 && distClearing < 4.7
-    ? Math.max(0, 1 - Math.max(0, distClearing - 2.2) / 2.5)
+  const distAnvil = Math.hypot(x + 5.0, z - 0.2);
+  if (distAnvil < 1.5) return 0.04;
+
+  const distCabinFront = Math.hypot(x, z - 5.2);
+  if (distCabinFront < 1.6) return 0.08;
+
+  // 앞마당 작업 공간(열원 ~ 모탕 ~ 강화소 ~ 산장 ~ 남/동/서 초기 소나무 진입로)은 발목~정강이 깊이(< 0.62m)로 열려 있음
+  const distClearing = Math.hypot(x, z - 2.2);
+  const clearingWeight = z >= -2.0 && distClearing < 12.2
+    ? Math.max(0, 1 - Math.max(0, distClearing - 9.4) / 2.8)
     : 0;
 
   const ridgeNoise =
@@ -511,7 +518,7 @@ export function getInitialSnowDepthAt(x, z, hearthX = -0.8, hearthZ = 0.6) {
 
   let baseDepth = 0.45;
   if (distHearth <= 11.5) {
-    const t = Math.max(0, (distHearth - 1.35) / (11.5 - 1.35));
+    const t = Math.max(0, (distHearth - 1.55) / (11.5 - 1.55));
     baseDepth = 0.48 + t * (1.15 - 0.48);
   } else if (distHearth <= 21.0) {
     const t = (distHearth - 11.5) / (21.0 - 11.5);
@@ -525,13 +532,13 @@ export function getInitialSnowDepthAt(x, z, hearthX = -0.8, hearthZ = 0.6) {
   }
 
   // 북쪽 산문 협곡 쪽은 만년설이 더 두텁게 쌓임
-  const northBoost = z < -1.1 ? Math.min(0.42, (-1.1 - z) * 0.14) : 0;
+  const northBoost = z < -2.6 ? Math.min(0.45, (-2.6 - z) * 0.16) : 0;
   const gateBoost = z < -24 ? Math.min(2.2, (-24 - z) * 0.11) : 0;
 
   const raw = Math.max(0.22, baseDepth + ridgeNoise + northBoost + gateBoost);
   if (clearingWeight > 0) {
-    // 앞마당 내부에서는 최대 0.48m 이하 유지 (물리 장벽 0.72m 미만)
-    const clearingTarget = Math.min(0.46, 0.08 + distClearing * 0.08);
+    // 앞마당 내부에서는 최대 0.56m 이하 유지 (물리 장벽 0.72m 미만)
+    const clearingTarget = Math.min(0.56, 0.08 + distClearing * 0.044);
     return raw * (1 - clearingWeight) + clearingTarget * clearingWeight;
   }
   return raw;

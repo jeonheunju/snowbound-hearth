@@ -658,6 +658,35 @@ class SoundEngine {
     tGain.connect(this.masterGain);
     tap.start(now + 0.015, Math.random() * 0.5, 0.032);
   }
+
+  /**
+   * 10. 도끼 휘두름 바람 가르기 (스윙 시작 시점)
+   */
+  playSwingWhoosh(mode = 'overhead_strike') {
+    this.init();
+    if (!this.ctx || this.muted || !this.whiteNoiseBuffer) return;
+
+    const now = this.ctx.currentTime;
+    const dur = mode === 'horizontal_chop' ? 0.14 : 0.11;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.whiteNoiseBuffer;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(mode === 'horizontal_chop' ? 420 : 540, now);
+    bp.frequency.exponentialRampToValueAtTime(mode === 'horizontal_chop' ? 190 : 240, now + dur);
+    bp.Q.setValueAtTime(1.4, now);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.045);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now + 0.03, Math.random() * 0.4, dur + 0.02);
+  }
 }
 
 export const audio = new SoundEngine();

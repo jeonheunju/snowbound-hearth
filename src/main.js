@@ -3,11 +3,11 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=9';
-import { GameRenderer } from './render.js?v=9';
-import { GameUI } from './ui.js?v=9';
-import { audio } from './audio.js?v=9';
-import { PLAYER } from './config.js?v=9';
+import { GameController } from './game.js?v=10';
+import { GameRenderer } from './render.js?v=10';
+import { GameUI } from './ui.js?v=10';
+import { audio } from './audio.js?v=10';
+import { PLAYER } from './config.js?v=10';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -232,7 +232,9 @@ function animate(now) {
   stokeSoundCooldown = Math.max(0, stokeSoundCooldown - dt);
   const events = game.consumeEvents();
   for (const ev of events) {
-    if (ev.type === 'footstep') {
+    if (ev.type === 'axe_swing_start') {
+      audio.playSwingWhoosh(ev.mode);
+    } else if (ev.type === 'footstep') {
       audio.playFootstep(ev.surface);
     } else if (ev.type === 'axe_hit') {
       if (ev.kind === 'stone' || ev.kind === 'scrap') {
