@@ -3,11 +3,11 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=10';
-import { GameRenderer } from './render.js?v=10';
-import { GameUI } from './ui.js?v=10';
-import { audio } from './audio.js?v=10';
-import { PLAYER } from './config.js?v=10';
+import { GameController } from './game.js?v=11';
+import { GameRenderer } from './render.js?v=11';
+import { GameUI } from './ui.js?v=11';
+import { audio } from './audio.js?v=11';
+import { PLAYER } from './config.js?v=11';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -72,6 +72,10 @@ canvas.addEventListener('mousedown', (e) => {
   audio.init();
 
   if (e.button === 0) {
+    if (game.state.minigame?.active) {
+      game.performPrimarySwing();
+      return;
+    }
     if (document.pointerLockElement !== canvas) {
       requestLock();
       fallbackDragLook = true;
@@ -92,7 +96,7 @@ window.addEventListener('mouseup', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
-  if (ui.drawerOpen || ui.isModalOpen()) return;
+  if (ui.drawerOpen || ui.isModalOpen() || game.state.minigame?.active) return;
   const sens = PLAYER.mouseSensitivity * (ui.mouseSensScale || 1.0);
   if (document.pointerLockElement === canvas) {
     game.rotateLook(-e.movementX * sens, -e.movementY * sens);
@@ -107,7 +111,9 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
     e.preventDefault();
-    if (ui.drawerOpen) {
+    if (game.state.minigame?.active) {
+      game.exitBlockMinigame();
+    } else if (ui.drawerOpen) {
       ui.toggleDrawer(false);
     } else if (ui.settingsModalOpen) {
       ui.toggleSettings(false);
@@ -222,8 +228,8 @@ function animate(now) {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
 
-  // 좌클릭 홀드 시 일정 리듬 자동 연속 스윙 (광클 방지)
-  if (swingHeld && !ui.drawerOpen && !ui.isModalOpen() && game.state.player.swingCooldown <= 0) {
+  // 좌클릭 홀드 시 일정 리듬 자동 연속 스윙 (광클 방지, 탑뷰 미니게임 중 제외)
+  if (swingHeld && !ui.drawerOpen && !ui.isModalOpen() && !game.state.minigame?.active && game.state.player.swingCooldown <= 0) {
     game.performPrimarySwing();
   }
 

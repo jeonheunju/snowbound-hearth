@@ -76,8 +76,14 @@ export const BALANCE = Object.freeze({
     goldenLogResinBase: 8,
     goldenLogResinZoneGrowth: 1.6,
     groundSplitPieces: 2,
-    autoCollectDelaySec: 0.24,
+    pickupDelaySec: 0.7,
+    autoCollectDelaySec: 0.7,
     autoCollectPullDurationSec: 0.22,
+    minigameBaseSpeedRadPerSec: 2.35,
+    minigameSpeedReductionPerCritLv: 0.045,
+    minigameMinSpeedRadPerSec: 1.45,
+    minigameComboStepBonus: 0.15,
+    minigameMaxComboMult: 2.2,
   },
 
   hearth: {
@@ -101,6 +107,10 @@ export const BALANCE = Object.freeze({
     tossIntervalSec: 0.06,
     flareDurationSec: 0.35,
     flareFlameScale: 1.55,
+    feverDurationSec: 8.0,
+    feverAxePowerMult: 1.5,
+    feverCharcoalFuelMult: 1.5,
+    fireboxDoorOpenMinSec: 0.65,
   },
 
   beacon: {
@@ -386,6 +396,28 @@ export function getBlockSwingDamageMult(accuracy = 'normal') {
   if (accuracy === 'crit') return 1.5;
   if (accuracy === 'glance') return BALANCE.chop.offGrainDamageMult;
   return 1.0;
+}
+
+export function getMinigameSweepSpeed(critLevel = 0) {
+  return Math.max(
+    BALANCE.chop.minigameMinSpeedRadPerSec,
+    BALANCE.chop.minigameBaseSpeedRadPerSec - BALANCE.chop.minigameSpeedReductionPerCritLv * Math.max(0, critLevel)
+  );
+}
+
+export function getMinigameComboMult(combo = 0) {
+  return Math.min(
+    BALANCE.chop.minigameMaxComboMult,
+    1 + BALANCE.chop.minigameComboStepBonus * Math.max(0, combo)
+  );
+}
+
+export function getAxeVisualTier(axeLevel = 0) {
+  const lv = Math.max(0, Math.floor(axeLevel));
+  if (lv >= 15) return 3;
+  if (lv >= 8) return 2;
+  if (lv >= 3) return 1;
+  return 0;
 }
 
 export function getCritMultiplier(critLevel = 0, relicIds = []) {

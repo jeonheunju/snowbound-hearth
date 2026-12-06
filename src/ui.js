@@ -18,15 +18,15 @@ import {
   getOverdriveGainPerPiece,
   getBeaconRadius,
   getAutoWedgePeriod,
-} from './data/balance.js?v=10';
+} from './data/balance.js?v=11';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=10';
-import { audio } from './audio.js?v=10';
+} from './data/upgrades.js?v=11';
+import { audio } from './audio.js?v=11';
 
 const UPGRADE_ICONS = Object.freeze({
   axe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-4 4-6-6 4-4z"/><path d="M10 10L4 20"/><path d="M14 4l2-2"/></svg>',
@@ -352,7 +352,9 @@ export class GameUI {
     } else if (ev.type === 'round_split') {
       if (ev.isCrit) {
         const resinTxt = ev.resinDrop > 0 ? ` · 황금 송진 +${ev.resinDrop}` : '';
-        this.spawnBanner(`CRITICAL SPLIT! (${ev.pieceCount}조각${resinTxt})`, true);
+        const comboTxt = ev.combo > 1 ? ` · COMBO x${ev.combo}` : '';
+        const charTxt = ev.isCharcoal ? ' · 숯불 1.5x' : '';
+        this.spawnBanner(`CRITICAL SPLIT! (${ev.pieceCount}조각${comboTxt}${resinTxt}${charTxt})`, true);
       }
     } else if (ev.type === 'prop_collected') {
       if (ev.propType === 'stone') {
@@ -697,10 +699,16 @@ export class GameUI {
     }
     if (this.elResin) this.elResin.textContent = Math.floor(state.resources.resin).toLocaleString();
 
-    // 2. 중앙 크로스헤어 & 컨텍스트 프롬프트 + 깊은 눈벽 차단 힌트
+    // 2. 중앙 크로스헤어 & 컨텍스트 프롬프트 + 탑뷰 미니게임 가이드 + 깊은 눈벽 차단 힌트
     const target = p.targetInfo;
     if (this.elCrosshairDot && this.elCrosshairPrompt) {
-      if (target && target.prompt) {
+      if (state.minigame?.active) {
+        const combo = state.minigame.combo || 0;
+        const comboTxt = combo > 0 ? ` · 콤보 x${combo}` : '';
+        this.elCrosshairDot.classList.add('is-target', 'is-crit');
+        this.elCrosshairPrompt.textContent = `[좌클릭] 빛나는 결에 맞춰 컷${comboTxt} · [E / ESC] 1인칭 복귀`;
+        this.elCrosshairPrompt.classList.add('is-visible', 'is-crit');
+      } else if (target && target.prompt) {
         this.elCrosshairDot.classList.add('is-target');
         this.elCrosshairDot.classList.toggle('is-crit', Boolean(target.critReady));
         this.elCrosshairPrompt.textContent = target.prompt;
@@ -751,12 +759,16 @@ export class GameUI {
     const radiusCleared =
       (state.hearth.radiusClearedRatio || 0) >= BALANCE.hearth.stagnationClearedThreshold && !isWave;
 
+    const feverTimer = p.flameAxeFeverTimer || 0;
     if (this.elHeatVignette) {
-      this.elHeatVignette.classList.toggle('is-ready', heatWaveReady || isWave);
+      this.elHeatVignette.classList.toggle('is-ready', heatWaveReady || isWave || feverTimer > 0);
       this.elHeatVignette.classList.remove('is-stagnant');
     }
     if (this.elActionCallout) {
-      if (heatWaveReady) {
+      if (feverTimer > 0) {
+        this.elActionCallout.textContent = `🔥 화염 도끼 피버 ${feverTimer.toFixed(1)}s — 타격 +50% · 숯불 장작 1.5x`;
+        this.elActionCallout.classList.add('is-visible', 'is-wave');
+      } else if (heatWaveReady) {
         this.elActionCallout.textContent = '[Q] 폭염 파동 준비 완료! — 눈벽을 향해 발사하세요';
         this.elActionCallout.classList.add('is-visible', 'is-wave');
       } else {

@@ -4,16 +4,18 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=10';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=11';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
   getHearthStageSpec,
   getTotalHeatRadius,
+  getCritAngleWindowRad,
+  getAxeVisualTier,
   isCriticalSplit,
   evaluateBlockSwingAccuracy,
-} from './data/balance.js?v=10';
+} from './data/balance.js?v=11';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -112,6 +114,9 @@ export class GameRenderer {
     this.pitchKick = 0;
     this.rollKick = 0;
     this.hearthFlareTimer = 0;
+    this.topViewBlend = 0;
+    this.feverParticleAccum = 0;
+    this.fireboxDoorPivots = {};
     this.normalAccumSec = 0;
     this.steamAccumSec = 0;
     this.emberAccumSec = 0;
@@ -569,12 +574,21 @@ export class GameRenderer {
     const fireboxGlow = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.18), moltenMat);
     fireboxGlow.position.set(0.32, 0.76, 0.74);
     fireboxGlow.rotation.y = 0.4;
-    s3.add(stoveBody, stoveCap, stovePipe, fireboxGlow);
+    const door3Pivot = new THREE.Group();
+    door3Pivot.position.set(0.03, 0.76, 0.87);
+    const door3Panel = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.44, 0.06), castIronMat);
+    door3Panel.position.set(0.32, 0, 0);
+    const door3Handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.08), copperMat);
+    door3Handle.position.set(0.56, 0, 0.04);
+    door3Pivot.add(door3Panel, door3Handle);
+    door3Pivot.rotation.y = 0.4;
+    this.fireboxDoorPivots[3] = { pivot: door3Pivot, baseRotY: 0.4 };
+    s3.add(stoveBody, stoveCap, stovePipe, fireboxGlow, door3Pivot);
     s3.visible = false;
     this.stageMeshes[3] = s3;
     this.hearthRoot.add(s3);
 
-    // Stage 4: 야외 단조 용광로 (벽돌/석재 돔 + 용탕 도가니 + 전용 모루 거점)
+    // Stage 4: 야외 단조 용광로 (벽돌/석재 돔 + 용탕 도가니 + 개폐형 화구 문)
     const s4 = new THREE.Group();
     const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.28, 1.95, 10), stoneMat);
     dome.position.y = 0.98;
@@ -585,9 +599,18 @@ export class GameRenderer {
     const furnaceMouth = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.56, 0.28), moltenMat);
     furnaceMouth.position.set(0.45, 0.65, 1.02);
     furnaceMouth.rotation.y = 0.42;
+    const door4Pivot = new THREE.Group();
+    door4Pivot.position.set(0.09, 0.65, 1.18);
+    const door4Panel = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.58, 0.07), castIronMat);
+    door4Panel.position.set(0.38, 0, 0);
+    const door4Handle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.18, 0.09), copperMat);
+    door4Handle.position.set(0.66, 0, 0.04);
+    door4Pivot.add(door4Panel, door4Handle);
+    door4Pivot.rotation.y = 0.42;
+    this.fireboxDoorPivots[4] = { pivot: door4Pivot, baseRotY: 0.42 };
     const crucible = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.3, 0.48, 8), moltenMat);
     crucible.position.set(1.18, 0.32, 0.55);
-    s4.add(dome, domeChimney, furnaceMouth, crucible);
+    s4.add(dome, domeChimney, furnaceMouth, door4Pivot, crucible);
     s4.visible = false;
     this.stageMeshes[4] = s4;
     this.hearthRoot.add(s4);
@@ -709,10 +732,42 @@ export class GameRenderer {
     const bellyGlow = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.55, 0.28), moltenMat);
     bellyGlow.position.set(0.32, 0.65, 1.12);
     bellyGlow.rotation.y = 0.28;
-    s5.add(boilerTank, boilerDome, pipeRing, pipeSide, gauge, bellyGlow);
+    const door5Pivot = new THREE.Group();
+    door5Pivot.position.set(-0.12, 0.65, 1.28);
+    const door5Panel = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.58, 0.08), castIronMat);
+    door5Panel.position.set(0.45, 0, 0);
+    const door5Handle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.1), copperMat);
+    door5Handle.position.set(0.78, 0, 0.05);
+    door5Pivot.add(door5Panel, door5Handle);
+    door5Pivot.rotation.y = 0.28;
+    this.fireboxDoorPivots[5] = { pivot: door5Pivot, baseRotY: 0.28 };
+    s5.add(boilerTank, boilerDome, pipeRing, pipeSide, gauge, bellyGlow, door5Pivot);
     s5.visible = false;
     this.stageMeshes[5] = s5;
     this.hearthRoot.add(s5);
+
+    // heat_radius 업그레이드 진화용 복사열 반사판 (열원 뒤편 +Z 쪽 반사 패널)
+    this.heatReflectorGroup = new THREE.Group();
+    this.reflectorPanels = [];
+    const refCenter = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.15, 0.1), copperMat);
+    refCenter.position.set(0, 0.72, 1.38);
+    refCenter.castShadow = true;
+    refCenter.visible = false;
+    const refLeft = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.15, 0.1), castIronMat);
+    refLeft.position.set(-1.05, 0.72, 1.18);
+    refLeft.rotation.y = 0.45;
+    refLeft.visible = false;
+    const refRight = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.15, 0.1), castIronMat);
+    refRight.position.set(1.05, 0.72, 1.18);
+    refRight.rotation.y = -0.45;
+    refRight.visible = false;
+    const refCanopy = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.1, 0.95), copperMat);
+    refCanopy.position.set(0, 1.38, 1.08);
+    refCanopy.rotation.x = 0.32;
+    refCanopy.visible = false;
+    this.heatReflectorGroup.add(refCenter, refLeft, refRight, refCanopy);
+    this.reflectorPanels.push(refCenter, refLeft, refRight, refCanopy);
+    this.hearthRoot.add(this.heatReflectorGroup);
 
     this.lastRenderedStage = 1;
 
@@ -750,6 +805,64 @@ export class GameRenderer {
     band.position.y = 0.48;
     block.add(band);
 
+    // split_tier 업그레이드 진화용 모탕 무쇠 쐐기 장치 (3단계)
+    const wedgeLv1 = new THREE.Group();
+    for (const ang of [0, Math.PI * 0.5]) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 1.48), ironBandMat);
+      blade.position.y = 0.63;
+      blade.rotation.y = ang;
+      wedgeLv1.add(blade);
+    }
+    wedgeLv1.visible = false;
+
+    const wedgeLv2 = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 1.62), ironBandMat);
+      arm.position.y = 0.63;
+      arm.rotation.y = (i / 3) * Math.PI;
+      wedgeLv2.add(arm);
+    }
+    wedgeLv2.visible = false;
+
+    const wedgeLv3 = new THREE.Group();
+    const ringTop = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.05, 6, 20), ironBandMat);
+    ringTop.rotation.x = Math.PI * 0.5;
+    ringTop.position.y = 0.64;
+    const archLeft = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.08), ironBandMat);
+    archLeft.position.set(-0.76, 0.72, 0);
+    const archRight = archLeft.clone();
+    archRight.position.set(0.76, 0.72, 0);
+    wedgeLv3.add(ringTop, archLeft, archRight);
+    wedgeLv3.visible = false;
+
+    block.add(wedgeLv1, wedgeLv2, wedgeLv3);
+    this.blockWedgeStages = [wedgeLv1, wedgeLv2, wedgeLv3];
+
+    // 모탕 Z축 탑뷰 '결 회전 컷' 미니게임 오버레이
+    this.minigameOverlayGroup = new THREE.Group();
+    this.minigameOverlayGroup.position.y = 0.90;
+    this.minigameZoneMat = new THREE.MeshBasicMaterial({
+      color: PALETTE.goldenResin,
+      transparent: true,
+      opacity: 0.75,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.minigameZoneA = new THREE.Mesh(new THREE.CircleGeometry(0.42, 16, -0.25, 0.5), this.minigameZoneMat);
+    this.minigameZoneA.rotation.x = -Math.PI * 0.5;
+    this.minigameZoneB = new THREE.Mesh(new THREE.CircleGeometry(0.42, 16, Math.PI - 0.25, 0.5), this.minigameZoneMat);
+    this.minigameZoneB.rotation.x = -Math.PI * 0.5;
+
+    this.minigameGuideLine = new THREE.Mesh(
+      new THREE.BoxGeometry(0.94, 0.018, 0.032),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
+    );
+    this.minigameGuideLine.position.y = 0.012;
+    this.minigameOverlayGroup.add(this.minigameZoneA, this.minigameZoneB, this.minigameGuideLine);
+    this.minigameOverlayGroup.visible = false;
+    this._minigameZoneWidthRad = 0;
+    block.add(this.minigameOverlayGroup);
+
     this.scene.add(block);
   }
 
@@ -767,18 +880,30 @@ export class GameRenderer {
     this.camera.add(this.axeViewGroup);
 
     const handleMat = this._matteMat(0x7c5333, { roughness: 0.88 });
-    this.axeBladeMat = this._matteMat(PALETTE.steelRefined, { roughness: 0.78, metalness: 0.16 });
-    this.axeSteelMat = this._matteMat(0xb2c4d6, { roughness: 0.68, metalness: 0.22 });
+    this.axeBladeMat = this._matteMat(PALETTE.steelRefined, { roughness: 0.82, metalness: 0.14 });
+    this.axeIronMat = this._matteMat(0x98aab8, { roughness: 0.72, metalness: 0.22 });
+    this.axeSteelMat = this._matteMat(0xc4d6e8, { roughness: 0.62, metalness: 0.28 });
     this.axeForgedMat = this._matteMat(0xffa94d, {
-      roughness: 0.55,
-      metalness: 0.24,
+      roughness: 0.48,
+      metalness: 0.28,
       emissive: 0xff6b1a,
-      emissiveIntensity: 0.55,
+      emissiveIntensity: 0.68,
+    });
+    this.axeFeverMat = this._matteMat(0xffe066, {
+      roughness: 0.35,
+      metalness: 0.24,
+      emissive: 0xff5a00,
+      emissiveIntensity: 1.45,
     });
 
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.62, 7), handleMat);
     handle.position.set(0, 0.18, 0);
     this.axeViewGroup.add(handle);
+
+    this.axeBandMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.09, 7), this.axeSteelMat);
+    this.axeBandMesh.position.set(0, 0.35, 0);
+    this.axeBandMesh.visible = false;
+    this.axeViewGroup.add(this.axeBandMesh);
 
     const axeHand = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.088, 0.078), gloveMat);
     axeHand.position.set(0, 0.02, 0.01);
@@ -817,15 +942,26 @@ export class GameRenderer {
       ]
     );
     carryTrunkMesh.rotation.x = Math.PI * 0.5;
+    const ropeMat = this._matteMat(0x9c7b52, { roughness: 0.92 });
     const trunkRightHand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.11), gloveMat);
     trunkRightHand.position.set(-0.08, -0.10, -0.12);
     const trunkLeftHand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.11), gloveMat);
     trunkLeftHand.position.set(-0.20, -0.14, -0.30);
-    this.trunkViewGroup.add(carryTrunkMesh, trunkRightHand, trunkLeftHand);
+    this.trunkRopeMesh = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.022, 6, 12), ropeMat);
+    this.trunkRopeMesh.position.set(0, 0, -0.18);
+    this.trunkRopeMesh.visible = false;
+    this.sledRunnerGroup = new THREE.Group();
+    const runnerL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 1.05), this.axeSteelMat);
+    runnerL.position.set(-0.14, -0.17, 0);
+    const runnerR = runnerL.clone();
+    runnerR.position.set(0.14, -0.17, 0);
+    this.sledRunnerGroup.add(runnerL, runnerR);
+    this.sledRunnerGroup.visible = false;
+    this.trunkViewGroup.add(carryTrunkMesh, trunkRightHand, trunkLeftHand, this.trunkRopeMesh, this.sledRunnerGroup);
     this.trunkViewGroup.visible = false;
     this.camera.add(this.trunkViewGroup);
 
-    // 3. 좌측 팔 땔감 다발 뷰모델 (carry_wood — 최대 6조각 시각적 누적)
+    // 3. 좌측 팔 땔감 다발 뷰모델 (carry_wood — 최대 6조각 시각적 누적 + haul_capacity 밧줄 진화)
     this.bundleViewGroup = new THREE.Group();
     this.bundleViewGroup.position.set(-0.44, -0.41, -0.54);
     this.bundleViewGroup.rotation.set(0.25, 0.45, -0.18);
@@ -850,6 +986,10 @@ export class GameRenderer {
       this.bundleViewGroup.add(m);
       this.bundleWedgeMeshes.push(m);
     }
+    this.bundleRopeMesh = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.018, 6, 12), ropeMat);
+    this.bundleRopeMesh.position.set(0, 0.06, 0);
+    this.bundleRopeMesh.visible = false;
+    this.bundleViewGroup.add(this.bundleRopeMesh);
     this.bundleViewGroup.visible = false;
     this.camera.add(this.bundleViewGroup);
 
@@ -872,7 +1012,10 @@ export class GameRenderer {
     const roundRightHand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.09, 0.10), gloveMat);
     roundRightHand.position.set(0.16, -0.02, 0.03);
     roundRightHand.rotation.z = -0.25;
-    this.roundViewGroup.add(carryRoundMesh, roundLeftHand, roundRightHand);
+    this.roundRopeMesh = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.018, 6, 12), ropeMat);
+    this.roundRopeMesh.rotation.x = Math.PI * 0.5;
+    this.roundRopeMesh.visible = false;
+    this.roundViewGroup.add(carryRoundMesh, roundLeftHand, roundRightHand, this.roundRopeMesh);
     this.roundViewGroup.visible = false;
     this.camera.add(this.roundViewGroup);
   }
@@ -946,6 +1089,13 @@ export class GameRenderer {
       emissive: PALETTE.goldenResin,
       emissiveIntensity: 0.42,
     });
+    this.pieceCharcoalMat = this._matteMat(0x4a2a1a, {
+      roughness: 0.92,
+      metalness: 0.04,
+      vertexColors: true,
+      emissive: PALETTE.fireMid,
+      emissiveIntensity: 0.72,
+    });
 
     this.woodPoolMeshes = [];
     for (let i = 0; i < WORLD.pools.maxWoodPieces; i++) {
@@ -1002,6 +1152,21 @@ export class GameRenderer {
     this.shockwaveMesh.visible = false;
     this.scene.add(this.shockwaveMesh);
     this.shockwaveAnim = { active: false, progress: 0, maxRadius: 8 };
+
+    // [Q] 폭염 파동 부채꼴 화염 열풍 콘
+    this.heatConeMat = new THREE.MeshBasicMaterial({
+      color: 0xff8c24,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.heatConeMesh = new THREE.Mesh(new THREE.CircleGeometry(1.0, 24, -0.68, 1.36), this.heatConeMat);
+    this.heatConeMesh.rotation.x = -Math.PI * 0.5;
+    this.heatConeMesh.position.set(WORLD.hearthPos.x, 0.34, WORLD.hearthPos.z);
+    this.heatConeMesh.visible = false;
+    this.scene.add(this.heatConeMesh);
+    this.heatConeAnim = { active: false, progress: 0, maxRadius: 10, dirAngle: 0 };
   }
 
   spawnParticle(opts) {
@@ -1543,7 +1708,9 @@ export class GameRenderer {
         if (mesh.geometry !== this.wedgeGeometries[gk]) {
           mesh.geometry = this.wedgeGeometries[gk];
         }
-        mesh.material = wp.isCrit || wp.isGolden ? this.pieceCritMat : this.pieceNormalMat;
+        mesh.material = wp.isCharcoal
+          ? this.pieceCharcoalMat
+          : (wp.isCrit || wp.isGolden ? this.pieceCritMat : this.pieceNormalMat);
         mesh.visible = true;
         mesh.position.set(wp.x, wp.y, wp.z);
         mesh.rotation.set(wp.rotX, wp.rotY, wp.rotZ);
@@ -1732,13 +1899,14 @@ export class GameRenderer {
     } else if (ev.type === 'piece_stoked') {
       this.hearthFlareTimer = BALANCE.hearth.flareDurationSec;
       const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
+      const stg = this.game.state.hearth.stage;
       for (let i = 0; i < 14; i++) {
         const ang = Math.random() * Math.PI * 2;
         const spd = 0.6 + Math.random() * 2.2;
         this.spawnParticle({
           x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.5,
-          y: hGy + 0.75,
-          z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.5,
+          y: hGy + (stg >= 3 ? 0.72 : 0.75),
+          z: WORLD.hearthPos.z + (stg >= 3 ? 0.72 : 0) + (Math.random() - 0.5) * 0.4,
           vx: Math.cos(ang) * spd,
           vy: 2.6 + Math.random() * 3.0,
           vz: Math.sin(ang) * spd,
@@ -1747,6 +1915,22 @@ export class GameRenderer {
           maxLife: 0.75,
           color: ev.isCrit ? PALETTE.goldenResin : (i % 2 === 0 ? PALETTE.fireCore : PALETTE.fireMid),
         });
+      }
+      if (stg >= 3) {
+        for (let i = 0; i < 8; i++) {
+          this.spawnParticle({
+            x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.4,
+            y: hGy + (stg >= 5 ? 3.2 : 3.05),
+            z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.4,
+            vx: (Math.random() - 0.5) * 1.1,
+            vy: 2.4 + Math.random() * 1.8,
+            vz: (Math.random() - 0.5) * 1.1,
+            gravity: 0.35,
+            scale: 1.1,
+            maxLife: 1.1,
+            color: i % 2 === 0 ? PALETTE.fireMid : 0x8f9aa6,
+          });
+        }
       }
       if (this.elWorldFloatLayer) {
         if (this.worldFloaters.length >= 24) {
@@ -1766,7 +1950,83 @@ export class GameRenderer {
           maxLife: 0.95,
         });
       }
-    } else if (ev.type === 'heat_wave_triggered' || ev.type === 'canister_exploded') {
+    } else if (ev.type === 'firebox_closed') {
+      const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
+      const chimY = ev.stage >= 5 ? 3.25 : 3.05;
+      for (let i = 0; i < 16; i++) {
+        this.spawnParticle({
+          x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.38,
+          y: hGy + chimY,
+          z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.38,
+          vx: (Math.random() - 0.5) * 1.4,
+          vy: 2.2 + Math.random() * 2.0,
+          vz: (Math.random() - 0.5) * 1.4,
+          gravity: 0.25,
+          scale: i % 3 === 0 ? 0.85 : 1.35,
+          maxLife: 1.25,
+          color: i % 3 === 0 ? PALETTE.fireMid : 0x5c6670,
+        });
+      }
+    } else if (ev.type === 'heat_wave_triggered') {
+      this.pitchKick = -0.075;
+      this.shockwaveAnim.active = true;
+      this.shockwaveAnim.progress = 0;
+      this.shockwaveAnim.maxRadius = ev.radius * 1.25;
+      const sx = ev.originX ?? WORLD.hearthPos.x;
+      const sz = ev.originZ ?? WORLD.hearthPos.z;
+      const sGy = getGroundElevation(sx, sz);
+      this.shockwaveMesh.position.set(sx, sGy + 0.35, sz);
+      this.shockwaveMesh.visible = true;
+
+      // 부채꼴 화염 열풍 콘 전개
+      if (this.heatConeMesh) {
+        this.heatConeAnim.active = true;
+        this.heatConeAnim.progress = 0;
+        this.heatConeAnim.maxRadius = ev.radius * 1.15;
+        this.heatConeAnim.dirAngle = ev.dirAngle ?? 0;
+        this.heatConeMesh.position.set(sx, sGy + 0.36, sz);
+        this.heatConeMesh.rotation.z = -(ev.dirAngle ?? 0);
+        this.heatConeMesh.visible = true;
+      }
+
+      // 지면 대량 수증기 폭발
+      for (let i = 0; i < 54; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const rDist = 1.2 + Math.random() * (ev.radius * 0.65);
+        const spd = 2.0 + Math.random() * 3.8;
+        this.spawnParticle({
+          x: sx + Math.cos(ang) * rDist,
+          y: sGy + 0.28,
+          z: sz + Math.sin(ang) * rDist,
+          vx: Math.cos(ang) * spd,
+          vy: 1.8 + Math.random() * 2.8,
+          vz: Math.sin(ang) * spd,
+          gravity: 0.35,
+          scale: 1.35 + Math.random() * 0.6,
+          maxLife: 1.05,
+          color: i % 3 === 0 ? 0xf2f7fc : 0xdce6f2,
+        });
+      }
+
+      // 부채꼴 화염 열풍 불티 분사
+      const dir = ev.dirAngle ?? 0;
+      for (let i = 0; i < 45; i++) {
+        const spread = dir + (Math.random() - 0.5) * 1.25;
+        const spd = 6.5 + Math.random() * 7.5;
+        this.spawnParticle({
+          x: sx + Math.cos(spread) * 0.6,
+          y: sGy + 0.55 + Math.random() * 0.4,
+          z: sz + Math.sin(spread) * 0.6,
+          vx: Math.cos(spread) * spd,
+          vy: 0.8 + Math.random() * 2.2,
+          vz: Math.sin(spread) * spd,
+          gravity: -2.2,
+          scale: 1.05 + Math.random() * 0.45,
+          maxLife: 0.82,
+          color: i % 2 === 0 ? PALETTE.fireCore : PALETTE.fireMid,
+        });
+      }
+    } else if (ev.type === 'canister_exploded') {
       this.pitchKick = -0.07;
       this.shockwaveAnim.active = true;
       this.shockwaveAnim.progress = 0;
@@ -1831,9 +2091,12 @@ export class GameRenderer {
       }
       this.worldFloaters.length = 0;
       this.hearthFlareTimer = 0;
+      this.topViewBlend = 0;
       this.lastRenderedStage = -1;
       this.shockwaveAnim.active = false;
       this.shockwaveMesh.visible = false;
+      if (this.heatConeAnim) this.heatConeAnim.active = false;
+      if (this.heatConeMesh) this.heatConeMesh.visible = false;
       this.syncSnowMesh(true);
     }
   }
@@ -1858,10 +2121,42 @@ export class GameRenderer {
       if (Math.abs(this.rollKick) < 0.0004) this.rollKick = 0;
     }
 
-    this.camera.position.set(p.x, p.y + PLAYER.eyeHeight + bobY, p.z);
-    this.camera.rotation.y = p.yaw - Math.PI;
-    this.camera.rotation.x = p.pitch + this.pitchKick;
-    this.camera.rotation.z = this.rollKick;
+    // 1인칭 카메라 vs 모탕 Z축 탑뷰 미니게임 카메라 부드러운 보간
+    const mgActive = Boolean(this.game.state.minigame?.active);
+    const targetBlend = mgActive ? 1 : 0;
+    this.topViewBlend += (targetBlend - this.topViewBlend) * Math.min(1, dt * 11);
+    if (Math.abs(this.topViewBlend - targetBlend) < 0.002) {
+      this.topViewBlend = targetBlend;
+    }
+
+    const fpsX = p.x;
+    const fpsY = p.y + PLAYER.eyeHeight + bobY;
+    const fpsZ = p.z;
+    const fpsRotY = p.yaw - Math.PI;
+    const fpsRotX = p.pitch + this.pitchKick;
+    const fpsRotZ = this.rollKick;
+
+    if (this.topViewBlend > 0.001) {
+      const bGy = getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z);
+      const topX = WORLD.blockPos.x;
+      const topY = bGy + 2.38;
+      const topZ = WORLD.blockPos.z + 0.14;
+      const b = this.topViewBlend;
+      this.camera.position.set(
+        fpsX + (topX - fpsX) * b,
+        fpsY + (topY - fpsY) * b,
+        fpsZ + (topZ - fpsZ) * b
+      );
+      const yawDiff = Math.atan2(Math.sin(0 - fpsRotY), Math.cos(0 - fpsRotY));
+      this.camera.rotation.y = fpsRotY + yawDiff * b;
+      this.camera.rotation.x = fpsRotX + (-1.47 - fpsRotX) * b;
+      this.camera.rotation.z = fpsRotZ * (1 - b);
+    } else {
+      this.camera.position.set(fpsX, fpsY, fpsZ);
+      this.camera.rotation.y = fpsRotY;
+      this.camera.rotation.x = fpsRotX;
+      this.camera.rotation.z = fpsRotZ;
+    }
 
     // 도끼 2종 스윙 모션:
     // - horizontal_chop (서 있는 나무): 우측 옆구리에서 대각선 가로 후려치기
@@ -1971,7 +2266,8 @@ export class GameRenderer {
         : (p.carryFirewood.length > 0 ? 'carry_wood' : 'axe')
     );
 
-    const showAxe = vmState !== 'carry_log';
+    const hideForTopView = this.topViewBlend > 0.25;
+    const showAxe = !hideForTopView && vmState !== 'carry_log';
     this.axeViewGroup.visible = showAxe;
     if (showAxe) {
       this.axeViewGroup.position.set(
@@ -1982,39 +2278,82 @@ export class GameRenderer {
       this.axeViewGroup.rotation.set(swingRotX - 0.10, swingRotY - 0.14, swingRotZ + 0.14);
     }
 
+    // 강화 단계별 도끼 4단계 외형 진화 + 8초 화염 도끼 피버
     const st = this.game.state;
+    const axeTier = getAxeVisualTier(st.upgrades.axe_power);
+    const isFever = (p.flameAxeFeverTimer || 0) > 0;
     let bladeMat = this.axeBladeMat;
-    if (st.hearth.stage >= 5 || st.upgrades.axe_power >= 8) {
+    if (isFever) {
+      bladeMat = this.axeFeverMat;
+    } else if (axeTier >= 3 || st.hearth.stage >= 5) {
       bladeMat = this.axeForgedMat;
-    } else if (st.hearth.stage >= 4 || st.upgrades.axe_power >= 3) {
+    } else if (axeTier >= 2 || st.hearth.stage >= 4) {
       bladeMat = this.axeSteelMat;
+    } else if (axeTier >= 1) {
+      bladeMat = this.axeIronMat;
     }
+    const headScale = 1 + axeTier * 0.08 + (isFever ? 0.06 : 0);
+    this.axeHeadMesh.scale.setScalar(headScale);
+    if (this.axeEdgeMesh) this.axeEdgeMesh.scale.setScalar(headScale);
     this.axeHeadMesh.material = bladeMat;
     if (this.axeEdgeMesh) this.axeEdgeMesh.material = bladeMat;
+    if (this.axeBandMesh) {
+      this.axeBandMesh.visible = axeTier >= 1;
+      this.axeBandMesh.material = bladeMat;
+    }
     if (this.axeWingMesh) {
-      this.axeWingMesh.visible = st.upgrades.split_tier >= 2 || st.hearth.stage >= 4;
+      this.axeWingMesh.visible = axeTier >= 2 || st.upgrades.split_tier >= 2 || st.hearth.stage >= 4;
       this.axeWingMesh.material = bladeMat;
     }
 
-    // 원목/토막 운반 전용 포즈 (carry_log 상태에서는 도끼 숨김)
-    const carryTrunk = vmState === 'carry_log' && p.carryTrunks.length > 0;
-    const carryRound = vmState === 'carry_log' && !carryTrunk && (p.carryRounds?.length || 0) > 0;
+    // 화염 도끼 피버 중 날 주변 불꽃 파티클 방출
+    if (isFever && showAxe) {
+      this.feverParticleAccum += dt;
+      if (this.feverParticleAccum >= 0.045) {
+        this.feverParticleAccum = 0;
+        const tipWorld = new THREE.Vector3(0, 0.46, -0.14);
+        this.axeViewGroup.localToWorld(tipWorld);
+        this.spawnParticle({
+          x: tipWorld.x + (Math.random() - 0.5) * 0.06,
+          y: tipWorld.y + (Math.random() - 0.5) * 0.06,
+          z: tipWorld.z + (Math.random() - 0.5) * 0.06,
+          vx: (Math.random() - 0.5) * 0.7,
+          vy: 0.9 + Math.random() * 0.9,
+          vz: (Math.random() - 0.5) * 0.7,
+          gravity: 0.4,
+          scale: 0.42,
+          maxLife: 0.34,
+          color: Math.random() < 0.5 ? PALETTE.fireCore : PALETTE.fireMid,
+        });
+      }
+    }
+
+    // 원목/토막 운반 전용 포즈 + haul_capacity 밧줄·썰매 진화
+    const haulLv = st.upgrades.haul_capacity || 0;
+    const carryTrunk = !hideForTopView && vmState === 'carry_log' && p.carryTrunks.length > 0;
+    const carryRound = !hideForTopView && vmState === 'carry_log' && !carryTrunk && (p.carryRounds?.length || 0) > 0;
     this.trunkViewGroup.visible = carryTrunk;
     if (carryTrunk) {
       this.trunkViewGroup.position.set(0.46 + bobX * 0.9, -0.30 + bobY * 1.1, -0.48);
+      if (this.trunkRopeMesh) this.trunkRopeMesh.visible = haulLv >= 2;
+      if (this.sledRunnerGroup) this.sledRunnerGroup.visible = haulLv >= 4;
     }
     if (this.roundViewGroup) {
       this.roundViewGroup.visible = carryRound;
       if (carryRound) {
         this.roundViewGroup.position.set(bobX * 0.65, -0.38 + bobY * 0.85, -0.50);
+        if (this.roundRopeMesh) this.roundRopeMesh.visible = haulLv >= 2;
       }
     }
 
-    // 땔감 다발 뷰모델 (carry_wood 상태 전용)
-    const woodCnt = vmState === 'carry_wood' ? p.carryFirewood.length : 0;
+    // 땔감 다발 뷰모델 (carry_wood 상태 전용 + haul_capacity 크기·밧줄 진화)
+    const woodCnt = !hideForTopView && vmState === 'carry_wood' ? p.carryFirewood.length : 0;
     this.bundleViewGroup.visible = woodCnt > 0;
     if (woodCnt > 0) {
+      const bundleScale = 0.82 + Math.min(0.32, haulLv * 0.05);
+      this.bundleViewGroup.scale.setScalar(bundleScale);
       this.bundleViewGroup.position.set(-0.44 + bobX * 0.7, -0.41 + bobY * 0.8, -0.54);
+      if (this.bundleRopeMesh) this.bundleRopeMesh.visible = haulLv >= 2;
       for (let i = 0; i < this.bundleWedgeMeshes.length; i++) {
         this.bundleWedgeMeshes[i].visible = i < woodCnt;
       }
@@ -2046,6 +2385,55 @@ export class GameRenderer {
     }
     if (this.anvilGroup) {
       this.anvilGroup.visible = true;
+    }
+
+    // Stage 3~5 화구 문(Firebox Door) 개폐 각도 보간
+    const doorOpen = (state.hearth.fireboxDoorTimer || 0) > 0;
+    for (const sKey of [3, 4, 5]) {
+      const dInfo = this.fireboxDoorPivots[sKey];
+      if (!dInfo) continue;
+      const targetRot = doorOpen && stage === sKey ? dInfo.baseRotY - 1.45 : dInfo.baseRotY;
+      dInfo.pivot.rotation.y += (targetRot - dInfo.pivot.rotation.y) * Math.min(1, clampedDt * 16);
+    }
+
+    // heat_radius 업그레이드 복사열 반사판 3D 진화
+    if (this.reflectorPanels) {
+      const hrLv = state.upgrades.heat_radius || 0;
+      this.reflectorPanels[0].visible = hrLv >= 1;
+      this.reflectorPanels[1].visible = hrLv >= 3;
+      this.reflectorPanels[2].visible = hrLv >= 3;
+      this.reflectorPanels[3].visible = hrLv >= 6;
+    }
+
+    // split_tier 업그레이드 모탕 쐐기 장치 3D 진화
+    if (this.blockWedgeStages) {
+      const spLv = state.upgrades.split_tier || 0;
+      this.blockWedgeStages[0].visible = spLv >= 1;
+      this.blockWedgeStages[1].visible = spLv >= 2;
+      this.blockWedgeStages[2].visible = spLv >= 3;
+    }
+
+    // 모탕 Z축 탑뷰 '결 회전 컷' 가이드 오버레이 동기화
+    if (this.minigameOverlayGroup) {
+      const mg = state.minigame;
+      const seated = mg?.active ? state.entities.rounds.find((r) => r.onBlock) : null;
+      this.minigameOverlayGroup.visible = Boolean(seated);
+      if (seated) {
+        const winRad = getCritAngleWindowRad(state.upgrades.crit_mastery);
+        if (Math.abs(winRad - this._minigameZoneWidthRad) > 0.005) {
+          this._minigameZoneWidthRad = winRad;
+          this.minigameZoneA.geometry.dispose();
+          this.minigameZoneB.geometry.dispose();
+          this.minigameZoneA.geometry = new THREE.CircleGeometry(0.43, 18, -winRad * 0.5, winRad);
+          this.minigameZoneB.geometry = new THREE.CircleGeometry(0.43, 18, Math.PI - winRad * 0.5, winRad);
+        }
+        this.minigameZoneA.rotation.z = -seated.grainAngle;
+        this.minigameZoneB.rotation.z = -seated.grainAngle;
+        this.minigameGuideLine.rotation.y = -mg.guideAngle;
+        const onZone = isCriticalSplit(mg.guideAngle, seated.grainAngle, state.upgrades.crit_mastery);
+        this.minigameZoneMat.color.setHex(onZone ? 0xfff3b0 : PALETTE.goldenResin);
+        this.minigameZoneMat.opacity = onZone ? 0.92 : 0.65;
+      }
     }
     if (this.gateIceWallMesh && this.gateIceWallMat) {
       const iceRatio = state.world.gateIceRatio ?? 1.0;
@@ -2167,7 +2555,7 @@ export class GameRenderer {
     this._syncDynamicEntities();
     this.syncCameraAndViewmodels(clampedDt);
 
-    // 5. 폭염/폭발 충격파 링 갱신
+    // 5. 폭염/폭발 충격파 링 & 부채꼴 화염 열풍 갱신
     if (this.shockwaveAnim.active) {
       this.shockwaveAnim.progress += clampedDt * 1.45;
       if (this.shockwaveAnim.progress >= 1) {
@@ -2177,6 +2565,17 @@ export class GameRenderer {
         const pr = this.shockwaveAnim.progress;
         this.shockwaveMesh.scale.setScalar(0.8 + pr * this.shockwaveAnim.maxRadius);
         this.shockwaveMat.opacity = (1 - pr) * 0.72;
+      }
+    }
+    if (this.heatConeAnim && this.heatConeAnim.active) {
+      this.heatConeAnim.progress += clampedDt * 1.35;
+      if (this.heatConeAnim.progress >= 1) {
+        this.heatConeAnim.active = false;
+        this.heatConeMesh.visible = false;
+      } else {
+        const pr = this.heatConeAnim.progress;
+        this.heatConeMesh.scale.setScalar(0.6 + pr * this.heatConeAnim.maxRadius);
+        this.heatConeMat.opacity = (1 - pr) * 0.52;
       }
     }
 

@@ -24,6 +24,8 @@ import {
   isCriticalSplit,
   evaluateBlockSwingAccuracy,
   getBlockSwingDamageMult,
+  getMinigameSweepSpeed,
+  getMinigameComboMult,
   getFuelPerPiece,
   getResinDrop,
   getHearthStageSpec,
@@ -37,9 +39,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=10';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=10';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=10';
+} from './data/balance.js?v=11';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=11';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=11';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 
@@ -71,6 +73,7 @@ export function createInitialState() {
       swingCooldown: 0,
       pendingSwing: null,    // { timer, duration, mode, targetKind, targetId, yaw }
       viewmodelState: 'axe', // 'axe' | 'carry_log' | 'carry_wood'
+      flameAxeFeverTimer: 0,
       targetInfo: null,      // 크로스헤어가 조준 중인 대상 정보
       snowBlockedTimer: 0,
       walkCycleDist: 0,
@@ -84,9 +87,20 @@ export function createInitialState() {
       heatWaveTimer: 0,
       heatWaveDirAngle: -Math.PI * 0.5,
       stokePulseTimer: 0,
+      fireboxDoorTimer: 0,
+      fireboxWasOpen: false,
       yardStonesCollected: 0,
       radiusClearedRatio: 0,
       beacons: [],
+    },
+
+    // 모탕 Z축 탑뷰 '결 회전 컷' 미니게임 상태
+    minigame: {
+      active: false,
+      roundId: null,
+      guideAngle: 0,
+      combo: 0,
+      lastResult: null,
     },
 
     // 월드 실물 엔티티
@@ -738,6 +752,12 @@ export class GameController {
     if (p.snowBlockedTimer > 0) {
       p.snowBlockedTimer = Math.max(0, p.snowBlockedTimer - dt);
     }
+    if (this.state.minigame.active) {
+      p.vx = 0;
+      p.vz = 0;
+      this._syncViewmodelState();
+      return;
+    }
 
     // 입력 방향 계산 (yaw 기준)
     const fx = Math.sin(p.yaw);
@@ -934,7 +954,7 @@ export class GameController {
           accuracy,
           critReady,
           dist: tRound,
-          prompt: `[좌클릭] 모탕 위 땔감 ${pieces}등분 분할 (HP ${Math.ceil(roundOnBlock.hp)}/${Math.ceil(roundOnBlock.maxHp)} · ${grainLabel})`,
+          prompt: `[좌클릭] ${pieces}등분 분할 · [E] 탑뷰 정밀 분할 (HP ${Math.ceil(roundOnBlock.hp)}/${Math.ceil(roundOnBlock.maxHp)} · ${grainLabel})`,
         };
       }
     } else if (p.carryRounds && p.carryRounds.length > 0) {
@@ -1096,6 +1116,9 @@ export class GameController {
    */
   performPrimarySwing(opts = {}) {
     const p = this.state.player;
+    if (this.state.minigame.active) {
+      return this.performBlockMinigameCut();
+    }
     if (p.carryTrunks.length > 0 || (p.carryRounds && p.carryRounds.length > 0)) {
       this.events.push({
         type: 'axe_bounce',
@@ -1177,7 +1200,9 @@ export class GameController {
     }
 
     const steelTier = this.state.hearth.stage >= 4 ? 1 : 0;
-    const damage = getAxePower(this.state.upgrades.axe_power, steelTier, this.state.relics);
+    const isFever = p.flameAxeFeverTimer > 0;
+    const baseDamage = getAxePower(this.state.upgrades.axe_power, steelTier, this.state.relics);
+    const damage = baseDamage * (isFever ? BALANCE.hearth.feverAxePowerMult : 1.0);
 
     if (!target || target.kind === 'hearth' || target.kind === 'hearth_rebuild' || target.kind === 'forge_station' || target.kind === 'smelt' || target.kind === 'block' || target.kind === 'block_reject' || target.kind === 'woodPiece' || target.kind === 'drop_hint') {
       this.events.push({ type: 'axe_whiff' });
@@ -1309,7 +1334,8 @@ export class GameController {
       if (idx >= 0) this.state.entities.rounds.splice(idx, 1);
 
       const pieceCount = getSplitPieces(this.getActiveSplitLevel());
-      const fuelPerPiece = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, true, this.state.relics);
+      const baseFuelPerPiece = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, true, this.state.relics);
+      const fuelPerPiece = baseFuelPerPiece * (isFever ? BALANCE.hearth.feverCharcoalFuelMult : 1.0);
       const resinDrop = getResinDrop(round.tier, isCrit, round.isGoldenGiant, this.state.world.unlockedZone, this.state.relics);
       if (resinDrop > 0) {
         this.state.resources.resin += resinDrop;
@@ -1328,14 +1354,14 @@ export class GameController {
           this.state.entities.woodPieces.shift();
         }
         const midAngle = p.yaw + stepAngle * (i + 0.5);
-        const speed = (2.1 + Math.random() * 1.2) * (isCrit ? 1.2 : 1.0);
+        const speed = (2.3 + Math.random() * 1.25) * (isCrit ? 1.2 : 1.0);
         this.state.entities.woodPieces.push({
           id: this.nextEntityId++,
           x: originX + Math.cos(midAngle) * 0.14,
           y: originY,
           z: originZ + Math.sin(midAngle) * 0.14,
           vx: Math.cos(midAngle) * speed,
-          vy: 2.5 + Math.random() * 1.2,
+          vy: 3.1 + Math.random() * 1.25,
           vz: Math.sin(midAngle) * speed,
           rotX: 0,
           rotY: midAngle,
@@ -1345,6 +1371,7 @@ export class GameController {
           fuel: fuelPerPiece,
           isCrit,
           isGolden: round.isGoldenGiant,
+          isCharcoal: isFever,
           age: 0,
           state: 'ground',
         });
@@ -1359,6 +1386,7 @@ export class GameController {
         isCrit,
         isGlance,
         accuracy,
+        isCharcoal: isFever,
         isGolden: round.isGoldenGiant,
         onBlock: true,
         resinDrop,
@@ -1366,7 +1394,7 @@ export class GameController {
         y: originY,
         z: originZ,
       });
-      return { hit: true, split: true, pieceCount, isCrit, isGlance, accuracy, resinDrop, onBlock: true };
+      return { hit: true, split: true, pieceCount, isCrit, isGlance, isCharcoal: isFever, accuracy, resinDrop, onBlock: true };
     }
 
     if (target.kind === 'prop') {
@@ -1622,15 +1650,188 @@ export class GameController {
   }
 
   /**
-   * [E] / [우클릭] 컨텍스트 상호작용 (집기 / 모탕 올리기 / 내려놓기 / 열원 투입 / 개축)
+   * 모탕 Z축 탑뷰 '결 회전 컷' 미니게임 진입 / 종료 / 원클릭 분할
+   */
+  enterBlockMinigame() {
+    const roundOnBlock = this.state.entities.rounds.find((r) => r.onBlock);
+    if (!roundOnBlock) return false;
+    this.state.minigame.active = true;
+    this.state.minigame.roundId = roundOnBlock.id;
+    this.state.minigame.guideAngle = 0;
+    this.state.minigame.combo = 0;
+    this.state.minigame.lastResult = null;
+    this.state.player.pendingSwing = null;
+    this.events.push({ type: 'minigame_enter', roundId: roundOnBlock.id });
+    return true;
+  }
+
+  exitBlockMinigame() {
+    if (!this.state.minigame.active) return false;
+    this.state.minigame.active = false;
+    this.state.minigame.roundId = null;
+    this.state.minigame.combo = 0;
+    this.events.push({ type: 'minigame_exit' });
+    return true;
+  }
+
+  performBlockMinigameCut() {
+    const mg = this.state.minigame;
+    const p = this.state.player;
+    if (!mg.active || p.swingCooldown > 0) return null;
+
+    const round = this.state.entities.rounds.find((r) => r.onBlock);
+    if (!round) {
+      this.exitBlockMinigame();
+      return null;
+    }
+
+    p.swingCooldown = 0.22;
+    const isCrit = isCriticalSplit(mg.guideAngle, round.grainAngle, this.state.upgrades.crit_mastery);
+    const isFever = p.flameAxeFeverTimer > 0;
+
+    let pieceCount = BALANCE.chop.groundSplitPieces; // 2등분 기본 분할 (빗나가도 스트레스 없이 분할)
+    let comboMult = 1.0;
+    if (isCrit) {
+      mg.combo += 1;
+      comboMult = getMinigameComboMult(mg.combo);
+      pieceCount = Math.max(4, getSplitPieces(this.getActiveSplitLevel()));
+    } else {
+      mg.combo = 0;
+    }
+
+    const idx = this.state.entities.rounds.indexOf(round);
+    if (idx >= 0) this.state.entities.rounds.splice(idx, 1);
+
+    const baseFuel = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, true, this.state.relics);
+    const fuelPerPiece = baseFuel * comboMult * (isFever ? BALANCE.hearth.feverCharcoalFuelMult : 1.0);
+    const resinDrop = isCrit
+      ? Math.max(1, getResinDrop(round.tier, true, round.isGoldenGiant, this.state.world.unlockedZone, this.state.relics))
+      : 0;
+    if (resinDrop > 0) {
+      this.state.resources.resin += resinDrop;
+    }
+
+    this.state.stats.totalLogsSplit += 1;
+    if (isCrit) this.state.stats.totalCrits += 1;
+
+    const stepAngle = (Math.PI * 2) / pieceCount;
+    const originX = WORLD.blockPos.x;
+    const originZ = WORLD.blockPos.z;
+    const originY = getGroundElevation(originX, originZ) + 0.92;
+
+    for (let i = 0; i < pieceCount; i++) {
+      if (this.state.entities.woodPieces.length >= WORLD.pools.maxWoodPieces) {
+        this.state.entities.woodPieces.shift();
+      }
+      const midAngle = mg.guideAngle + stepAngle * (i + 0.5);
+      const speed = (2.35 + Math.random() * 1.2) * (isCrit ? 1.22 : 1.0);
+      this.state.entities.woodPieces.push({
+        id: this.nextEntityId++,
+        x: originX + Math.cos(midAngle) * 0.14,
+        y: originY,
+        z: originZ + Math.sin(midAngle) * 0.14,
+        vx: Math.cos(midAngle) * speed,
+        vy: 3.15 + Math.random() * 1.2,
+        vz: Math.sin(midAngle) * speed,
+        rotX: 0,
+        rotY: midAngle,
+        rotZ: 0,
+        pieceCount,
+        tier: round.tier,
+        fuel: fuelPerPiece,
+        isCrit,
+        isGolden: round.isGoldenGiant,
+        isCharcoal: isFever,
+        age: 0,
+        state: 'ground',
+      });
+    }
+
+    mg.lastResult = { isCrit, combo: mg.combo, comboMult, pieceCount, resinDrop, timer: 1.1 };
+
+    this._advanceBlockQueue();
+    const nextRound = this.state.entities.rounds.find((r) => r.onBlock);
+    if (nextRound) {
+      mg.roundId = nextRound.id;
+    } else {
+      this.exitBlockMinigame();
+    }
+
+    this.events.push({
+      type: 'round_split',
+      pieceCount,
+      isCrit,
+      isGlance: false,
+      accuracy: isCrit ? 'crit' : 'normal',
+      isCharcoal: isFever,
+      combo: mg.combo,
+      comboMult,
+      isGolden: round.isGoldenGiant,
+      onBlock: true,
+      resinDrop,
+      x: originX,
+      y: originY,
+      z: originZ,
+    });
+
+    return {
+      hit: true,
+      split: true,
+      minigameCut: true,
+      isCrit,
+      combo: mg.combo,
+      comboMult,
+      pieceCount,
+      resinDrop,
+      isCharcoal: isFever,
+    };
+  }
+
+  getHearthFeedTarget(stage = this.state.hearth.stage) {
+    const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
+    if (stage === 3) {
+      return { x: WORLD.hearthPos.x + 0.32, y: hGy + 0.76, z: WORLD.hearthPos.z + 0.74, arc: 0.55 };
+    }
+    if (stage === 4) {
+      return { x: WORLD.hearthPos.x + 0.45, y: hGy + 0.65, z: WORLD.hearthPos.z + 1.02, arc: 0.55 };
+    }
+    if (stage >= 5) {
+      return { x: WORLD.hearthPos.x + 0.32, y: hGy + 0.65, z: WORLD.hearthPos.z + 1.12, arc: 0.55 };
+    }
+    return { x: WORLD.hearthPos.x, y: hGy + 0.36, z: WORLD.hearthPos.z, arc: 1.22 };
+  }
+
+  /**
+   * [E] / [우클릭] 컨텍스트 상호작용 (집기 / 모탕 올리기 / 탑뷰 미니게임 / 내려놓기 / 열원 투입 / 개축)
    */
   performInteract() {
+    if (this.state.minigame.active) {
+      this.exitBlockMinigame();
+      return { action: 'exit_minigame' };
+    }
+
     const p = this.state.player;
     const target = this.updateTargetRaycast();
 
-    // 1. 열원에 들고 있는 땔감 던져 넣기 (0.06s 간격 포물선 연속 투척)
+    // 0. 모탕 위 토막 앞에서 [E] -> Z축 탑뷰 정밀 분할 미니게임 진입
+    if (target && target.kind === 'round' && target.onBlock) {
+      if (this.enterBlockMinigame()) {
+        return { action: 'enter_minigame' };
+      }
+    }
+
+    // 1. 열원에 들고 있는 땔감 던져 넣기 (화구 문 열림 + 화구 정중앙 포물선 연속 투척)
     if (target && target.kind === 'hearth' && p.carryFirewood.length > 0) {
       const batch = p.carryFirewood.splice(0, p.carryFirewood.length);
+      const feedTarget = this.getHearthFeedTarget(this.state.hearth.stage);
+      const totalThrowDur = batch.length * BALANCE.hearth.tossIntervalSec + 0.45;
+      this.state.hearth.fireboxDoorTimer = Math.max(
+        this.state.hearth.fireboxDoorTimer || 0,
+        BALANCE.hearth.fireboxDoorOpenMinSec,
+        totalThrowDur
+      );
+      this.state.hearth.fireboxWasOpen = true;
+
       batch.forEach((piece, idx) => {
         const delayFactor = (idx * BALANCE.hearth.tossIntervalSec) / 0.28;
         this.state.entities.woodPieces.push({
@@ -1649,16 +1850,21 @@ export class GameController {
           fuel: piece.fuel,
           isCrit: piece.isCrit,
           isGolden: piece.isGolden,
+          isCharcoal: Boolean(piece.isCharcoal),
           age: 0,
           state: 'tossed',
           tossT: -delayFactor,
           tossStartX: p.x + Math.sin(p.yaw) * 0.45,
           tossStartY: p.y + 0.92,
           tossStartZ: p.z + Math.cos(p.yaw) * 0.45,
+          targetX: feedTarget.x,
+          targetY: feedTarget.y,
+          targetZ: feedTarget.z,
+          arcHeight: feedTarget.arc,
         });
       });
       this._syncViewmodelState();
-      this.events.push({ type: 'firewood_tossed', count: batch.length });
+      this.events.push({ type: 'firewood_tossed', count: batch.length, stage: this.state.hearth.stage });
       return { action: 'feed_hearth', count: batch.length };
     }
 
@@ -1823,7 +2029,13 @@ export class GameController {
         const d = Math.hypot(wp.x - p.x, wp.z - p.z);
         if (d <= pickupR) {
           this.state.entities.woodPieces.splice(i, 1);
-          p.carryFirewood.push({ tier: wp.tier, fuel: wp.fuel, isCrit: wp.isCrit, isGolden: wp.isGolden });
+          p.carryFirewood.push({
+            tier: wp.tier,
+            fuel: wp.fuel,
+            isCrit: wp.isCrit,
+            isGolden: wp.isGolden,
+            isCharcoal: Boolean(wp.isCharcoal),
+          });
           picked++;
         }
       }
@@ -1879,6 +2091,7 @@ export class GameController {
     hearth.overdriveGauge = 0;
     hearth.heatWaveTimer = spec.waveDuration;
     hearth.heatWaveDirAngle = dirAngle;
+    this.state.player.flameAxeFeverTimer = BALANCE.hearth.feverDurationSec;
 
     const pTotal = getTotalHeatPower(hearth.stage, this.state.upgrades.heat_output, hearth.currentFuel, this.state.relics);
     const rTotal = getTotalHeatRadius(hearth.stage, this.state.upgrades.heat_radius, true, hearth.currentFuel);
@@ -1903,6 +2116,11 @@ export class GameController {
       type: 'heat_wave_triggered',
       dirAngle,
       radius: rTotal * 1.15,
+      originX: WORLD.hearthPos.x,
+      originZ: WORLD.hearthPos.z,
+      playerX: this.state.player.x,
+      playerZ: this.state.player.z,
+      feverDuration: BALANCE.hearth.feverDurationSec,
     });
     return true;
   }
@@ -2003,14 +2221,31 @@ export class GameController {
     // 1. 1인칭 플레이어 이동 & 눈벽 충돌
     this.updatePlayer(clampedDt, input);
 
-    // 1-1. 예약된 도끼 스윙 임팩트 프레임 동기화 판정
+    // 1-1. 예약된 도끼 스윙 임팩트 프레임 동기화 판정 & 화염 도끼 피버 / 미니게임 가이드 회전
     const swingOwner = this.state.player;
+    if (swingOwner.flameAxeFeverTimer > 0) {
+      swingOwner.flameAxeFeverTimer = Math.max(0, swingOwner.flameAxeFeverTimer - clampedDt);
+    }
     if (swingOwner.pendingSwing) {
       swingOwner.pendingSwing.timer -= clampedDt;
       if (swingOwner.pendingSwing.timer <= 0) {
         const pending = swingOwner.pendingSwing;
         swingOwner.pendingSwing = null;
         this._resolveSwingImpact(pending);
+      }
+    }
+
+    const mg = this.state.minigame;
+    if (mg.lastResult && mg.lastResult.timer > 0) {
+      mg.lastResult.timer = Math.max(0, mg.lastResult.timer - clampedDt);
+    }
+    if (mg.active) {
+      const roundOnBlock = this.state.entities.rounds.find((r) => r.onBlock);
+      if (!roundOnBlock) {
+        this.exitBlockMinigame();
+      } else {
+        mg.roundId = roundOnBlock.id;
+        mg.guideAngle = (mg.guideAngle + getMinigameSweepSpeed(this.state.upgrades.crit_mastery) * clampedDt) % (Math.PI * 2);
       }
     }
 
@@ -2097,9 +2332,13 @@ export class GameController {
           continue;
         }
         const t = wp.tossT;
-        wp.x = wp.tossStartX + (hearthX - wp.tossStartX) * t;
-        wp.z = wp.tossStartZ + (hearthZ - wp.tossStartZ) * t;
-        wp.y = wp.tossStartY + (hearthY - wp.tossStartY) * t + Math.sin(t * Math.PI) * 0.95;
+        const tx = wp.targetX ?? hearthX;
+        const ty = wp.targetY ?? hearthY;
+        const tz = wp.targetZ ?? hearthZ;
+        const arc = wp.arcHeight ?? 0.95;
+        wp.x = wp.tossStartX + (tx - wp.tossStartX) * t;
+        wp.z = wp.tossStartZ + (tz - wp.tossStartZ) * t;
+        wp.y = wp.tossStartY + (ty - wp.tossStartY) * t + Math.sin(t * Math.PI) * arc;
         wp.rotX += 11 * clampedDt;
         wp.rotZ += 8 * clampedDt;
         continue;
@@ -2115,7 +2354,9 @@ export class GameController {
               fuel: wp.fuel,
               isCrit: wp.isCrit,
               isGolden: wp.isGolden,
+              isCharcoal: Boolean(wp.isCharcoal),
             });
+            this._syncViewmodelState();
             this.events.push({ type: 'pickup', item: 'firewood', count: 1 });
           }
           continue;
@@ -2141,10 +2382,10 @@ export class GameController {
 
         if (wp.y <= groundY) {
           wp.y = groundY;
-          if (Math.abs(wp.vy) > 1.2) {
-            wp.vy = -wp.vy * 0.3;
-            wp.vx *= 0.55;
-            wp.vz *= 0.55;
+          if (Math.abs(wp.vy) > 1.0) {
+            wp.vy = -wp.vy * 0.36;
+            wp.vx *= 0.62;
+            wp.vz *= 0.62;
           } else {
             wp.vy = 0;
             wp.vx = 0;
@@ -2153,8 +2394,8 @@ export class GameController {
         }
       }
 
-      // pickupRadius(초기 2.2m) 이내로 걸어가면 포물선을 그리며 팔/바구니로 자동 수거
-      if (wp.age >= BALANCE.chop.autoCollectDelaySec && (p.carryFirewood.length + pullingCount) < firewoodCap) {
+      // 0.7초 수거 유예 시간 후 pickupRadius 이내에서 포물선 자동 수거
+      if (wp.age >= BALANCE.chop.pickupDelaySec && (p.carryFirewood.length + pullingCount) < firewoodCap) {
         const dPlayer = Math.hypot(wp.x - p.x, wp.z - p.z);
         if (dPlayer <= pickupRadius) {
           wp.state = 'pulling';
@@ -2219,7 +2460,7 @@ export class GameController {
         }
       }
 
-      if (sh.age >= BALANCE.chop.autoCollectDelaySec) {
+      if (sh.age >= BALANCE.chop.pickupDelaySec) {
         const dPlayer = Math.hypot(sh.x - p.x, sh.z - p.z);
         if (dPlayer <= shardPullRadius) {
           sh.state = 'pulling';
@@ -2231,8 +2472,15 @@ export class GameController {
       }
     }
 
-    // 4. 열원 연소 · 자동 설비(자동 쐐기/레일 수레) · 비콘 보조 해빙 · SnowGrid 실시간 해빙
+    // 4. 열원 연소 · 화구 문 타이머 · 자동 설비(자동 쐐기/레일 수레) · 비콘 보조 해빙 · SnowGrid 실시간 해빙
     const hearth = this.state.hearth;
+    if (hearth.fireboxDoorTimer > 0) {
+      hearth.fireboxDoorTimer = Math.max(0, hearth.fireboxDoorTimer - clampedDt);
+      if (hearth.fireboxDoorTimer <= 0 && hearth.fireboxWasOpen) {
+        hearth.fireboxWasOpen = false;
+        this.events.push({ type: 'firebox_closed', stage: hearth.stage });
+      }
+    }
     const stageSpec = getHearthStageSpec(hearth.stage);
     hearth.currentFuel = Math.max(0, hearth.currentFuel - getFuelBurnRate(hearth.stage) * clampedDt);
 
@@ -2378,6 +2626,7 @@ export class GameController {
         this.state.entities.mineralShards = [];
       }
       this.state.player.pendingSwing = null;
+      this.state.minigame = { ...fresh.minigame };
       for (const tk of this.state.entities.trunks) {
         delete tk.onBlock;
       }

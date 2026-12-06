@@ -4,8 +4,9 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=10';
+import { GameController } from '../src/game.js?v=11';
 import {
+  BALANCE,
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
   getInitialSnowDepthAt,
@@ -15,10 +16,13 @@ import {
   getSmeltRecipe,
   getTreeMaxHp,
   getRoundMaxHp,
+  getAxeVisualTier,
+  getMinigameSweepSpeed,
+  getMinigameComboMult,
   evaluateBlockSwingAccuracy,
-} from '../src/data/balance.js?v=10';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=10';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=10';
+} from '../src/data/balance.js?v=11';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=11';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=11';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -78,6 +82,7 @@ function swingAndImpact(game) {
     pieceCount: splitEv?.pieceCount,
     isCrit: Boolean(splitEv?.isCrit || hitEv?.isCrit),
     isGlance: Boolean(splitEv?.isGlance || hitEv?.isGlance),
+    isCharcoal: Boolean(splitEv?.isCharcoal),
     collected: Boolean(propEv),
   };
 }
@@ -215,9 +220,11 @@ function runQA() {
   const finishSplit = swingAndImpact(game);
   assert.ok(finishSplit?.split && finishSplit?.isCrit, 'Aligned strike finished round with Critical Split');
 
-  // 4. 자동 수거(Auto-Collect) 확인 & carry_wood 뷰모델 전환 검증
+  // 4. 0.7초 수거 유예 시간 & 자동 수거(Auto-Collect) 확인 & carry_wood 뷰모델 전환 검증
+  stepSim(game, 0.35);
+  assert.equal(st.player.carryFirewood.length, 0, 'Pickup delayed during 0.7s bounce grace window');
   stepSim(game, 1.0);
-  assert.ok(st.player.carryFirewood.length >= 2, `Auto-collect pulled ground woodPieces without pressing E (carried=${st.player.carryFirewood.length})`);
+  assert.ok(st.player.carryFirewood.length >= 2, `Auto-collect pulled ground woodPieces after 0.7s delay (carried=${st.player.carryFirewood.length})`);
   assert.equal(st.player.viewmodelState, 'carry_wood', 'Viewmodel switched to carry_wood when carrying firewood');
 
   // 남은 바닥 토막 정리 후 두 번째 소나무 벌목 -> 현장 토막내기 -> 토막 [E] 운반 -> 모탕 위 8등분 크리티컬 검증
@@ -361,7 +368,7 @@ function runQA() {
     }
   }
   assert.ok(scrapCollected && scrap0.collected, 'Scrap vein broken by axe');
-  stepSim(game, 1.0);
+  stepSim(game, 1.3);
   assert.ok(st.resources.scrap > 0, 'Scrap mineralShards auto-collected and credited');
 
   // 11. Stage 3 주철 난로 + 비콘 & Stage 4 용광로 + 강철 주괴 제련 + 모루 [E] 제련
@@ -571,7 +578,7 @@ function runQA() {
     swingAndImpact(game);
   }
   assert.equal(stone0.collected, true, 'Granite stone shattered by axe swings');
-  stepSim(game, 1.0);
+  stepSim(game, 1.3);
   assert.equal(game.state.hearth.yardStonesCollected, 1, 'Stone shards auto-collected to yardStonesCollected');
 
   // 19. Batch B: 1단계 3D 강화소 [E] 상호작용 · 남은 설원 면적(m2) 감소 · 업그레이드 메타 검증
@@ -595,6 +602,87 @@ function runQA() {
     assert.ok(u.icon && u.icon.length > 0, `Upgrade ${u.id} has icon`);
     assert.ok(u.desc.length <= 15, `Upgrade ${u.id} desc concise <= 15 chars (${u.desc.length}: ${u.desc})`);
   }
+
+  // 20. Batch 2: 탑뷰 '결 회전 컷' 미니게임 · 화구 문 개폐 · 4단계 도끼 진화 · 폭염 8초 피버 검증
+  assert.equal(BALANCE.chop.pickupDelaySec, 0.7, 'Pickup delay configured to 0.7s');
+  assert.deepEqual(
+    [getAxeVisualTier(0), getAxeVisualTier(3), getAxeVisualTier(8), getAxeVisualTier(15)],
+    [0, 1, 2, 3],
+    'Axe visual evolution tiers resolve at Lv 0/3/8/15'
+  );
+  assert.ok(getMinigameSweepSpeed(5) < getMinigameSweepSpeed(0), 'crit_mastery stabilizes minigame guide speed');
+  assert.ok(getMinigameComboMult(2) > 1.2, 'Minigame combo multiplier scales upward');
+
+  game.setPrototypeSplitOverride(3); // 8등분
+  game.state.entities.rounds = [
+    { id: game.nextEntityId++, x: WORLD.blockPos.x, z: WORLD.blockPos.z, tier: 1, isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 0.4, onBlock: true, onBlockQueue: false },
+    { id: game.nextEntityId++, x: WORLD.blockPos.x + 1.1, z: WORLD.blockPos.z, tier: 1, isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 1.0, onBlock: false, onBlockQueue: true },
+  ];
+  game.state.player.x = WORLD.blockPos.x - 1.3;
+  game.state.player.z = WORLD.blockPos.z;
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.85);
+  assert.equal(game.performInteract()?.action, 'enter_minigame', '[E] on seated round enters top-view minigame');
+  assert.equal(game.state.minigame.active, true);
+
+  stepSim(game, 0.25);
+  assert.ok(game.state.minigame.guideAngle > 0, 'Minigame guide line rotates');
+
+  // 결 구간 적중 -> 1방 8등분 폭발 + 콤보 + 송진 보너스 + 다음 토막 연속 진행
+  game.state.minigame.guideAngle = 0.4;
+  game.state.player.swingCooldown = 0;
+  const resinBeforeMg = game.state.resources.resin;
+  const mgCritRes = game.performPrimarySwing();
+  assert.equal(mgCritRes?.minigameCut, true);
+  assert.equal(mgCritRes?.isCrit, true);
+  assert.equal(mgCritRes?.combo, 1);
+  assert.equal(mgCritRes?.pieceCount, 8);
+  assert.ok(game.state.resources.resin > resinBeforeMg, 'Minigame crit grants Golden Resin');
+  assert.equal(game.state.minigame.active, true, 'Minigame stays active for queued round');
+
+  // 결에서 빗나감 -> 실패 막힘 없이 2등분 기본 분할 후 토막 없으면 자동 복귀
+  game.state.minigame.guideAngle = 1.0 + Math.PI * 0.5;
+  game.state.player.swingCooldown = 0;
+  const mgMissRes = game.performPrimarySwing();
+  assert.equal(mgMissRes?.isCrit, false);
+  assert.equal(mgMissRes?.pieceCount, 2, 'Off-grain miss still splits into 2 pieces without blocking');
+  assert.equal(game.state.minigame.active, false, 'Minigame auto-exits when chopping block empties');
+
+  // Stage 3 화구 문 개폐 & 화구 좌표 포물선 투척 & 8초 화염 도끼 피버 검증
+  game.state.hearth.stage = 3;
+  game.state.hearth.overdriveGauge = 100;
+  game.state.hearth.heatWaveTimer = 0;
+  assert.equal(game.triggerHeatWave(), true, '[Q] Heat Wave triggered at Stage 3');
+  assert.equal(game.state.player.flameAxeFeverTimer, 8.0, '8s Flame Axe Fever activated');
+
+  const feverTree = game.state.entities.trees[2];
+  feverTree.state = 'standing';
+  feverTree.hp = 50;
+  feverTree.maxHp = 50;
+  game.state.player.x = feverTree.x - 1.4;
+  game.state.player.z = feverTree.z;
+  lookAt(game, feverTree.x, feverTree.z, getGroundElevation(feverTree.x, feverTree.z) + 1.1);
+  swingAndImpact(game);
+  assert.equal(feverTree.hp, 35, 'Flame Axe Fever deals +50% tree damage (15 dmg)');
+
+  game.state.entities.rounds = [
+    { id: game.nextEntityId++, x: WORLD.blockPos.x, z: WORLD.blockPos.z, tier: 1, isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 0, onBlock: true },
+  ];
+  game.state.player.x = WORLD.blockPos.x;
+  game.state.player.z = WORLD.blockPos.z - 1.35;
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.85);
+  const feverSplit = swingAndImpact(game);
+  assert.equal(feverSplit?.isCharcoal, true, 'Fever split creates charcoal firewood');
+
+  game.state.player.carryFirewood = [{ tier: 1, fuel: 6, isCrit: false, isGolden: false, isCharcoal: true }];
+  game.state.player.x = WORLD.hearthPos.x + 1.5;
+  game.state.player.z = WORLD.hearthPos.z + 1.3;
+  lookAt(game, WORLD.hearthPos.x, WORLD.hearthPos.z, getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z) + 0.7);
+  game.consumeEvents();
+  assert.equal(game.performInteract()?.action, 'feed_hearth');
+  assert.ok(game.state.hearth.fireboxDoorTimer > 0, 'Stage 3 firebox door opens on feed_hearth');
+  stepSim(game, 1.0);
+  const doorClosedEv = game.consumeEvents().some((e) => e.type === 'firebox_closed');
+  assert.equal(doorClosedEv, true, 'Firebox door closed event emitted after throw completes');
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),
