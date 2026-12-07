@@ -19,15 +19,16 @@ import {
   getBeaconRadius,
   getAutoWedgePeriod,
   getMinigameComboMult,
-} from './data/balance.js?v=15';
+  getBellowsMeltMultiplier,
+} from './data/balance.js?v=16';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=15';
-import { audio } from './audio.js?v=15';
+} from './data/upgrades.js?v=16';
+import { audio } from './audio.js?v=16';
 
 const UPGRADE_ICONS = Object.freeze({
   axe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-4 4-6-6 4-4z"/><path d="M10 10L4 20"/><path d="M14 4l2-2"/></svg>',
@@ -423,6 +424,14 @@ export class GameUI {
       if (this.drawerOpen) this.renderDrawer();
     } else if (ev.type === 'zone_unlocked') {
       this.spawnBanner(`ZONE ${ev.zone} 해금!`, true);
+    } else if (ev.type === 'bellows_pumped') {
+      if (!ev.triggered) {
+        this.showCrosshairFeedback(`풀무질 (${ev.pumpCount}/${BALANCE.hearth.bellowsRequiredPumps})`);
+      }
+    } else if (ev.type === 'bellows_overburn_start') {
+      this.spawnBanner('백열 연소 발동! 10초간 해빙 속도 2.0배', true, 3600);
+    } else if (ev.type === 'bellows_blocked') {
+      this.showCrosshairFeedback('연료 20% 이상일 때 풀무질 가능');
     } else if (ev.type === 'heat_wave_triggered') {
       this.spawnBanner('HEAT WAVE! 폭염 충격파 방출', true);
     } else if (ev.type === 'beacon_placed') {
@@ -749,7 +758,9 @@ export class GameUI {
         const queuedCnt = state.entities.rounds.filter((r) => !r.onBlock && r.onBlockQueue).length;
         const queueTxt = queuedCnt > 0 ? ` · 대기 ${queuedCnt}개` : '';
         this.elCrosshairDot.classList.add('is-target', 'is-crit');
-        this.elCrosshairPrompt.textContent = state.minigame.refillTimer > 0
+        this.elCrosshairPrompt.textContent = state.minigame.exitTimer > 0
+          ? `토막 분할 완료${comboTxt}`
+          : state.minigame.refillTimer > 0
           ? `다음 토막 모탕에 세팅 중...${comboTxt}${queueTxt} · [E / ESC] 1인칭 복귀`
           : `[좌클릭] 빛나는 결에 맞춰 컷${comboTxt}${queueTxt} · [E / ESC] 1인칭 복귀`;
         this.elCrosshairPrompt.classList.add('is-visible', 'is-crit');
@@ -805,12 +816,17 @@ export class GameUI {
       (state.hearth.radiusClearedRatio || 0) >= BALANCE.hearth.stagnationClearedThreshold && !isWave;
 
     const feverTimer = p.flameAxeFeverTimer || 0;
+    const bellowsTimer = state.hearth.bellowsTimer || 0;
+    const isOverburn = bellowsTimer > 0;
     if (this.elHeatVignette) {
-      this.elHeatVignette.classList.toggle('is-ready', heatWaveReady || isWave || feverTimer > 0);
+      this.elHeatVignette.classList.toggle('is-ready', heatWaveReady || isWave || feverTimer > 0 || isOverburn);
       this.elHeatVignette.classList.remove('is-stagnant');
     }
     if (this.elActionCallout) {
-      if (feverTimer > 0) {
+      if (isOverburn) {
+        this.elActionCallout.textContent = `🔥 백열 연소 가동 중 ${bellowsTimer.toFixed(1)}s — 해빙 속도 ${getBellowsMeltMultiplier(bellowsTimer).toFixed(1)}배`;
+        this.elActionCallout.classList.add('is-visible', 'is-wave');
+      } else if (feverTimer > 0) {
         this.elActionCallout.textContent = `🔥 화염 도끼 피버 ${feverTimer.toFixed(1)}s — 타격 +50% · 숯불 장작 1.5x`;
         this.elActionCallout.classList.add('is-visible', 'is-wave');
       } else if (heatWaveReady) {
@@ -836,7 +852,8 @@ export class GameUI {
       this.elHearthTitle.textContent = `STAGE ${stage} · ${stageSpec.name}`;
     }
     if (this.elHearthStats) {
-      this.elHearthStats.textContent = `반경 ${rTotal.toFixed(1)}m · 화력 ${pTotal.toFixed(1)}`;
+      const overburnTag = isOverburn ? ` · 백열 ${bellowsTimer.toFixed(1)}s (2.0x)` : '';
+      this.elHearthStats.textContent = `반경 ${rTotal.toFixed(1)}m · 화력 ${pTotal.toFixed(1)}${overburnTag}`;
     }
     if (this.elFuelFill) {
       const fRatio = Math.min(100, (state.hearth.currentFuel / stageSpec.maxFuel) * 100);

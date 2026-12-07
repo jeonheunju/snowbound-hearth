@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=15';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=16';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -15,8 +15,11 @@ import {
   getAxeVisualTier,
   getAxeSwingProfile,
   isCriticalSplit,
+  getImpactHitstopSec,
+  getTrunkCuts,
+  TRUNK_LENGTH,
   evaluateBlockSwingAccuracy,
-} from './data/balance.js?v=15';
+} from './data/balance.js?v=16';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -119,6 +122,9 @@ export class GameRenderer {
     this.shakeTime = 0;
     this.shakeStrength = 1.0;
     this.fovPunch = 0;
+    this.topViewDip = 0;
+    this._fallAxis = new THREE.Vector3();
+    this.splittingRounds = []; // 분할 직후 결 따라 벌어지는 중인 토막 메시
     this._baseFov = PLAYER.fov || 76;
     this._lastFov = this._baseFov;
     this._fpsSamples = 60;
@@ -133,6 +139,12 @@ export class GameRenderer {
     this.worldFloaters = [];
     this._projVec = new THREE.Vector3();
     this._tmpVec = new THREE.Vector3();
+    this._overburnBlend = 0;
+    this._overburnFlameBlue = new THREE.Color(0xdcf4ff);
+    this._overburnFlameGold = new THREE.Color(0xfff6b8);
+    this._overburnLightCol = new THREE.Color(0xe6f6ff);
+    this._hearthLightBaseCol = new THREE.Color(PALETTE.hearthPointLight);
+    this._tmpColA = new THREE.Color();
     this._sharedResources = new Set();
 
     this._initSkyAndLights();
@@ -645,10 +657,14 @@ export class GameRenderer {
       emissiveIntensity: 2.1,
       roughness: 0.4,
     });
+    this.moltenMat = moltenMat;
+    this._moltenBaseCol = new THREE.Color(PALETTE.fireMid);
+    this._moltenBaseEmissive = new THREE.Color(PALETTE.fireMid);
 
     // 붉게 달아오른 바닥 숯불 엠버 층
     this.emberBedGroup = new THREE.Group();
     this.emberMats = [];
+    this._emberBaseEmissives = [];
     const emberSpecs = [
       [0.0, 0.09, 0.0, 0.22, 0xff4d12],
       [-0.18, 0.08, 0.12, 0.16, 0xff6b1a],
@@ -668,6 +684,7 @@ export class GameRenderer {
       chunk.rotation.set(ex * 3, ez * 4, ex + ez);
       this.emberBedGroup.add(chunk);
       this.emberMats.push(mat);
+      this._emberBaseEmissives.push(new THREE.Color(ecol));
     }
     this.hearthRoot.add(this.emberBedGroup);
 
@@ -691,7 +708,12 @@ export class GameRenderer {
       mesh.position.set(def.ox, 0.14, def.oz);
       mesh.rotation.set(def.tiltX, def.phase, def.tiltZ);
       this.flameGroup.add(mesh);
-      this.flameLayers.push({ mesh, def });
+      this.flameLayers.push({
+        mesh,
+        def,
+        baseCol: new THREE.Color(def.col),
+        baseEmissive: new THREE.Color(def.em),
+      });
     }
     this.hearthRoot.add(this.flameGroup);
 
@@ -938,6 +960,80 @@ export class GameRenderer {
     this.reflectorPanels.push(refCenter, refLeft, refRight, refCanopy);
     this.hearthRoot.add(this.heatReflectorGroup);
 
+    // Stage 2+ 난로 옆 저폴리 풀무(Bellows) 오브젝트 (화덕 좌측 -X, 송풍 노즐이 열원 중심을 향함)
+    const bOff = WORLD.bellowsOffset || { x: -1.38, z: 0.38 };
+    this.bellowsGroup = new THREE.Group();
+    this.bellowsGroup.position.set(bOff.x, 0, bOff.z);
+    this.bellowsGroup.rotation.y = Math.atan2(bOff.z, -bOff.x);
+
+    const bellowsWoodMat = this._matteMat(0x6e472b, { roughness: 0.88 });
+    const bellowsLeatherMat = this._matteMat(0x522e22, { roughness: 0.92 });
+    const bellowsBrassMat = copperMat;
+
+    // 목재 받침대 다리 2쌍 + 크래들
+    for (const [lx, lz] of [[-0.22, -0.18], [-0.22, 0.18], [0.16, -0.16], [0.16, 0.16]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 0.08), bellowsWoodMat);
+      leg.position.set(lx, 0.22, lz);
+      leg.castShadow = true;
+      this.bellowsGroup.add(leg);
+    }
+    const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.07, 0.42), bellowsWoodMat);
+    crossBeam.position.set(-0.03, 0.39, 0);
+    crossBeam.castShadow = true;
+    this.bellowsGroup.add(crossBeam);
+
+    // 송풍 노즐 (+X 열원 방향)
+    const nozzleCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.14, 8), bellowsBrassMat);
+    nozzleCollar.rotation.z = -Math.PI * 0.5;
+    nozzleCollar.position.set(0.28, 0.48, 0);
+    const nozzlePipe = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.068, 0.36, 8), castIronMat);
+    nozzlePipe.rotation.z = -Math.PI * 0.5;
+    nozzlePipe.position.set(0.50, 0.48, 0);
+    nozzlePipe.castShadow = true;
+    this.bellowsGroup.add(nozzleCollar, nozzlePipe);
+
+    // 하부 고정 목판 패들
+    const lowerPaddle = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.055, 0.38), bellowsWoodMat);
+    lowerPaddle.position.set(-0.04, 0.45, 0);
+    lowerPaddle.castShadow = true;
+    const lowerHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.24, 6), bellowsWoodMat);
+    lowerHandle.rotation.z = Math.PI * 0.5;
+    lowerHandle.position.set(-0.42, 0.45, 0);
+    this.bellowsGroup.add(lowerPaddle, lowerHandle);
+
+    // 주름 가죽 아코디언 백 (상/하 패들 사이 압축·팽창)
+    this.bellowsBag = new THREE.Group();
+    this.bellowsBag.position.set(-0.04, 0.48, 0);
+    for (let i = 0; i < 3; i++) {
+      const rScale = 0.92 + (i % 2) * 0.12;
+      const pleat = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * rScale, 0.21 * rScale, 0.095, 7), bellowsLeatherMat);
+      pleat.position.y = 0.05 + i * 0.085;
+      pleat.scale.set(1.26, 1.0, 0.92);
+      pleat.castShadow = true;
+      this.bellowsBag.add(pleat);
+    }
+    this.bellowsGroup.add(this.bellowsBag);
+
+    // 상부 힌지 피벗 (노즐 쪽 힌지를 축으로 상판 패들이 아래로 눌렸다 펴짐)
+    this.bellowsTopPivot = new THREE.Group();
+    this.bellowsTopPivot.position.set(0.24, 0.74, 0);
+    const upperPaddle = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 0.40), bellowsWoodMat);
+    upperPaddle.position.set(-0.28, 0.02, 0);
+    upperPaddle.castShadow = true;
+    const upperStrip = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.025, 0.10), bellowsBrassMat);
+    upperStrip.position.set(-0.27, 0.06, 0);
+    const upperHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.28, 6), bellowsWoodMat);
+    upperHandle.rotation.z = Math.PI * 0.5;
+    upperHandle.position.set(-0.68, 0.03, 0);
+    const handleGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.14, 6), bellowsBrassMat);
+    handleGrip.rotation.z = Math.PI * 0.5;
+    handleGrip.position.set(-0.74, 0.03, 0);
+    this.bellowsTopPivot.add(upperPaddle, upperStrip, upperHandle, handleGrip);
+    this.bellowsGroup.add(this.bellowsTopPivot);
+
+    this.bellowsGroup.visible = false;
+    this.hearthRoot.add(this.bellowsGroup);
+
     this.lastRenderedStage = 1;
 
     // 열원 해빙 반경 지면 표시 링
@@ -1009,7 +1105,8 @@ export class GameRenderer {
 
     // 모탕 Z축 탑뷰 '결 회전 컷' 미니게임 오버레이
     this.minigameOverlayGroup = new THREE.Group();
-    this.minigameOverlayGroup.position.y = 0.90;
+    // 토막 윗면(0.62 + 0.52)보다 위에 있어야 가이드가 나무 속에 묻히지 않음
+    this.minigameOverlayGroup.position.y = 1.18;
     this.minigameZoneMat = new THREE.MeshBasicMaterial({
       color: PALETTE.goldenResin,
       transparent: true,
@@ -1243,11 +1340,12 @@ export class GameRenderer {
 
     // 공유 머티리얼
     this.matBark = this._matteMat(PALETTE.pineBark, { roughness: 0.94 });
-    this.matTrunkVertexColor = this._matteMat(0xffffff, { roughness: 0.94, vertexColors: true });
+    this.matTrunkVertexColor = this._matteMat(0xffffff, { roughness: 0.94, vertexColors: true, flatShading: true });
+    this.matGuideRingAimed = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     this.matGuideRing = new THREE.MeshBasicMaterial({
       color: 0xffe066,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.5,
       side: THREE.DoubleSide,
     });
     this._woodInnerColor = new THREE.Color(PALETTE.woodInner);
@@ -1404,6 +1502,8 @@ export class GameRenderer {
     const geom = new THREE.DodecahedronGeometry(0.085, 0);
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.particleInstanced = new THREE.InstancedMesh(geom, mat, maxP);
+    // 경계 구가 최초 1회(원점)만 계산되어 모닥불이 화면 밖이면 모든 파티클이 사라지므로 컬링 해제
+    this.particleInstanced.frustumCulled = false;
     this.particleInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
     this.particles = [];
@@ -1522,8 +1622,22 @@ export class GameRenderer {
       trunkH = 4.1 * scale;
     }
 
-    const trunkGeom = new THREE.CylinderGeometry(trunkTopR, trunkBotR, trunkH, 12, 14);
+    const trunkGeom = new THREE.CylinderGeometry(trunkTopR, trunkBotR, trunkH, 16, 14);
     const trunkPos = trunkGeom.attributes.position;
+    // 높이 분할을 도끼 홈 주변에 몰아 첫 타부터 날카로운 V자가 파이게 함 (아래 -> 위)
+    const notchLocalY = BALANCE.chop.treeNotchHeight - 0.38;
+    const rowHeights = [0, ...[-0.24, -0.14, -0.08, 0, 0.08, 0.14, 0.24, 0.36].map((o) => notchLocalY + o)];
+    const lastRow = rowHeights[rowHeights.length - 1];
+    for (let k = 1; k <= 6; k++) rowHeights.push(lastRow + ((trunkH - lastRow) * k) / 6);
+    for (let row = 0; row <= 14; row++) {
+      const h = rowHeights[14 - row];
+      const radius = trunkBotR + (trunkTopR - trunkBotR) * (h / trunkH);
+      for (let col = 0; col <= 16; col++) {
+        const vi = row * 17 + col;
+        const ang = (col / 16) * Math.PI * 2;
+        trunkPos.setXYZ(vi, Math.sin(ang) * radius, h - trunkH * 0.5, Math.cos(ang) * radius);
+      }
+    }
     const basePos = new Float32Array(trunkPos.array);
     const barkColor = barkMat.color;
     const trunkColors = new Float32Array(trunkPos.count * 3);
@@ -1707,16 +1821,18 @@ export class GameRenderer {
   /**
    * 서 있는 나무 원기둥 버텍스를 타격 방향에서 안쪽으로 V자 쐐기 모양으로 실제 변형하고 속살(#D9A76A)을 노출
    */
-  _updateTrunkVNotch(trunkMesh, damageRatio, hitDir = 0) {
+  _updateTrunkVNotch(trunkMesh, damageRatio, hitDir = 0, severed = false) {
     if (!trunkMesh || !trunkMesh.userData.basePos) return;
     const dmg = Math.max(0, Math.min(0.95, damageRatio || 0));
     const dir = hitDir || 0;
     if (
+      trunkMesh.userData.severed === severed &&
       Math.abs((trunkMesh.userData.lastNotchDmg ?? -1) - dmg) < 0.015 &&
       Math.abs((trunkMesh.userData.lastNotchDir ?? 0) - dir) < 0.05
     ) {
       return;
     }
+    trunkMesh.userData.severed = severed;
     trunkMesh.userData.lastNotchDmg = dmg;
     trunkMesh.userData.lastNotchDir = dir;
 
@@ -1726,9 +1842,9 @@ export class GameRenderer {
     const basePos = trunkMesh.userData.basePos;
     const [br, bg, bb] = trunkMesh.userData.baseBarkRGB;
     const trunkH = trunkMesh.userData.trunkH || 4.0;
-    const innerR = this._woodInnerColor.r;
-    const innerG = this._woodInnerColor.g;
-    const innerB = this._woodInnerColor.b;
+    const innerR = this._woodInnerColor.r * 1.35;
+    const innerG = this._woodInnerColor.g * 1.35;
+    const innerB = this._woodInnerColor.b * 1.35;
 
     if (dmg <= 0.01) {
       posAttr.array.set(basePos);
@@ -1741,14 +1857,15 @@ export class GameRenderer {
       return;
     }
 
-    const notchCenterY = -trunkH * 0.5 + 0.62;
-    const halfBandY = 0.09 + dmg * 0.26;
+    const notchCenterY = -trunkH * 0.5 + (BALANCE.chop.treeNotchHeight - 0.38);
+    const halfBandY = 0.085 + dmg * 0.125;
     const faceX = -Math.cos(dir);
     const faceZ = -Math.sin(dir);
 
     for (let i = 0; i < posAttr.count; i++) {
       const bx = basePos[i * 3];
-      const by = basePos[i * 3 + 1];
+      // 부러진 뒤에는 홈 아래쪽을 잘라냄 (아랫부분은 그루터기로 남음)
+      const by = severed ? Math.max(notchCenterY, basePos[i * 3 + 1]) : basePos[i * 3 + 1];
       const bz = basePos[i * 3 + 2];
       const dy = Math.abs(by - notchCenterY);
       const rad = Math.hypot(bx, bz);
@@ -1759,10 +1876,10 @@ export class GameRenderer {
           const yWeight = 1 - dy / halfBandY;
           const angWeight = Math.min(1, Math.max(0, (dot + 0.15) / 1.15));
           const vProfile = Math.pow(yWeight, 0.85) * Math.pow(angWeight, 0.75);
-          const carve = Math.min(0.88, (0.28 + dmg * 0.68) * vProfile);
+          const carve = Math.min(0.88, (0.22 + dmg * 0.68) * vProfile);
           const scaleR = Math.max(0.12, 1 - carve);
           posAttr.setXYZ(i, bx * scaleR, by, bz * scaleR);
-          const woodMix = Math.min(1, vProfile * (0.65 + dmg * 0.6));
+          const woodMix = Math.min(1, vProfile * (1.3 + dmg * 1.2));
           colAttr.setXYZ(
             i,
             br + (innerR - br) * woodMix,
@@ -1785,8 +1902,9 @@ export class GameRenderer {
     const grp = new THREE.Group();
     const scale = 1 + (trunk.tier - 1) * 0.16;
     const barkMat = this._getBarkMaterial(trunk);
+    const { length, offsets: cutOffsets } = getTrunkCuts(trunk);
     const cyl = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.26 * scale, 0.29 * scale, 2.35, 10),
+      new THREE.CylinderGeometry(0.26 * scale, 0.29 * scale, length, 10),
       [
         barkMat,
         this.matWoodInner,
@@ -1799,14 +1917,9 @@ export class GameRenderer {
     cyl.receiveShadow = true;
     grp.add(cyl);
 
-    // 토막낼 절단 가이드 링 (1~3곳) & V자 절단 홈 연출
-    const roundsCnt = Math.max(1, trunk.roundsLeft || 2);
-    const cutCount = Math.min(3, Math.max(1, roundsCnt - 1));
-    const cutOffsets = cutCount === 1
-      ? [0]
-      : (cutCount === 2 ? [-0.42, 0.42] : [-0.62, 0, 0.62]);
-
+    // 토막낼 절단 가이드 링 & V자 절단 홈 연출
     const cutNotches = [];
+    const cutRings = [];
     for (const cx of cutOffsets) {
       const guideRing = new THREE.Mesh(
         new THREE.TorusGeometry(0.288 * scale, 0.017, 6, 14),
@@ -1815,6 +1928,7 @@ export class GameRenderer {
       guideRing.rotation.y = Math.PI * 0.5;
       guideRing.position.set(cx, 0.26 * scale, 0);
       grp.add(guideRing);
+      cutRings.push(guideRing);
 
       const notchGrp = new THREE.Group();
       notchGrp.position.set(cx, 0.44 * scale, 0);
@@ -1831,9 +1945,11 @@ export class GameRenderer {
       cutNotches.push(notchGrp);
     }
     grp.userData.cutNotches = cutNotches;
+    grp.userData.cutRings = cutRings;
 
     if (trunk.isGoldenGiant) {
       for (const xOff of [-0.52, 0.48]) {
+        if (Math.abs(xOff) > length * 0.5 - 0.08) continue;
         const resinBand = new THREE.Mesh(
           new THREE.TorusGeometry(0.285 * scale, 0.03 * scale, 6, 14),
           this.matGoldenResinGlow
@@ -2061,6 +2177,44 @@ export class GameRenderer {
     return gy + d * wallScale;
   }
 
+  _beginRoundSplit(roundId) {
+    const mesh = this.roundMeshMap.get(roundId);
+    if (!mesh) return;
+    this.roundMeshMap.delete(roundId);
+    const { grainBar, sweetSpotRing, sweetSpotDot, crackGroup } = mesh.userData;
+    grainBar.visible = false;
+    sweetSpotRing.visible = false;
+    sweetSpotDot.visible = false;
+    crackGroup.visible = false;
+    mesh.visible = true;
+    mesh.position.set(
+      WORLD.blockPos.x,
+      getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.62,
+      WORLD.blockPos.z
+    );
+    this.splittingRounds.push({ mesh, elapsed: 0 });
+  }
+
+  /** 도끼가 박힌 토막을 결 따라 벌림. 월드 시간 기준이라 히트스톱 동안은 살짝 갈라진 채 멈춤 */
+  _updateSplittingRounds(worldDt) {
+    for (let i = this.splittingRounds.length - 1; i >= 0; i--) {
+      const s = this.splittingRounds[i];
+      s.elapsed += worldDt;
+      const u = s.elapsed / BALANCE.chop.splitOpenSec;
+      if (u >= 1) {
+        this._disposeObject(s.mesh);
+        this.splittingRounds.splice(i, 1);
+        continue;
+      }
+      const { halfA, halfB } = s.mesh.userData;
+      const sep = 0.015 + 0.055 * u;
+      halfA.position.x = sep;
+      halfB.position.x = -sep;
+      halfA.rotation.z = -0.22 * u;
+      halfB.rotation.z = 0.22 * u;
+    }
+  }
+
   _syncDynamicEntities() {
     const ents = this.game.state.entities;
     const p = this.game.state.player;
@@ -2081,6 +2235,10 @@ export class GameRenderer {
       const stumpMesh = mesh.userData.stumpMesh;
       if (stumpMesh) {
         stumpMesh.visible = tree.state !== 'cleared';
+        // 서 있는 동안은 줄기에 가려진 밑동, 부러지면 홈 높이까지 남는 그루터기
+        const stumpH = tree.state === 'standing' ? 0.42 : BALANCE.chop.treeNotchHeight;
+        stumpMesh.scale.y = stumpH / 0.42;
+        stumpMesh.position.y = stumpH * 0.5;
         if (tree.state === 'stump' && tree.hitFlash > 0) {
           const decay = Math.min(1, tree.hitFlash / 0.24);
           const osc = Math.sin((1 - decay) * Math.PI * 3.5) * 0.08 * decay;
@@ -2091,6 +2249,7 @@ export class GameRenderer {
       }
       if (tree.state === 'standing') {
         pivot.visible = true;
+        pivot.position.set(0, 0.38, 0);
         if (sapling) sapling.visible = false;
         if (tree.hitFlash > 0) {
           const decay = Math.min(1, tree.hitFlash / 0.36);
@@ -2107,8 +2266,16 @@ export class GameRenderer {
       } else if (tree.state === 'falling') {
         pivot.visible = true;
         if (sapling) sapling.visible = false;
-        const ease = Math.min(1, tree.fallProgress * tree.fallProgress);
-        pivot.rotation.set(0, -tree.fallDir, -ease * Math.PI * 0.48);
+        // 정적 동안 미세하게 기울며 버티다가, 홈을 축으로 점점 빠르게 쓰러짐
+        const holdMax = BALANCE.chop.treeFallHoldSec;
+        const lean = 0.035 * (1 - Math.min(1, (tree.fallHoldSec || 0) / holdMax));
+        const tilt = lean + Math.pow(Math.min(1, tree.fallProgress), 2.6) * (Math.PI * 0.48 - 0.035);
+        this._fallAxis.set(Math.sin(tree.fallDir), 0, -Math.cos(tree.fallDir));
+        pivot.quaternion.setFromAxisAngle(this._fallAxis, tilt);
+        const hingeY = BALANCE.chop.treeNotchHeight - 0.38;
+        pivot.position.set(0, -hingeY, 0).applyQuaternion(pivot.quaternion);
+        pivot.position.y += BALANCE.chop.treeNotchHeight;
+        if (trunkMesh) this._updateTrunkVNotch(trunkMesh, 0.95, tree.hitDir || 0, true);
       } else {
         pivot.visible = false;
         if (trunkMesh) {
@@ -2143,13 +2310,18 @@ export class GameRenderer {
       mesh.rotation.z = flashShake * 0.8;
 
       if (mesh.userData.cutNotches) {
-        const trunkDmg = Math.min(1, Math.max(0, 1 - trunk.hp / Math.max(1, trunk.maxHp)));
-        for (const nGrp of mesh.userData.cutNotches) {
-          nGrp.visible = trunkDmg > 0.02;
-          if (nGrp.visible) {
-            nGrp.scale.set(0.45 + trunkDmg * 1.15, 0.38 + trunkDmg * 1.1, 1.0);
-          }
-        }
+        const { cutHp } = getTrunkCuts(trunk);
+        const aimed = this.game.aimedCut;
+        mesh.userData.cutNotches.forEach((nGrp, i) => {
+          const cutDmg = Math.min(1, (trunk.cutDamage?.[i] || 0) / cutHp);
+          nGrp.visible = cutDmg > 0.02;
+          if (nGrp.visible) nGrp.scale.set(0.45 + cutDmg * 1.15, 0.38 + cutDmg * 1.1, 1.0);
+          // 지금 치면 잘릴 절단선만 밝고 굵게
+          const ring = mesh.userData.cutRings[i];
+          const isAimed = aimed?.trunkId === trunk.id && aimed.cutIndex === i;
+          ring.material = isAimed ? this.matGuideRingAimed : this.matGuideRing;
+          ring.scale.set(isAimed ? 1.06 : 1, isAimed ? 1.06 : 1, isAimed ? 2.2 : 1);
+        });
       }
     }
     for (const [id, mesh] of this.trunkMeshMap) {
@@ -2161,6 +2333,8 @@ export class GameRenderer {
 
     // 3. Rounds
     const activeRoundIds = new Set();
+    const mg = this.game.state.minigame;
+    const aimAngle = mg?.active ? mg.guideAngle : p.yaw;
     for (const round of ents.rounds) {
       activeRoundIds.add(round.id);
       let mesh = this.roundMeshMap.get(round.id);
@@ -2175,7 +2349,12 @@ export class GameRenderer {
       const baseY = round.onBlock ? gy + 0.62 : this._getSnowSurfaceY(rx, rz) + bounceOffset + 0.02;
       const hopY = round.popAnim > 0 && round.onBlock ? Math.sin(Math.min(1, round.popAnim) * Math.PI) * 0.24 : 0;
       mesh.position.set(rx, baseY + hopY, rz);
+      mesh.rotation.y = round.onBlock ? 0 : -(round.layYaw || 0);
       mesh.rotation.z = round.onBlock ? 0 : (round.rollAngle || 0);
+      // 누워 있는 동안 옆면이 땅에 파묻히지 않게 들어 올림
+      if (round.layYaw != null && !round.onBlock) mesh.position.y += Math.sin(round.rollAngle) * 0.3;
+      // 앞 토막이 벌어지는 동안 다음 토막이 겹쳐 보이지 않게 함
+      mesh.visible = !(round.onBlock && (this.splittingRounds.length > 0 || round.popAnim > 1));
 
       const dmgRatio = Math.min(1, Math.max(0, 1 - round.hp / Math.max(1, round.maxHp)));
       const { halfA, halfB, crackGroup } = mesh.userData;
@@ -2199,7 +2378,7 @@ export class GameRenderer {
       }
 
       const accuracy = round.onBlock
-        ? evaluateBlockSwingAccuracy(p.yaw, round.grainAngle, this.game.state.upgrades.crit_mastery)
+        ? evaluateBlockSwingAccuracy(aimAngle, round.grainAngle, this.game.state.upgrades.crit_mastery)
         : 'glance';
       const critReady = accuracy === 'crit';
       const normalReady = accuracy === 'normal';
@@ -2232,7 +2411,7 @@ export class GameRenderer {
       const mesh = this.woodPoolMeshes[i];
       if (i < wps.length) {
         const wp = wps[i];
-        if (wp.state === 'tossed' && wp.tossT < 0) {
+        if ((wp.state === 'tossed' && wp.tossT < 0) || wp.holdSec > 0) {
           mesh.visible = false;
           continue;
         }
@@ -2337,10 +2516,32 @@ export class GameRenderer {
     }
   }
 
+  /** 타격 진동으로 가지 위 눈이 후두둑 떨어짐 */
+  _spawnBranchSnow(x, z, count) {
+    const gy = getGroundElevation(x, z);
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = 0.45 + Math.random() * 0.85;
+      this.spawnParticle({
+        x: x + Math.cos(ang) * rad,
+        y: gy + 2.9 + Math.random() * 0.9,
+        z: z + Math.sin(ang) * rad,
+        vx: Math.cos(ang) * 0.3,
+        vy: -0.4 - Math.random() * 1.6,
+        vz: Math.sin(ang) * 0.3,
+        gravity: -5.5,
+        scale: 0.35 + Math.random() * 0.45,
+        maxLife: 1.0 + Math.random() * 0.25,
+        color: i % 3 === 0 ? PALETTE.snowSun : 0xf4f9ff,
+      });
+    }
+  }
+
   _spawnWoodImpactParticles(x, y, z, opts = {}) {
     const outX = opts.outX || 0;
     const outZ = opts.outZ || 0;
     const scaleBoost = opts.isCrit ? 1.25 : 1.0;
+    const sizeMul = opts.sizeMul ?? 1.0;
 
     // 1) 중력으로 묵직하게 튀어 오르는 굵은 나무 조각
     const chunkCount = opts.chunkCount ?? 9;
@@ -2355,7 +2556,7 @@ export class GameRenderer {
         vy: (2.2 + Math.random() * 2.4) * scaleBoost,
         vz: outZ + Math.sin(ang) * spd,
         gravity: -14.5,
-        scale: 0.92 + Math.random() * 0.42,
+        scale: (0.92 + Math.random() * 0.42) * sizeMul,
         maxLife: 0.52,
         color: i % 3 === 0 ? PALETTE.pineBark : (i % 2 === 0 ? PALETTE.woodRing : PALETTE.woodInner),
       });
@@ -2374,7 +2575,7 @@ export class GameRenderer {
         vy: 0.9 + Math.random() * 1.9,
         vz: outZ * 0.6 + Math.sin(ang) * spd,
         gravity: -2.6,
-        scale: 0.30 + Math.random() * 0.18,
+        scale: (0.30 + Math.random() * 0.18) * sizeMul,
         maxLife: 0.68,
         color: i % 2 === 0 ? 0xf2d3a2 : PALETTE.woodInner,
       });
@@ -2458,7 +2659,8 @@ export class GameRenderer {
       this.swingAnim.mode = ev.mode || 'overhead_strike';
       this.swingAnim.hitstopTimer = 0;
       this.swingAnim.isGlance = false;
-    } else if (ev.type === 'axe_whiff' || ev.type === 'axe_hit' || ev.type === 'axe_bounce' || ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'round_split' || ev.type === 'prop_broken' || ev.type === 'stump_cleared') {
+    } else if ((ev.hitstopSec != null || ev.type === 'axe_bounce') && (ev.type === 'axe_whiff' || ev.type === 'axe_hit' || ev.type === 'axe_bounce' || ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'round_split' || ev.type === 'prop_broken' || ev.type === 'stump_cleared')) {
+      // 플레이어가 직접 친 타격만 (도미노 충격·자동 쐐기는 손에 든 도끼를 움직이지 않음)
       const prof = this.swingAnim.profile || getAxeSwingProfile(this.game.state.upgrades.axe_power);
       if (!this.swingAnim.active) {
         this.swingAnim.active = true;
@@ -2472,9 +2674,9 @@ export class GameRenderer {
       const traumaMult = ev.cameraTraumaMult || 1.0;
 
       if (ev.type === 'axe_hit' || ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'round_split' || ev.type === 'prop_broken' || ev.type === 'stump_cleared') {
-        this.swingAnim.hitstopTimer = ev.isGlance
+        this.swingAnim.hitstopTimer = getImpactHitstopSec(ev) || (ev.isGlance
           ? (ev.glanceHitstopSec || prof.glanceHitstopSec || 0.02)
-          : (ev.hitstopSec || prof.hitstopSec || 0.04);
+          : (ev.hitstopSec || prof.hitstopSec || 0.04));
         this.pitchKick = (ev.isCrit ? -0.055 : (ev.isGlance ? -0.018 : -0.036)) * Math.min(1.35, traumaMult);
         this.rollKick = (ev.isCrit ? 1 : -1) * (ev.isCrit ? 0.022 : 0.012);
         const traumaAmt = (ev.isCrit
@@ -2514,7 +2716,10 @@ export class GameRenderer {
         const isWoodSplit = ev.kind === 'round' || ev.kind === 'trunk';
         const outX = ev.kind === 'tree' ? -Math.cos(ev.hitDir || 0) * 1.5 : 0;
         const outZ = ev.kind === 'tree' ? -Math.sin(ev.hitDir || 0) * 1.5 : 0;
-        this._spawnWoodImpactParticles(ev.x, ev.y, ev.z, {
+        // 나무 중심이 아니라 도끼가 맞은 면에서 파편이 튐
+        const faceOff = ev.kind === 'tree' ? 0.3 : 0;
+        if (ev.kind === 'tree') this._spawnBranchSnow(ev.x, ev.z, ev.domino ? 22 : 14);
+        this._spawnWoodImpactParticles(ev.x - Math.cos(ev.hitDir || 0) * faceOff, ev.y, ev.z - Math.sin(ev.hitDir || 0) * faceOff, {
           outX,
           outZ,
           isCrit: Boolean(ev.isCrit),
@@ -2525,6 +2730,19 @@ export class GameRenderer {
           fireSparks: Boolean(ev.fireSparks),
         });
       }
+    } else if (ev.type === 'tree_falling' && ev.hitstopSec != null) {
+      const dirX = Math.cos(ev.hitDir || 0);
+      const dirZ = Math.sin(ev.hitDir || 0);
+      this._spawnBranchSnow(ev.x, ev.z, 26);
+      this._spawnWoodImpactParticles(ev.x - dirX * 0.3, ev.y, ev.z - dirZ * 0.3, {
+        outX: -dirX * 1.8,
+        outZ: -dirZ * 1.8,
+        chunkCount: 16,
+        sawdustCount: 18,
+        snowCount: 8,
+        shockwaveRadius: ev.shockwaveRadius || 0,
+        fireSparks: Boolean(ev.fireSparks),
+      });
     } else if (ev.type === 'tree_landed') {
       // 나무 쓰러짐 착지 순간: 묵직한 카메라 진동 + 궤적을 따른 대규모 바닥 눈발·먼지 폭발
       this.pitchKick = -0.058;
@@ -2553,8 +2771,7 @@ export class GameRenderer {
         });
       }
     } else if (ev.type === 'trunk_bucked') {
-      const tGy = getGroundElevation(ev.x, ev.z);
-      this._spawnWoodImpactParticles(ev.x, tGy + 0.35, ev.z, {
+      this._spawnWoodImpactParticles(ev.x, ev.y, ev.z, {
         isCrit: false,
         chunkCount: 12,
         sawdustCount: 16,
@@ -2609,11 +2826,19 @@ export class GameRenderer {
         });
       }
     } else if (ev.type === 'round_split') {
+      // 탑뷰는 카메라가 가까워 파편이 갈라지는 장면을 가리지 않게 작게
+      const chipSize = ev.topView ? 0.45 : 1.0;
       const traumaMult = ev.cameraTraumaMult || 1.0;
       this.addCameraTrauma((ev.isCrit ? 0.42 : 0.24) * traumaMult);
-      this.fovPunch = Math.max(this.fovPunch, ev.isCrit ? 3.5 : 1.8);
+      if (ev.roundId != null) {
+        // 직접 쪼갠 순간은 시야를 좁혀 파고드는 느낌 + 탑뷰 카메라를 아래로 툭
+        this.fovPunch = ev.isCrit ? -4.0 : -2.0;
+        if (ev.topView) this.topViewDip = ev.isCrit ? 0.05 : 0.03;
+        this._beginRoundSplit(ev.roundId);
+      }
       this._spawnWoodImpactParticles(ev.x, ev.y, ev.z, {
         isCrit: Boolean(ev.isCrit),
+        sizeMul: chipSize,
         chunkCount: ev.isCrit ? 12 : 9,
         sawdustCount: ev.isCrit ? 16 : 12,
         snowCount: 9,
@@ -2632,7 +2857,7 @@ export class GameRenderer {
             vy: 2.2 + Math.random() * 3.0,
             vz: Math.sin(ang) * spd,
             gravity: -6.5,
-            scale: 0.92,
+            scale: 0.92 * chipSize,
             maxLife: 0.72,
             color: PALETTE.goldenResin,
           });
@@ -2690,6 +2915,56 @@ export class GameRenderer {
           z: (ev.z ?? WORLD.hearthPos.z) + (Math.random() - 0.5) * 0.45,
           life: 0,
           maxLife: 0.95,
+        });
+      }
+    } else if (ev.type === 'bellows_pumped') {
+      const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
+      const bOff = WORLD.bellowsOffset || { x: -1.38, z: 0.38 };
+      const nozzleX = WORLD.hearthPos.x + bOff.x * 0.56;
+      const nozzleZ = WORLD.hearthPos.z + bOff.z * 0.56;
+      const toFireX = -bOff.x;
+      const toFireZ = -bOff.z;
+      const invLen = 1 / Math.max(0.01, Math.hypot(toFireX, toFireZ));
+      const nx = toFireX * invLen;
+      const nz = toFireZ * invLen;
+      const count = ev.triggered ? 24 : 12;
+      for (let i = 0; i < count; i++) {
+        const spd = (2.6 + Math.random() * 2.4) * (ev.triggered ? 1.35 : 1.0);
+        this.spawnParticle({
+          x: nozzleX + (Math.random() - 0.5) * 0.14,
+          y: hGy + 0.50 + (Math.random() - 0.5) * 0.12,
+          z: nozzleZ + (Math.random() - 0.5) * 0.14,
+          vx: nx * spd + (Math.random() - 0.5) * 0.65,
+          vy: 0.55 + Math.random() * 1.15,
+          vz: nz * spd + (Math.random() - 0.5) * 0.65,
+          gravity: 0.35,
+          scale: ev.triggered ? 0.92 : 0.62,
+          maxLife: ev.triggered ? 0.65 : 0.45,
+          color: ev.triggered
+            ? (i % 2 === 0 ? 0xdcf4ff : 0xfff6b8)
+            : (i % 3 === 0 ? 0xdce6f2 : 0xfff3b0),
+        });
+      }
+      this.pitchKick = Math.min(this.pitchKick, -0.018);
+    } else if (ev.type === 'bellows_overburn_start') {
+      this.hearthFlareTimer = BALANCE.hearth.flareDurationSec * 1.4;
+      this.addCameraTrauma(0.36);
+      this.fovPunch = Math.max(this.fovPunch, 3.2);
+      const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
+      for (let i = 0; i < 28; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 1.0 + Math.random() * 2.8;
+        this.spawnParticle({
+          x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.45,
+          y: hGy + 0.65 + Math.random() * 0.45,
+          z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.45,
+          vx: Math.cos(ang) * spd,
+          vy: 3.4 + Math.random() * 3.6,
+          vz: Math.sin(ang) * spd,
+          gravity: 0.85,
+          scale: 0.85 + Math.random() * 0.4,
+          maxLife: 0.88,
+          color: i % 2 === 0 ? 0xdcf4ff : 0xfff6b8,
         });
       }
     } else if (ev.type === 'firebox_closed') {
@@ -2886,9 +3161,13 @@ export class GameRenderer {
         shakeRoll = 0.032 * shake * Math.sin(this.shakeTime * 1.1);
       }
     }
-    if (this.fovPunch > 0) {
+    if (this.fovPunch !== 0) {
       this.fovPunch += (0 - this.fovPunch) * Math.min(1, dt * 12);
-      if (this.fovPunch < 0.02) this.fovPunch = 0;
+      if (Math.abs(this.fovPunch) < 0.02) this.fovPunch = 0;
+    }
+    if (this.topViewDip > 0) {
+      this.topViewDip += (0 - this.topViewDip) * Math.min(1, dt * 11);
+      if (this.topViewDip < 0.0005) this.topViewDip = 0;
     }
     const sprintFovBonus = p.onGround && speedHoriz > 5.4 ? 3.5 : 0;
     const targetFov = this._baseFov + this.fovPunch + sprintFovBonus;
@@ -2916,7 +3195,7 @@ export class GameRenderer {
     if (this.topViewBlend > 0.001) {
       const bGy = getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z);
       const topX = WORLD.blockPos.x + shakeOffX * 0.4;
-      const topY = bGy + 2.38 + shakeOffY * 0.4;
+      const topY = bGy + 2.38 + shakeOffY * 0.4 - this.topViewDip;
       const topZ = WORLD.blockPos.z + 0.14;
       const b = this.topViewBlend;
       this.camera.position.set(
@@ -2945,7 +3224,7 @@ export class GameRenderer {
     let swingPosZ = 0;
 
     const easeOutCubic = (u) => 1 - Math.pow(1 - u, 3);
-    const easeInQuart = (u) => u * u * u * u;
+    const easeInQuad = (u) => u * u;
     const easeInOutCubic = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
 
     const isHoriz = this.swingAnim.mode === 'horizontal_chop';
@@ -2956,13 +3235,13 @@ export class GameRenderer {
       if (this.swingAnim.hitstopTimer > 0) {
         this.swingAnim.hitstopTimer -= dt;
         const glanceScale = this.swingAnim.isGlance ? 0.65 : 1.0;
-        const microShake = Math.sin(this.game.state.elapsedSec * 140) * 0.014 * glanceScale;
+        const microShake = Math.sin(this.swingAnim.hitstopTimer * 140) * 0.014 * glanceScale;
         if (isHoriz) {
           swingRotX = -0.34 * glanceScale + microShake;
           swingRotY = 0.72 * glanceScale;
           swingRotZ = 1.05 * glanceScale + microShake;
-          swingPosX = -0.28 * glanceScale;
-          swingPosY = -0.02 * glanceScale;
+          swingPosX = -0.05 * glanceScale;
+          swingPosY = -0.05 * glanceScale;
           swingPosZ = -0.18 * glanceScale;
         } else {
           swingRotX = -1.18 * glanceScale + microShake;
@@ -3018,14 +3297,14 @@ export class GameRenderer {
             swingPosZ = 0.05;
           }
         } else if (e < tStrikeEnd) {
-          // 3) Strike (번개 같은 급가속 내려찍기/횡베기, 강한 Ease-in Quart)
-          const u = easeInQuart(Math.max(0, Math.min(1, (e - tHoldEnd) / Math.max(0.01, prof.strikeSec))));
+          // 3) Strike (가속 궤적이 프레임마다 보이도록 Ease-in Quad)
+          const u = easeInQuad(Math.max(0, Math.min(1, (e - tHoldEnd) / Math.max(0.01, prof.strikeSec))));
           if (isHoriz) {
             swingRotX = -0.16 * windupMul + u * (0.16 * windupMul - 0.34);
             swingRotY = -0.68 * windupMul + u * (0.68 * windupMul + 0.72);
             swingRotZ = -1.12 * windupMul + u * (1.12 * windupMul + 1.05);
-            swingPosX = 0.18 * windupMul - u * (0.18 * windupMul + 0.28);
-            swingPosY = -0.04 + u * 0.02;
+            swingPosX = 0.18 * windupMul - u * (0.18 * windupMul + 0.05);
+            swingPosY = -0.04 - u * 0.01;
             swingPosZ = 0.06 - u * 0.24;
           } else {
             swingRotX = 0.64 * windupMul - u * (0.64 * windupMul + 1.18);
@@ -3037,14 +3316,15 @@ export class GameRenderer {
         } else if (e < tRecoilEnd) {
           // 4-a) Recoil (임팩트 순간 박힘 + 미세 떨림/반동 튕김)
           const u = Math.max(0, Math.min(1, (e - tStrikeEnd) / Math.max(0.01, prof.recoilSec)));
-          const bounce = Math.sin(u * Math.PI);
+          // 앞 절반은 나무에 박힌 채 버티고, 뒤 절반에 확 뽑힘
+          const bounce = u < 0.45 ? 0 : Math.sin(((u - 0.45) / 0.55) * Math.PI);
           const jitter = Math.sin(u * 28) * 0.024 * (1 - u);
           if (isHoriz) {
             swingRotX = -0.34 + bounce * 0.08 + jitter;
             swingRotY = 0.72 - bounce * 0.14;
             swingRotZ = 1.05 - bounce * 0.18;
-            swingPosX = -0.28 + bounce * 0.05;
-            swingPosY = -0.02 + bounce * 0.02;
+            swingPosX = -0.05 + bounce * 0.05;
+            swingPosY = -0.05 + bounce * 0.02;
             swingPosZ = -0.18 + bounce * 0.06;
           } else {
             swingRotX = -1.18 + bounce * 0.22 + jitter;
@@ -3061,8 +3341,8 @@ export class GameRenderer {
             swingRotX = -0.34 * k;
             swingRotY = 0.72 * k;
             swingRotZ = 1.05 * k;
-            swingPosX = -0.28 * k;
-            swingPosY = -0.02 * k;
+            swingPosX = -0.05 * k;
+            swingPosY = -0.05 * k;
             swingPosZ = -0.18 * k;
           } else {
             swingRotX = -1.18 * k;
@@ -3087,12 +3367,14 @@ export class GameRenderer {
     this.axeViewGroup.visible = showAxe;
     if (showAxe) {
       const tb = this.topViewBlend;
+      // 탑뷰에서는 내려친 날이 토막 중심에 꽂히도록 보정
+      const topStrike = tb * Math.min(1, Math.max(0, -swingRotX / 1.18));
       const baseAx = this.axeBasePos.x + (0.28 - this.axeBasePos.x) * tb;
       const baseAy = this.axeBasePos.y + (-0.23 - this.axeBasePos.y) * tb;
       const baseAz = this.axeBasePos.z + (-0.58 - this.axeBasePos.z) * tb;
       this.axeViewGroup.position.set(
-        baseAx + bobX * 0.7 * (1 - tb) + swingPosX,
-        baseAy + bobY * 0.8 * (1 - tb) + swingPosY,
+        baseAx + bobX * 0.7 * (1 - tb) + swingPosX - topStrike * 0.02,
+        baseAy + bobY * 0.8 * (1 - tb) + swingPosY + topStrike * 0.17,
         baseAz + swingPosZ
       );
       this.axeViewGroup.rotation.set(
@@ -3164,6 +3446,7 @@ export class GameRenderer {
       if (this.carryTrunkMesh && Array.isArray(this.carryTrunkMesh.material)) {
         this.carryTrunkMesh.material[0] = this._getBarkMaterial(topTrunk);
       }
+      if (this.carryTrunkMesh) this.carryTrunkMesh.scale.y = (topTrunk.length || TRUNK_LENGTH) / TRUNK_LENGTH;
       this.trunkViewGroup.position.set(
         this.trunkCarryBasePos.x + bobX * 0.85,
         this.trunkCarryBasePos.y + bobY * 1.15 + breathY,
@@ -3204,8 +3487,10 @@ export class GameRenderer {
     }
   }
 
-  render(dt) {
+  render(dt, worldDt = dt) {
     const clampedDt = Math.min(0.1, Math.max(0, dt));
+    // 히트스톱 중 파티클은 완전히 멈추지 않고 20% 속도로 흘러 한 점에 뭉치지 않게 함
+    const particleDt = Math.min(clampedDt, Math.max(0, worldDt) + (clampedDt - Math.min(clampedDt, worldDt)) * 0.2);
     if (dt > 0.0005) {
       const instFps = Math.min(240, 1 / dt);
       this._fpsSamples = this._fpsSamples * 0.9 + instFps * 0.1;
@@ -3275,9 +3560,10 @@ export class GameRenderer {
           this.minigameZoneA.geometry = new THREE.CircleGeometry(0.43, 18, -winRad * 0.5, winRad);
           this.minigameZoneB.geometry = new THREE.CircleGeometry(0.43, 18, Math.PI - winRad * 0.5, winRad);
         }
-        this.minigameZoneA.rotation.z = -seated.grainAngle;
-        this.minigameZoneB.rotation.z = -seated.grainAngle;
-        this.minigameGuideLine.rotation.y = -mg.guideAngle;
+        // 토막 윗면의 결 무늬와 같은 (sin, cos) 방향 기준
+        this.minigameZoneA.rotation.z = seated.grainAngle - Math.PI * 0.5;
+        this.minigameZoneB.rotation.z = seated.grainAngle - Math.PI * 0.5;
+        this.minigameGuideLine.rotation.y = mg.guideAngle - Math.PI * 0.5;
         const onZone = isCriticalSplit(mg.guideAngle, seated.grainAngle, state.upgrades.crit_mastery);
         this.minigameZoneMat.color.setHex(onZone ? 0xfff3b0 : PALETTE.goldenResin);
         this.minigameZoneMat.opacity = onZone ? 0.92 : 0.65;
@@ -3303,28 +3589,67 @@ export class GameRenderer {
     const stageSpec = getHearthStageSpec(stage);
     const fuelRatio = Math.min(1, Math.max(0, state.hearth.currentFuel / stageSpec.maxFuel));
     const isWave = state.hearth.heatWaveTimer > 0;
+    const isOverburn = (state.hearth.bellowsTimer || 0) > 0;
+    const targetOverburn = isOverburn ? 1 : 0;
+    this._overburnBlend += (targetOverburn - this._overburnBlend) * Math.min(1, clampedDt * 8.5);
+    const ob = this._overburnBlend;
     const tSec = state.elapsedSec;
     const pulse = 1 + 0.08 * Math.sin(tSec * 11.5) + 0.05 * Math.cos(tSec * 17.3);
 
-    // 비대칭 5겹 불꽃 애니메이션 + 장작 투입 0.35초 1.55x 순간 점화(Flare)
-    const spreadScale = (0.82 + 0.56 * fuelRatio + (stage - 1) * 0.1) * (isWave ? 1.28 : 1.0) * flareScale;
-    const heightScale = Math.min(1.06, (0.68 + 0.34 * fuelRatio + (stage - 1) * 0.05) * (isWave ? 1.15 : 1.0)) * flareScale;
+    // Stage 2+ 난로 옆 3D 풀무 압축/팽창 애니메이션
+    if (this.bellowsGroup) {
+      this.bellowsGroup.visible = stage >= 2;
+      if (this.bellowsGroup.visible) {
+        const animRem = state.hearth.bellowsAnimTimer || 0;
+        let squeeze = 0;
+        if (animRem > 0) {
+          const p = Math.max(0, Math.min(1, 1 - animRem / Math.max(0.01, BALANCE.hearth.bellowsPumpAnimSec)));
+          squeeze = Math.sin(p * Math.PI);
+        }
+        if (this.bellowsTopPivot) {
+          this.bellowsTopPivot.rotation.z = -0.38 * squeeze;
+        }
+        if (this.bellowsBag) {
+          this.bellowsBag.scale.set(1 + 0.08 * squeeze, 1 - 0.50 * squeeze, 1 + 0.14 * squeeze);
+        }
+      }
+    }
+
+    // 비대칭 5겹 불꽃 애니메이션 + 장작 투입 0.35초 Flare + 백열 연소(청백/백열 황색) 전환
+    const overburnScale = 1 + 0.24 * ob;
+    const spreadScale = (0.82 + 0.56 * fuelRatio + (stage - 1) * 0.1) * (isWave ? 1.28 : 1.0) * flareScale * overburnScale;
+    const heightScale = Math.min(1.32, (0.68 + 0.34 * fuelRatio + (stage - 1) * 0.05) * (isWave ? 1.15 : 1.0) * overburnScale) * flareScale;
     this.flameGroup.visible = stage <= 2;
     this.emberBedGroup.visible = stage <= 2;
 
+    if (this.moltenMat && this._moltenBaseCol && this._moltenBaseEmissive) {
+      this.moltenMat.color.copy(this._moltenBaseCol).lerp(this._overburnFlameGold, ob);
+      this.moltenMat.emissive.copy(this._moltenBaseEmissive).lerp(this._overburnFlameBlue, ob * 0.85);
+      this.moltenMat.emissiveIntensity = 2.1 * (1 + 0.85 * ob);
+    }
+
     if (stage <= 2) {
       for (let i = 0; i < this.emberMats.length; i++) {
-        this.emberMats[i].emissiveIntensity = (1.2 + 1.6 * fuelRatio + 0.25 * Math.sin(tSec * 6.5 + i)) * (isWave ? 1.4 : 1.0) * (1 + 0.5 * flareNorm);
+        const mat = this.emberMats[i];
+        const baseEm = this._emberBaseEmissives[i];
+        const targetEm = i % 2 === 0 ? this._overburnFlameBlue : this._overburnFlameGold;
+        mat.emissive.copy(baseEm).lerp(targetEm, ob);
+        mat.emissiveIntensity = (1.2 + 1.6 * fuelRatio + 0.25 * Math.sin(tSec * 6.5 + i)) * (isWave ? 1.4 : 1.0) * (1 + 0.5 * flareNorm) * (1 + 0.65 * ob);
       }
       for (let i = 0; i < this.flameLayers.length; i++) {
-        const { mesh, def } = this.flameLayers[i];
+        const layer = this.flameLayers[i];
+        const { mesh, def, baseCol, baseEmissive } = layer;
+        const targetCol = i % 2 === 0 ? this._overburnFlameBlue : this._overburnFlameGold;
+        mesh.material.color.copy(baseCol).lerp(targetCol, ob);
+        mesh.material.emissive.copy(baseEmissive).lerp(targetCol, ob);
+        mesh.material.emissiveIntensity = def.ei * (1 + 0.72 * ob);
         const flicker = 0.86 + 0.22 * Math.sin(tSec * def.speed + def.phase) + 0.1 * Math.cos(tSec * (def.speed * 1.4) + i);
         mesh.scale.set(
           spreadScale * (0.9 + 0.14 * flicker),
           heightScale * flicker,
           spreadScale * (0.9 + 0.14 * flicker)
         );
-        mesh.rotation.y = def.phase + tSec * def.rotSpd;
+        mesh.rotation.y = def.phase + tSec * def.rotSpd * (1 + 0.6 * ob);
         mesh.rotation.x = def.tiltX + Math.sin(tSec * 7.2 + def.phase) * 0.09;
         mesh.rotation.z = def.tiltZ + Math.cos(tSec * 6.4 + def.phase) * 0.09;
       }
@@ -3337,27 +3662,33 @@ export class GameRenderer {
       state.hearth.currentFuel,
       state.hearth.stokePulseTimer
     );
-    this.hearthLight.intensity = (3.4 + fuelRatio * 3.4 + stage * 0.7) * (isWave ? 1.55 : 1.0) * pulse * (1 + 0.85 * flareNorm);
+    this.hearthLight.color.copy(this._hearthLightBaseCol).lerp(this._overburnLightCol, ob * 0.9);
+    this.hearthLight.intensity = (3.4 + fuelRatio * 3.4 + stage * 0.7) * (isWave ? 1.55 : 1.0) * pulse * (1 + 0.85 * flareNorm) * (1 + 0.55 * ob);
     this.hearthLight.distance = Math.max(15, rTotal * 2.25);
     this.heatRadiusRing.scale.setScalar(rTotal);
 
-    // 3. 불티, 은은한 연기, 해빙 경계선 수증기 파티클
+    // 3. 불티, 은은한 연기, 해빙 경계선 수증기 파티클 (백열 연소 시 상승 속도 2배 + 청백색 스파크)
     this.emberAccumSec += clampedDt;
-    const emberInterval = Math.max(0.045, 0.11 - fuelRatio * 0.055);
+    const baseEmberInterval = Math.max(0.045, 0.11 - fuelRatio * 0.055);
+    const emberInterval = isOverburn ? baseEmberInterval * 0.48 : baseEmberInterval;
+    const emberRiseMult = isOverburn ? BALANCE.hearth.bellowsEmberSpeedMult : 1.0;
     if (this.emberAccumSec >= emberInterval) {
       this.emberAccumSec = 0;
       const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
+      const emberColor = isOverburn
+        ? (Math.random() < 0.55 ? 0xdcf4ff : 0xfff6b8)
+        : (stage >= 3 ? 0xcfd8e3 : (Math.random() < 0.3 ? PALETTE.goldenResin : PALETTE.fireMid));
       this.spawnParticle({
         x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.52,
         y: hGy + (stage >= 3 ? 2.6 : 0.45 + Math.random() * 0.35),
         z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.52,
-        vx: (Math.random() - 0.5) * 0.65,
-        vy: 1.4 + Math.random() * 1.5,
-        vz: (Math.random() - 0.5) * 0.65,
-        gravity: 0.45,
-        scale: stage >= 3 ? 1.15 : 0.58,
-        maxLife: 0.95,
-        color: stage >= 3 ? 0xcfd8e3 : (Math.random() < 0.3 ? PALETTE.goldenResin : PALETTE.fireMid),
+        vx: (Math.random() - 0.5) * (isOverburn ? 0.95 : 0.65),
+        vy: (1.4 + Math.random() * 1.5) * emberRiseMult,
+        vz: (Math.random() - 0.5) * (isOverburn ? 0.95 : 0.65),
+        gravity: 0.45 * emberRiseMult,
+        scale: stage >= 3 ? 1.15 : (isOverburn ? 0.72 : 0.58),
+        maxLife: isOverburn ? 0.78 : 0.95,
+        color: emberColor,
       });
       // 열원 상단 연기 / Stage 5 증기 배출
       if (Math.random() < (stage >= 5 ? 0.72 : 0.48)) {
@@ -3400,6 +3731,7 @@ export class GameRenderer {
     }
 
     // 4. 월드 동적 엔티티 및 1인칭 카메라/뷰모델 동기화
+    this._updateSplittingRounds(Math.max(0, worldDt));
     this._syncDynamicEntities();
     this.syncCameraAndViewmodels(clampedDt);
 
@@ -3433,7 +3765,7 @@ export class GameRenderer {
       const pt = this.particles[i];
       if (!pt.active) continue;
       anyParticleUpdated = true;
-      pt.life += clampedDt;
+      pt.life += particleDt;
       if (pt.life >= pt.maxLife) {
         pt.active = false;
         this._pDummy.scale.setScalar(0);
@@ -3441,10 +3773,10 @@ export class GameRenderer {
         this.particleInstanced.setMatrixAt(i, this._pDummy.matrix);
         continue;
       }
-      pt.vy += pt.gravity * clampedDt;
-      pt.x += pt.vx * clampedDt;
-      pt.y += pt.vy * clampedDt;
-      pt.z += pt.vz * clampedDt;
+      pt.vy += pt.gravity * particleDt;
+      pt.x += pt.vx * particleDt;
+      pt.y += pt.vy * particleDt;
+      pt.z += pt.vz * particleDt;
 
       const lifeRatio = 1 - pt.life / pt.maxLife;
       this._pDummy.position.set(pt.x, pt.y, pt.z);

@@ -3,11 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=15';
-import { GameRenderer } from './render.js?v=15';
-import { GameUI } from './ui.js?v=15';
-import { audio } from './audio.js?v=15';
-import { PLAYER } from './config.js?v=15';
+import { GameController } from './game.js?v=16';
+import { GameRenderer } from './render.js?v=16';
+import { GameUI } from './ui.js?v=16';
+import { audio } from './audio.js?v=16';
+import { PLAYER } from './config.js?v=16';
+import { getImpactHitstopSec } from './data/balance.js?v=16';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -36,6 +37,12 @@ const input = {
   sprint: false,
   jump: false,
 };
+
+// 쿨다운이 끝나기 직전의 클릭을 기억했다가 바로 이어서 휘두름.
+// 탑뷰 미니게임은 클릭 순간의 각도가 판정이라 나중에 실행하면 빗나가므로 제외
+const SWING_BUFFER_SEC = 0.12;
+let swingBufferSec = 0;
+let hitstopSec = 0;
 
 let swingHeld = false;
 let fallbackDragLook = false;
@@ -86,7 +93,7 @@ canvas.addEventListener('mousedown', (e) => {
       lastPointerPos = { x: e.clientX, y: e.clientY };
     }
     swingHeld = true;
-    game.performPrimarySwing();
+    swingBufferSec = game.performPrimarySwing() === null ? SWING_BUFFER_SEC : 0;
   } else if (e.button === 2) {
     game.performInteract();
   }
@@ -213,6 +220,7 @@ window.addEventListener('blur', () => {
   input.sprint = false;
   input.jump = false;
   swingHeld = false;
+  swingBufferSec = 0;
   fallbackDragLook = false;
 });
 
@@ -232,18 +240,28 @@ function animate(now) {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
 
-  // 좌클릭 홀드 시 일정 리듬 자동 연속 스윙 (광클 방지, 탑뷰 미니게임 중 제외)
-  if (swingHeld && !ui.drawerOpen && !ui.isModalOpen() && !game.state.minigame?.active && game.state.player.swingCooldown <= 0) {
+  // 좌클릭 홀드 / 선입력 시 일정 리듬 자동 연속 스윙 (광클 방지, 탑뷰 미니게임 중 제외)
+  const canSwing = !ui.drawerOpen && !ui.isModalOpen() && !game.state.minigame?.active;
+  if (!canSwing) swingBufferSec = 0;
+  if ((swingHeld || swingBufferSec > 0) && canSwing && game.state.player.swingCooldown <= 0) {
+    swingBufferSec = 0;
     game.performPrimarySwing();
   }
+  swingBufferSec = Math.max(0, swingBufferSec - dt);
 
-  game.update(dt, input);
+  // 히트스톱: 남은 정지 시간만큼 월드 시간만 멈춤 (카메라 킥·시점 회전은 계속 진행)
+  const frozenSec = Math.min(hitstopSec, dt);
+  hitstopSec -= frozenSec;
+  const worldDt = dt - frozenSec;
+  game.update(worldDt, input);
 
   stokeSoundCooldown = Math.max(0, stokeSoundCooldown - dt);
   const events = game.consumeEvents();
   for (const ev of events) {
+    // 타격 프레임 자체도 정지 시간에 포함
+    hitstopSec = Math.max(hitstopSec, getImpactHitstopSec(ev) - dt);
     if (ev.type === 'axe_swing_start') {
-      audio.playSwingWhoosh(ev.mode);
+      audio.playSwingWhoosh(ev.mode, ev.impactDelay);
     } else if (ev.type === 'footstep') {
       audio.playFootstep(ev.surface);
     } else if (ev.type === 'axe_hit') {
@@ -259,11 +277,14 @@ function animate(now) {
     } else if (ev.type === 'prop_broken') {
       audio.playMineralStrike(ev.propType, true);
     } else if (ev.type === 'tree_falling') {
+      audio.playThud({ kind: 'tree', damageRatio: 1, axeTier: ev.axeTier });
+    } else if (ev.type === 'tree_tipping') {
       audio.playTreeFall();
     } else if (ev.type === 'tree_landed') {
       audio.playTreeLanded();
     } else if (ev.type === 'trunk_bucked') {
       audio.playChop(ev.count || 2, ev);
+      audio.playLogKnock(ev.remaining);
     } else if (ev.type === 'stump_cleared') {
       if (ev.dropType === 'resin') audio.playCritSplit(4, ev);
       else audio.playChop(4, ev);
@@ -272,6 +293,9 @@ function animate(now) {
       else audio.playChop(ev.pieceCount, ev);
     } else if (ev.type === 'block_round_refilled') {
       audio.playDrop();
+    } else if (ev.type === 'wood_landed') {
+      const p = game.state.player;
+      audio.playWoodLanded({ speed: ev.speed, heavy: ev.heavy, distance: Math.hypot(ev.x - p.x, ev.z - p.z) });
     } else if (ev.type === 'pickup') {
       audio.playPickup();
     } else if (ev.type === 'drop') {
@@ -302,6 +326,10 @@ function animate(now) {
       fallbackDragLook = false;
       input.forward = input.backward = input.left = input.right = input.sprint = input.jump = false;
       if (document.pointerLockElement) document.exitPointerLock();
+    } else if (ev.type === 'bellows_pumped') {
+      audio.playBellowsWhoosh(ev.pumpCount || 1, Boolean(ev.triggered));
+    } else if (ev.type === 'bellows_overburn_start') {
+      audio.playStokeFire(true);
     } else if (ev.type === 'piece_stoked') {
       if (stokeSoundCooldown <= 0) {
         audio.playStokeFire(ev.isCrit);
@@ -312,7 +340,7 @@ function animate(now) {
     ui.handleGameEvent(ev);
   }
 
-  renderer.render(dt);
+  renderer.render(dt, worldDt);
   ui.update();
 
   saveAccumSec += dt;

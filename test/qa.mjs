@@ -4,17 +4,20 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=15';
+import { GameController } from '../src/game.js?v=16';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
   getEffectiveSplitPieces,
   getAxeSwingProfile,
+  getImpactHitstopSec,
   getDominoImpactDamage,
   getInitialSnowDepthAt,
   getTotalHeatRadius,
   getTotalHeatPower,
+  getSnowMeltRateAtDistance,
+  getBellowsMeltMultiplier,
   getHearthStageSpec,
   getSmeltRecipe,
   getTreeMaxHp,
@@ -26,9 +29,9 @@ import {
   getMinigameSweepSpeed,
   getMinigameComboMult,
   evaluateBlockSwingAccuracy,
-} from '../src/data/balance.js?v=15';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=15';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=15';
+} from '../src/data/balance.js?v=16';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=16';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=16';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -161,7 +164,7 @@ function runQA() {
     }
   }
   assert.ok(felled, 'Standing starter pine tree felled in 9 total hits');
-  stepSim(game, 0.9);
+  stepSim(game, 1.3);
   assert.equal(st.entities.trunks.length, 1, 'WholeTrunk spawned');
 
   // 원목 [E] 운반 시 뷰모델이 carry_log로 전환되고 스윙이 차단되며 모탕에 올릴 수 없음 검증
@@ -202,6 +205,7 @@ function runQA() {
   assert.ok(st.entities.rounds.length >= 2, 'Ground bucking spawned LogRounds');
 
   // 바닥 토막 직접 분할은 여전히 차단('must_use_block')됨을 검증
+  stepSim(game, 1.5); // 튕겨 나간 토막이 땅에 멈춘 뒤 조준
   const groundRound0 = st.entities.rounds[0];
   st.player.x = groundRound0.x;
   st.player.z = groundRound0.z + 1.0;
@@ -257,7 +261,7 @@ function runQA() {
   for (let i = 0; i < 10; i++) {
     if (swingAndImpact(game)?.felled) break;
   }
-  stepSim(game, 0.9);
+  stepSim(game, 1.3);
   const trunk2 = st.entities.trunks[0];
   assert.ok(trunk2, 'Second WholeTrunk spawned');
   st.player.x = trunk2.x;
@@ -268,6 +272,7 @@ function runQA() {
   }
   assert.ok(st.entities.rounds.length >= 1, 'Second trunk (Birch) bucked on ground into rounds');
 
+  stepSim(game, 1.5);
   const secondRound0 = st.entities.rounds[0];
   st.player.x = secondRound0.x;
   st.player.z = secondRound0.z + 1.25;
@@ -299,7 +304,7 @@ function runQA() {
   assert.ok(st.resources.resin > 0, 'Critical Split on block dropped Golden Resin');
 
   // 6. 동적 열원 프롬프트(Stage 1 -> Stage 2) 및 연료/장작 동시 적립 검증
-  stepSim(game, 0.9);
+  stepSim(game, 1.3);
   st.player.x = WORLD.hearthPos.x + 1.4;
   st.player.z = WORLD.hearthPos.z + 1.0;
   lookAt(game, WORLD.hearthPos.x, WORLD.hearthPos.z, 0.6);
@@ -562,7 +567,6 @@ function runQA() {
     tier: 1,
     isGoldenGiant: true,
     roundsLeft: 4,
-    hp: 24,
     maxHp: 24,
   });
   game.state.player.x = groundTrunkX - 1.4;
@@ -570,7 +574,7 @@ function runQA() {
   const trkGy = getGroundElevation(groundTrunkX, groundTrunkZ);
   lookAt(game, groundTrunkX, groundTrunkZ, trkGy + 0.3);
   const trunkRay = game.updateTargetRaycast();
-  assert.ok(trunkRay?.prompt.includes('HP 24/24'), `Trunk prompt displays HP readout: ${trunkRay?.prompt}`);
+  assert.ok(trunkRay?.prompt.includes('HP 8/8'), `Trunk prompt displays aimed cut HP (24 HP / 3 cuts): ${trunkRay?.prompt}`);
 
   game.state.player.carryFirewood.push({ tier: 1, fuel: 4, isCrit: false, isGolden: false });
   game.state.player.x = WORLD.hearthPos.x + 1.4;
@@ -672,6 +676,11 @@ function runQA() {
   const mgMissRes = swingAndImpact(game);
   assert.equal(mgMissRes?.isCrit, false);
   assert.equal(mgMissRes?.pieceCount, 2, 'Off-grain miss still splits into 2 pieces without blocking');
+  assert.equal(game.state.minigame.active, true, 'Top view holds so the final split is visible');
+  game.state.player.swingCooldown = 0;
+  assert.equal(game.performPrimarySwing(), null, 'Clicking during the final hold does nothing');
+  assert.equal(game.state.minigame.active, true, 'Clicking during the final hold does not cut it short');
+  stepSim(game, 0.85);
   assert.equal(game.state.minigame.active, false, 'Minigame auto-exits when chopping block empties');
 
   // Stage 3 화구 문 개폐 & 화구 좌표 포물선 투척 & 8초 화염 도끼 피버 검증
@@ -756,7 +765,11 @@ function runQA() {
   // 22. M2.7 Step 1/4: 3대 버그 수정 · 4종 수종 · 그루터기 제거 · 지형 스무딩 검증
   game.resetStorage();
 
-  // 22-a. 모탕 분할 장작 조각이 플레이어 반대편 ±65° 콘 내로만 발사되는지 검증 (일반 + 미니게임)
+  // 22-a. 모탕 분할 조각이 결의 양옆으로 절반씩 갈라지고, 1인칭에서는 플레이어 쪽으로 날아오지 않는지 검증
+  const countSplitSides = (pieces, grain) => {
+    const sides = pieces.map((wp) => Math.sign((wp.x - WORLD.blockPos.x) * Math.cos(grain) - (wp.z - WORLD.blockPos.z) * Math.sin(grain)));
+    return [sides.filter((v) => v > 0).length, sides.filter((v) => v < 0).length];
+  };
   game.setPrototypeSplitOverride(3); // 8등분
   game.state.entities.woodPieces = [];
   game.state.entities.rounds = [
@@ -771,12 +784,15 @@ function runQA() {
   const awayDx1 = WORLD.blockPos.x - game.state.player.x;
   const awayDz1 = WORLD.blockPos.z - game.state.player.z;
   const awayLen1 = Math.hypot(awayDx1, awayDz1);
-  const cosLimit = Math.cos((BALANCE.chop.woodLaunchConeHalfDeg * Math.PI) / 180) - 0.02;
+  assert.deepEqual(countSplitSides(game.state.entities.woodPieces, game.state.player.yaw), [4, 4], 'Pieces split evenly to both sides of the grain');
   for (const wp of game.state.entities.woodPieces) {
-    const vLen = Math.hypot(wp.vx, wp.vz);
-    const dot = (wp.vx * awayDx1 + wp.vz * awayDz1) / (vLen * awayLen1);
-    assert.ok(dot >= cosLimit, `Block woodPiece launched away from player within ±65° cone (cos=${dot.toFixed(3)})`);
+    const toAway = (wp.vx * awayDx1 + wp.vz * awayDz1) / awayLen1;
+    assert.ok(toAway >= 0.2, `First-person split never launches toward the player (${toAway.toFixed(3)})`);
   }
+  assert.equal(game.state.entities.woodPieces[0].y, game.state.entities.woodPieces[7].y, 'Pieces wait together while the round opens');
+  game.consumeEvents();
+  stepSim(game, 1.3);
+  assert.ok(game.consumeEvents().some((e) => e.type === 'wood_landed'), 'Landing pieces emit wood_landed');
 
   game.state.entities.woodPieces = [];
   game.state.entities.rounds = [
@@ -789,14 +805,8 @@ function runQA() {
   game.state.minigame.guideAngle = 0.4;
   game.state.player.swingCooldown = 0;
   swingAndImpact(game);
-  const awayDx2 = WORLD.blockPos.x - game.state.player.x;
-  const awayDz2 = WORLD.blockPos.z - game.state.player.z;
-  const awayLen2 = Math.hypot(awayDx2, awayDz2);
-  for (const wp of game.state.entities.woodPieces) {
-    const vLen = Math.hypot(wp.vx, wp.vz);
-    const dot = (wp.vx * awayDx2 + wp.vz * awayDz2) / (vLen * awayLen2);
-    assert.ok(dot >= cosLimit, `Minigame woodPiece launched away from player within ±65° cone (cos=${dot.toFixed(3)})`);
-  }
+  const [sideA, sideB] = countSplitSides(game.state.entities.woodPieces, 0.4);
+  assert.ok(sideA > 0 && sideA === sideB, 'Minigame pieces split evenly to both sides of the grain');
 
   // 22-b. 앞마당 안전 반경(9.5m) 및 시설 주변 3.5m 이격 내 자연 재생 차단 검증
   assert.equal(game.isSafeTreeSpawnPosition(WORLD.blockPos.x + 1.5, WORLD.blockPos.z), false, 'Near block is unsafe for tree regrow');
@@ -847,7 +857,7 @@ function runQA() {
   game.state.player.z = stumpTargetTree.z;
   lookAt(game, stumpTargetTree.x, stumpTargetTree.z, getGroundElevation(stumpTargetTree.x, stumpTargetTree.z) + 1.1);
   assert.equal(swingAndImpact(game)?.felled, true, 'Tree felled to leave stump');
-  stepSim(game, 0.9);
+  stepSim(game, 1.3);
   assert.equal(stumpTargetTree.state, 'stump');
   assert.equal(stumpTargetTree.maxStumpHp, getStumpMaxHp(1, false, 'pine'));
 
@@ -893,6 +903,15 @@ function runQA() {
     assert.equal(prof.apexHoldSec, 0.04, `Lv ${lv} apexHoldSec is 0.04s`);
     assert.equal(prof.hitstopSec, 0.04, `Lv ${lv} hitstopSec is 0.04s`);
   }
+
+  // 타격 종류별 월드 히트스톱: 일반 < 분할 < 벌목 < 크리티컬, 플레이어 타격이 아니면 0
+  const stopOf = (type, extra = {}) => getImpactHitstopSec({ type, hitstopSec: 0.04, ...extra });
+  assert.ok(stopOf('axe_hit') < stopOf('round_split'));
+  assert.ok(stopOf('round_split') < stopOf('tree_falling'));
+  assert.ok(stopOf('tree_falling') < stopOf('round_split', { isCrit: true }));
+  assert.equal(stopOf('axe_whiff'), 0, 'Whiff does not freeze the world');
+  assert.equal(getImpactHitstopSec({ type: 'tree_falling', domino: true }), 0, 'Domino does not freeze the world');
+  assert.equal(getImpactHitstopSec({ type: 'round_split' }), 0, 'Auto wedge does not freeze the world');
 
   // 23-b. 도끼 티어별 타격 방식 변화 검증 (Tier 1 눈발 충격파, Tier 2+ 붉은 불티 + 최소 4조각 분할)
   const profT0 = getAxeSwingProfile(0);
@@ -945,10 +964,12 @@ function runQA() {
   lookAt(game, primaryFallTree.x, primaryFallTree.z, getGroundElevation(primaryFallTree.x, primaryFallTree.z) + 1.1);
   assert.equal(swingAndImpact(game)?.felled, true);
   assert.ok(getDominoImpactDamage(1, false) >= 50);
+  stepSim(game, 0.2);
+  assert.equal(primaryFallTree.fallProgress, 0, 'Felled tree holds still before tipping');
 
   let landedEvent = null;
   let neighborFelledByDomino = false;
-  for (let s = 0; s < 20; s++) {
+  for (let s = 0; s < 28; s++) {
     stepSim(game, 0.05);
     const evs = game.consumeEvents();
     const landed = evs.find((e) => e.type === 'tree_landed' && e.id === primaryFallTree.id);
@@ -961,10 +982,10 @@ function runQA() {
   assert.ok(neighborFelledByDomino && neighborTree.state !== 'standing', 'Domino impact triggers chain felling of adjacent tree');
 
   // 23-d. 원목 토막내기 탄성 반동 물리(vx/vz/vy -> 바운스 안착) 검증
-  stepSim(game, 0.9);
+  stepSim(game, 1.3);
   const dominoTrunk = game.state.entities.trunks.find((t) => t.x > 8.0);
   assert.ok(dominoTrunk, 'Felled tree spawned WholeTrunk');
-  dominoTrunk.hp = 10;
+  dominoTrunk.maxHp = 10;
   game.state.entities.rounds = [];
   game.state.player.x = dominoTrunk.x;
   game.state.player.z = dominoTrunk.z + 1.25;
@@ -977,6 +998,39 @@ function runQA() {
   assert.ok(initKickSpeed > 0.5 && (kickedRound.vy || 0) > 1.0, `Bucked round kicks outward with elastic bounce (v=${initKickSpeed.toFixed(2)})`);
   stepSim(game, 1.5);
   assert.equal(kickedRound.vy, 0, 'Bounced round settled smoothly onto ground');
+
+  // 23-d. 조준한 절단선만 잘려 한 토막씩 떨어지고, 나머지는 짧아진 원목으로 남는지 검증
+  game.resetStorage();
+  game.state.entities.rounds = [];
+  const cutX = WORLD.blockPos.x - 2.0;
+  const cutZ = WORLD.blockPos.z + 2.4;
+  game.state.entities.trunks = [
+    { id: game.nextEntityId++, x: cutX, z: cutZ, rotY: 0, tier: 1, species: 'oak', isGoldenGiant: false, roundsLeft: 4, length: 2.4, cutDamage: [], maxHp: 45 },
+  ];
+  game.state.player.x = cutX + 0.6;
+  game.state.player.z = cutZ + 1.3;
+  const aimCut = (x) => lookAt(game, x, cutZ, surfaceY(game, cutX, cutZ) + 0.4);
+  aimCut(cutX + 0.6);
+  assert.equal(game.updateTargetRaycast()?.cutIndex, 2, 'Aiming at the right end selects the right cut');
+  assert.equal(swingAndImpact(game)?.bucked, false, 'First hit only notches the aimed cut');
+  assert.deepEqual(game.state.entities.trunks[0].cutDamage, [0, 0, 10], 'Only the aimed cut takes damage');
+  assert.equal(swingAndImpact(game)?.bucked, true);
+  assert.equal(game.state.entities.rounds.length, 1, 'One cut drops exactly one round from the end');
+  const shortened = game.state.entities.trunks[0];
+  assert.equal(shortened.roundsLeft, 3);
+  assert.ok(Math.abs(shortened.length - 1.8) < 1e-9 && Math.abs(shortened.x - (cutX - 0.3)) < 1e-9, 'Remaining trunk is shorter and stays in place');
+  stepSim(game, 1.5);
+  assert.equal(game.state.entities.rounds[0].rollAngle, 0, 'Cut round lands upright');
+  let cutGuard = 0;
+  while (game.state.entities.trunks.length > 0 && cutGuard++ < 12) {
+    const tk = game.state.entities.trunks[0];
+    game.state.player.x = tk.x;
+    game.state.player.z = cutZ + 1.3;
+    game.state.entities.rounds.forEach((rd) => { rd.z = cutZ - 6; });
+    aimCut(tk.x);
+    swingAndImpact(game);
+  }
+  assert.equal(game.state.entities.rounds.length, 4, 'Cutting every line yields all 4 rounds');
 
   // 24. M2.7 Step 3/4: 모탕 연속 리듬 분할 미니게임 · 0.35초 자동 리필 · 콤보 배율(x1.0->x1.2->x1.5->x2.0) 검증
   game.resetStorage();
@@ -1029,6 +1083,8 @@ function runQA() {
   const cut3 = swingAndImpact(game);
   assert.equal(cut3?.combo, 3);
   assert.equal(cut3?.comboMult, 1.5);
+  assert.equal(game.state.minigame.active, true, 'Top view holds after the last queued round');
+  stepSim(game, 0.85);
   assert.equal(game.state.minigame.active, false, 'Auto-returns to FPS camera when all queued rounds finish');
 
   // 작업 도중 [E] / exitBlockMinigame() 수동 복귀 + 점유된 모탕에 [E] 대기열 적재 검증
@@ -1044,6 +1100,85 @@ function runQA() {
   assert.equal(game.state.minigame.active, true);
   assert.equal(game.performInteract()?.action, 'exit_minigame', '[E] cleanly exits continuous minigame mode');
   assert.equal(game.state.minigame.active, false);
+
+  // 25. Milestone 2.7 Step 4/4: Stage 2+ 난로 풀무질(Bellows) 3연타 -> 10초 백열 연소(해빙 2.0x) & 쿨다운 25초 & Step 1~4 통합 검증
+  assert.equal(game.state.hearth.stage, 1);
+  assert.equal(game.pumpBellows().reason, 'stage_locked', 'Bellows locked at Stage 1 Campfire');
+
+  game.state.resources.firewood = Math.max(game.state.resources.firewood, 120);
+  game.state.hearth.yardStonesCollected = Math.max(game.state.hearth.yardStonesCollected, 3);
+  assert.equal(game.rebuildHearth(), true, 'Rebuild to Stage 2 Stone Hearth succeeds');
+  assert.equal(game.state.hearth.stage, 2);
+
+  const stage2MaxFuel = getHearthStageSpec(2).maxFuel;
+  game.state.hearth.currentFuel = stage2MaxFuel * 0.12; // 20% 미만
+  game.consumeEvents();
+  const lowFuelRes = game.pumpBellows();
+  assert.equal(lowFuelRes.ok, false);
+  assert.equal(lowFuelRes.reason, 'low_fuel', 'Bellows blocked when hearth fuel < 20%');
+  assert.ok(
+    game.consumeEvents().some((e) => e.type === 'bellows_blocked' && e.reason === 'low_fuel'),
+    'Low fuel emits bellows_blocked event'
+  );
+
+  // 연료 >= 20% 상태에서 3D 풀무 조준 레이캐스트 + [E] 3회 펌핑
+  game.state.hearth.currentFuel = stage2MaxFuel * 0.65;
+  const bPos = game.getBellowsWorldPos();
+  game.state.player.x = bPos.x - 1.5;
+  game.state.player.z = bPos.z;
+  const bGy = getGroundElevation(bPos.x, bPos.z);
+  const pEye = getGroundElevation(game.state.player.x, game.state.player.z) + PLAYER.eyeHeight;
+  game.state.player.yaw = Math.atan2(bPos.x - game.state.player.x, bPos.z - game.state.player.z);
+  game.state.player.pitch = Math.atan2((bGy + 0.58) - pEye, 1.5);
+  const bHit = game.updateTargetRaycast();
+  assert.equal(bHit?.kind, 'bellows', 'Aiming at left-side bellows selects bellows target');
+  assert.ok(bHit?.prompt.includes('(0/3)'), 'Initial bellows prompt shows (0/3)');
+
+  game.consumeEvents();
+  const pump1 = game.performInteract();
+  assert.equal(pump1?.action, 'bellows_pumped');
+  assert.equal(pump1?.pumps, 1);
+  assert.ok(game.state.hearth.bellowsAnimTimer > 0, 'Pump 1 starts bellows squeeze animation');
+  const pump2 = game.performInteract();
+  assert.equal(pump2?.pumps, 2);
+  const pump3 = game.performInteract();
+  assert.equal(pump3?.action, 'bellows_overburn');
+  assert.equal(pump3?.triggered, true);
+  assert.equal(game.state.hearth.bellowsPumps, 0);
+  assert.equal(game.state.hearth.bellowsTimer, BALANCE.hearth.bellowsDurationSec);
+  assert.equal(game.state.hearth.bellowsCooldown, BALANCE.hearth.bellowsCooldownSec);
+
+  const pumpEvents = game.consumeEvents();
+  assert.ok(pumpEvents.some((e) => e.type === 'bellows_overburn_start' && e.meltMult === 2.0), 'Overburn start event emitted with 2.0x meltMult');
+
+  // 순수 수식 + 실제 SnowGrid 해빙 속도 2.0배 검증
+  const baseP = getTotalHeatPower(2, 0, stage2MaxFuel * 0.65, []);
+  const baseR = getTotalHeatRadius(2, 0, false, stage2MaxFuel * 0.65, 0);
+  const rateNormal = getSnowMeltRateAtDistance(2.5, baseP, baseR, 1.0, 1.0, getBellowsMeltMultiplier(0));
+  const rateOverburn = getSnowMeltRateAtDistance(2.5, baseP, baseR, 1.0, 1.0, getBellowsMeltMultiplier(10.0));
+  assert.ok(Math.abs(rateOverburn / rateNormal - 2.0) < 1e-6, 'Overburn melt rate is exactly 2.0x normal');
+
+  // 실제 적설 셀 2.0x 해빙량 비교
+  const simNormal = new GameController();
+  simNormal.state.hearth.stage = 2;
+  simNormal.state.hearth.currentFuel = stage2MaxFuel * 0.8;
+  const simOver = new GameController();
+  simOver.state.hearth.stage = 2;
+  simOver.state.hearth.currentFuel = stage2MaxFuel * 0.8;
+  simOver.state.hearth.bellowsTimer = BALANCE.hearth.bellowsDurationSec;
+  const testMeltNormal = simNormal.snowGrid.applyHeatMelt(0.5, 0, 0, baseP, baseR, 1.0, null, 1.0);
+  const testMeltOver = simOver.snowGrid.applyHeatMelt(0.5, 0, 0, baseP, baseR, 1.0, null, getBellowsMeltMultiplier(simOver.state.hearth.bellowsTimer));
+  assert.ok(testMeltOver > testMeltNormal * 1.85, `Actual SnowGrid melt increases significantly during overburn (${testMeltNormal.toFixed(3)} -> ${testMeltOver.toFixed(3)})`);
+
+  // 쿨다운 중 재시도 차단 및 10초/25초 경과 검증
+  assert.equal(game.pumpBellows().reason, 'active', 'Cannot pump while White-Hot Overburn is active');
+  stepSim(game, 10.5, {});
+  assert.equal(game.state.hearth.bellowsTimer, 0, 'White-Hot Overburn expires after 10 seconds');
+  assert.equal(game.pumpBellows().reason, 'cooldown', '25s cooldown blocks immediate reuse after 10s');
+  stepSim(game, 15.0, {});
+  assert.equal(game.state.hearth.bellowsCooldown, 0, 'Cooldown finishes 25 seconds after trigger');
+  game.state.hearth.currentFuel = stage2MaxFuel * 0.7;
+  assert.equal(game.pumpBellows().ok, true, 'Bellows works again after 25s cooldown');
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),

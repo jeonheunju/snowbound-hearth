@@ -18,6 +18,8 @@ import {
   getTreeMaxHp,
   getRoundsPerTrunk,
   getTrunkMaxHp,
+  getTrunkCuts,
+  TRUNK_LENGTH,
   getRoundMaxHp,
   getStumpMaxHp,
   getStumpBonusDrop,
@@ -39,6 +41,7 @@ import {
   getTotalHeatPower,
   getTotalHeatRadius,
   getSnowMeltRateAtDistance,
+  getBellowsMeltMultiplier,
   getFuelBurnRate,
   getOverdriveGainPerPiece,
   getBeaconRadius,
@@ -46,9 +49,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=15';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=15';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=15';
+} from './data/balance.js?v=16';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=16';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=16';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -180,6 +183,10 @@ export function createInitialState() {
       stokePulseTimer: 0,
       fireboxDoorTimer: 0,
       fireboxWasOpen: false,
+      bellowsPumps: 0,
+      bellowsTimer: 0,
+      bellowsCooldown: 0,
+      bellowsAnimTimer: 0,
       yardStonesCollected: 0,
       radiusClearedRatio: 0,
       beacons: [],
@@ -192,6 +199,7 @@ export function createInitialState() {
       guideAngle: 0,
       combo: 0,
       refillTimer: 0,
+      exitTimer: 0,          // 마지막 토막 분할 후 탑뷰 유지 시간
       pendingCut: null,
       lastResult: null,
     },
@@ -199,7 +207,7 @@ export function createInitialState() {
     // 월드 실물 엔티티
     entities: {
       trees: [],         // { id, x, z, tier, isGoldenGiant, hp, maxHp, state: 'standing'|'falling'|'stump', fallProgress, fallDir, regrowTimer, hitFlash, hitDir }
-      trunks: [],        // { id, x, z, rotY, tier, isGoldenGiant, roundsLeft, hp, maxHp }
+      trunks: [],        // { id, x, z, rotY, tier, isGoldenGiant, roundsLeft, length, cutDamage[], maxHp }
       rounds: [],        // { id, x, z, tier, isGoldenGiant, hp, maxHp, grainAngle, onBlock }
       woodPieces: [],    // { id, x, y, z, vx, vy, vz, rotX, rotY, rotZ, pieceCount, tier, fuel, isCrit, isGolden, age, state: 'ground'|'tossed', tossStart, tossT }
       mineralShards: [], // { id, propType: 'stone'|'scrap', x, y, z, vx, vy, vz, rotX, rotY, amount, age, state: 'ground'|'pulling', pullT, pullStartX, pullStartY, pullStartZ }
@@ -340,7 +348,7 @@ export class SnowGridModel {
     return center * 0.44 + cardinal * 0.1 + diag * 0.04;
   }
 
-  applyHeatMelt(dt, centerX, centerZ, pTotal, rTotal, waveMult = 1.0, waveDirAngle = null) {
+  applyHeatMelt(dt, centerX, centerZ, pTotal, rTotal, waveMult = 1.0, waveDirAngle = null, bellowsMult = 1.0) {
     if (rTotal <= 0 || dt <= 0) return 0;
 
     const minC = Math.max(0, Math.floor((centerX - rTotal + this.halfSize) / this.cellSize));
@@ -369,7 +377,7 @@ export class SnowGridModel {
           directionalBoost = diff <= 0.85 ? 1.55 : 0.85;
         }
 
-        const rate = getSnowMeltRateAtDistance(dist, pTotal, rTotal, waveMult * directionalBoost, 1.0);
+        const rate = getSnowMeltRateAtDistance(dist, pTotal, rTotal, waveMult * directionalBoost, 1.0, bellowsMult);
         if (rate <= 0) continue;
 
         const delta = Math.min(cur, rate * dt);
@@ -738,7 +746,7 @@ export class GameController {
   _getClosestPointOnTrunk(px, pz, trunk) {
     const c = Math.cos(trunk.rotY);
     const s = Math.sin(trunk.rotY);
-    const halfLen = 1.05;
+    const halfLen = Math.max(0.1, (trunk.length || TRUNK_LENGTH) * 0.5 - 0.125);
     const ax = trunk.x - c * halfLen;
     const az = trunk.z - s * halfLen;
     const bx = trunk.x + c * halfLen;
@@ -750,6 +758,30 @@ export class GameController {
     const cx = ax + abx * t;
     const cz = az + abz * t;
     return { cx, cz, dist: Math.hypot(px - cx, pz - cz) };
+  }
+
+  _getTrunkSurfaceY(trunk) {
+    const snow = Math.max(0, this.snowGrid.getDepthAtWorld(trunk.x, trunk.z));
+    return getGroundElevation(trunk.x, trunk.z) + snow * (snow >= SNOW_BARRIER_DEPTH ? 1.42 : 1.0);
+  }
+
+  /** 시선이 원목에 닿는 지점에서 가장 가까운 절단선 번호 */
+  _getAimedCutIndex(trunk) {
+    const p = this.state.player;
+    const { dx, dy, dz } = this.getLookDirection();
+    const eyeY = p.y + PLAYER.eyeHeight;
+    const t = dy < -0.05 ? (this._getTrunkSurfaceY(trunk) + 0.4 - eyeY) / dy : -1;
+    const closest = this._getClosestPointOnTrunk(p.x, p.z, trunk);
+    const useRay = t > 0 && t <= PLAYER.reach + 1.0;
+    const ax = useRay ? p.x + dx * t : closest.cx;
+    const az = useRay ? p.z + dz * t : closest.cz;
+    const along = (ax - trunk.x) * Math.cos(trunk.rotY) + (az - trunk.z) * Math.sin(trunk.rotY);
+    const { offsets } = getTrunkCuts(trunk);
+    let best = 0;
+    for (let i = 1; i < offsets.length; i++) {
+      if (Math.abs(offsets[i] - along) < Math.abs(offsets[best] - along)) best = i;
+    }
+    return best;
   }
 
   _getTreeMinSep(tree) {
@@ -1007,7 +1039,7 @@ export class GameController {
     let bestTarget = null;
     let bestScore = Infinity;
 
-    // 1. 열원 / Stage 4+ 모루(강철 제련) 체크
+    // 1. 열원 / Stage 2+ 풀무(Bellows) / Stage 4+ 모루(강철 제련) 체크
     const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
     const hRadius = this.state.hearth.stage >= 3 ? 1.55 : 1.35;
     const tHearth = rayVerticalCylinderHit(
@@ -1015,9 +1047,36 @@ export class GameController {
       WORLD.hearthPos.x, hGy, WORLD.hearthPos.z,
       hRadius, 1.9, reach
     );
+    const bellowsPos = this.getBellowsWorldPos();
+    const tBellows = this.state.hearth.stage >= 2
+      ? raySphereHit(ox, oy, oz, dx, dy, dz, bellowsPos.x, bellowsPos.y + 0.58, bellowsPos.z, 0.65, reach)
+      : Infinity;
+
     const rebuildCheck = this.canRebuildHearth();
     const stageSpec = getHearthStageSpec(this.state.hearth.stage);
     const smeltRecipe = getSmeltRecipe(this.state.hearth.stage, this.state.relics);
+
+    if (tBellows < Infinity && (tBellows <= tHearth || (p.carryFirewood.length === 0 && !rebuildCheck.can && this.state.hearth.stage < 4))) {
+      const h = this.state.hearth;
+      const fuelRatio = stageSpec.maxFuel > 0 ? h.currentFuel / stageSpec.maxFuel : 0;
+      let prompt = `[E] 풀무질로 화력 증폭 (${h.bellowsPumps}/${BALANCE.hearth.bellowsRequiredPumps})`;
+      if (h.bellowsTimer > 0) {
+        prompt = `백열 연소 가동 중! (${Math.ceil(h.bellowsTimer)}s · 해빙 ${BALANCE.hearth.bellowsMeltMult.toFixed(1)}x)`;
+      } else if (h.bellowsCooldown > 0) {
+        prompt = `풀무 냉각 중 (${Math.ceil(h.bellowsCooldown)}s)`;
+      } else if (fuelRatio < BALANCE.hearth.bellowsMinFuelRatio) {
+        prompt = `풀무질 불가 (연료 ${Math.round(BALANCE.hearth.bellowsMinFuelRatio * 100)}% 이상 필요)`;
+      }
+      bestTarget = {
+        kind: 'bellows',
+        id: 'bellows',
+        dist: tBellows,
+        critReady: h.bellowsTimer > 0 || (h.bellowsCooldown <= 0 && fuelRatio >= BALANCE.hearth.bellowsMinFuelRatio),
+        prompt,
+      };
+      p.targetInfo = bestTarget;
+      return bestTarget;
+    }
 
     if (tHearth < Infinity && (p.carryFirewood.length > 0 || rebuildCheck.can || this.state.hearth.stage >= 4)) {
       if (p.carryFirewood.length > 0) {
@@ -1137,7 +1196,7 @@ export class GameController {
     // 3. 바닥 토막(rounds) / 쓰러진 원목(trunks) — woodPieces 레이캐스트는 제거해 바닥 응시 해소
     const blockOccupied = Boolean(roundOnBlock);
     for (const r of this.state.entities.rounds) {
-      if (r.onBlock) continue;
+      if (r.onBlock || r.vy) continue; // 튕겨 나가는 중인 토막은 조준 대상에서 제외
       const rGy = getGroundElevation(r.x, r.z);
       const rSnow = Math.max(0, this.snowGrid.getDepthAtWorld(r.x, r.z));
       const rWall = rSnow >= SNOW_BARRIER_DEPTH ? 1.42 : 1.0;
@@ -1160,14 +1219,12 @@ export class GameController {
     }
 
     for (const tr of this.state.entities.trunks) {
-      const trGy = getGroundElevation(tr.x, tr.z);
-      const trSnow = Math.max(0, this.snowGrid.getDepthAtWorld(tr.x, tr.z));
-      const trWall = trSnow >= SNOW_BARRIER_DEPTH ? 1.42 : 1.0;
-      const trSurfY = trGy + trSnow * trWall;
+      const trSurfY = this._getTrunkSurfaceY(tr);
       const c = Math.cos(tr.rotY);
       const s = Math.sin(tr.rotY);
       let minTrT = Infinity;
-      for (const off of [-0.75, 0, 0.75]) {
+      const aimSpan = (tr.length || TRUNK_LENGTH) * 0.32;
+      for (const off of [-aimSpan, 0, aimSpan]) {
         const t = raySphereHit(
           ox, oy, oz, dx, dy, dz,
           tr.x + c * off, trSurfY + 0.3, tr.z + s * off,
@@ -1178,13 +1235,16 @@ export class GameController {
       if (minTrT < bestScore) {
         bestScore = minTrT;
         const trunkCap = getMaxCarryTrunks(this.state.upgrades.haul_capacity, this.state.relics);
-        const roundsCnt = getRoundsPerTrunk(tr.tier, tr.species || 'pine');
+        const { segments, cutHp } = getTrunkCuts(tr);
+        const cutIndex = this._getAimedCutIndex(tr);
+        const cutLeft = cutHp - (tr.cutDamage?.[cutIndex] || 0);
         bestTarget = {
           kind: 'trunk',
           id: tr.id,
+          cutIndex,
           onBlock: false,
           dist: minTrT,
-          prompt: `[좌클릭] 원목 토막 내기 (${roundsCnt}토막 · HP ${Math.ceil(tr.hp)}/${Math.ceil(tr.maxHp)}) · [E] 운반 (${p.carryTrunks.length}/${trunkCap})`,
+          prompt: `[좌클릭] 절단선 자르기 (${segments}토막 · HP ${Math.ceil(cutLeft)}/${Math.ceil(cutHp)}) · [E] 운반 (${p.carryTrunks.length}/${trunkCap})`,
         };
       }
     }
@@ -1210,7 +1270,7 @@ export class GameController {
         }
       } else if (tree.state === 'stump') {
         const tGy = getGroundElevation(tree.x, tree.z);
-        const t = raySphereHit(ox, oy, oz, dx, dy, dz, tree.x, tGy + 0.21, tree.z, 0.42, reach);
+        const t = raySphereHit(ox, oy, oz, dx, dy, dz, tree.x, tGy + BALANCE.chop.treeNotchHeight * 0.5, tree.z, 0.46, reach);
         if (t < bestScore) {
           bestScore = t;
           const spec = getTreeSpeciesSpec(tree.species || 'pine');
@@ -1277,6 +1337,8 @@ export class GameController {
     }
 
     p.targetInfo = bestTarget;
+    // 렌더러가 조준 중인 절단선을 강조 표시하는 데 사용
+    this.aimedCut = bestTarget?.kind === 'trunk' ? { trunkId: bestTarget.id, cutIndex: bestTarget.cutIndex } : null;
     return bestTarget;
   }
 
@@ -1407,7 +1469,7 @@ export class GameController {
           hitDir: tree.hitDir,
           damageRatio: 1 - tree.hp / Math.max(1, tree.maxHp),
           x: tree.x,
-          y: getGroundElevation(tree.x, tree.z) + 0.96,
+          y: getGroundElevation(tree.x, tree.z) + BALANCE.chop.treeNotchHeight,
           z: tree.z,
           isCrit: false,
           ...tierMeta,
@@ -1418,12 +1480,15 @@ export class GameController {
       // 나무 벌목 완료 -> 쓰러지는 연출 시작
       tree.state = 'falling';
       tree.fallProgress = 0;
+      tree.fallHoldSec = BALANCE.chop.treeFallHoldSec;
       tree.fallDir = tree.hitDir;
       this.state.stats.totalTreesFelled += 1;
       this.events.push({
         type: 'tree_falling',
         id: tree.id,
+        hitDir: tree.hitDir,
         x: tree.x,
+        y: getGroundElevation(tree.x, tree.z) + BALANCE.chop.treeNotchHeight,
         z: tree.z,
         isGolden: tree.isGoldenGiant,
         ...tierMeta,
@@ -1447,7 +1512,7 @@ export class GameController {
           kind: 'stump',
           damageRatio: 1 - tree.stumpHp / Math.max(1, maxStumpHp),
           x: tree.x,
-          y: tGy + 0.25,
+          y: tGy + BALANCE.chop.treeNotchHeight,
           z: tree.z,
           isCrit: false,
           ...tierMeta,
@@ -1519,65 +1584,65 @@ export class GameController {
     if (target.kind === 'trunk') {
       const trunk = this.state.entities.trunks.find((t) => t.id === target.id);
       if (!trunk) return { hit: false };
-      trunk.hp = Math.max(0, trunk.hp - damage);
+      const { segments, length, offsets, cutHp } = getTrunkCuts(trunk);
+      const cutIndex = this._getAimedCutIndex(trunk);
+      const cutDamage = offsets.map((_, i) => trunk.cutDamage?.[i] || 0);
+      cutDamage[cutIndex] += damage;
+      trunk.cutDamage = cutDamage;
       trunk.hitFlash = 0.24;
-      const ty = getGroundElevation(trunk.x, trunk.z) + 0.35;
-      if (trunk.hp > 0) {
+      const c = Math.cos(trunk.rotY);
+      const s = Math.sin(trunk.rotY);
+      const cutPoint = {
+        x: trunk.x + c * offsets[cutIndex],
+        y: this._getTrunkSurfaceY(trunk) + 0.5,
+        z: trunk.z + s * offsets[cutIndex],
+      };
+      if (cutDamage[cutIndex] < cutHp) {
         this.events.push({
           type: 'axe_hit',
           kind: 'trunk',
           onBlock: false,
-          damageRatio: 1 - trunk.hp / Math.max(1, trunk.maxHp),
-          x: trunk.x,
-          y: ty,
-          z: trunk.z,
+          damageRatio: cutDamage[cutIndex] / cutHp,
+          ...cutPoint,
           isCrit: false,
           ...tierMeta,
         });
         return { hit: true, bucked: false };
       }
 
-      // 바닥 원목 현장 토막 내기 완료 -> 원목 위치에 2~4개의 LogRound 생성 (탄성 반동으로 좌우로 툭 튀어 굴러떨어짐)
-      const idx = this.state.entities.trunks.indexOf(trunk);
-      if (idx >= 0) this.state.entities.trunks.splice(idx, 1);
-
-      const count = trunk.roundsLeft || getRoundsPerTrunk(trunk.tier, trunk.species || 'pine');
-      const roundHp = getRoundMaxHp(trunk.tier, trunk.isGoldenGiant, this.state.world.unlockedZone, trunk.species || 'pine');
-      const c = Math.cos(trunk.rotY);
-      const s = Math.sin(trunk.rotY);
-      const perpX = -s;
-      const perpZ = c;
-
-      for (let i = 0; i < count; i++) {
-        const offset = (i - (count - 1) * 0.5) * 0.85;
-        const rx = trunk.x + c * offset + (Math.random() - 0.5) * 0.14;
-        const rz = trunk.z + s * offset + (Math.random() - 0.5) * 0.14;
-        const rGy = getGroundElevation(rx, rz);
-        const side = i % 2 === 0 ? 1 : -1;
-        const latSpeed = BALANCE.chop.roundBuckSpeedMin + Math.random() * (BALANCE.chop.roundBuckSpeedMax - BALANCE.chop.roundBuckSpeedMin);
-        const axialSpread = (i - (count - 1) * 0.5) * 0.65;
-        this.state.entities.rounds.push({
+      // 절단선 하나가 끊어짐 -> 1토막 길이는 LogRound로 튕겨 나가고, 더 긴 쪽은 짧아진 원목으로 남음
+      this.state.entities.trunks.splice(this.state.entities.trunks.indexOf(trunk), 1);
+      const segLen = length / segments;
+      const parts = segments === 1
+        ? [{ start: 0, count: 1, dir: 0 }]
+        : [
+            { start: 0, count: cutIndex + 1, dir: -1 },
+            { start: cutIndex + 1, count: segments - cutIndex - 1, dir: 1 },
+          ];
+      // 양쪽 다 원목으로 남으면 잘린 틈이 보이도록 벌림
+      const gap = parts.every((part) => part.count > 1) ? 0.13 : 0;
+      let count = 0;
+      for (const part of parts) {
+        const offset = -length * 0.5 + (part.start + part.count * 0.5) * segLen + part.dir * gap;
+        const px = trunk.x + c * offset;
+        const pz = trunk.z + s * offset;
+        if (part.count === 1) {
+          count += 1;
+          this._launchLogRound(trunk, px, pz, part.dir);
+          continue;
+        }
+        this.state.entities.trunks.push({
+          ...trunk,
           id: this.nextEntityId++,
-          x: rx,
-          y: rGy + 0.28,
-          z: rz,
-          vx: perpX * side * latSpeed + c * axialSpread,
-          vy: BALANCE.chop.roundBuckUpVelMin + Math.random() * (BALANCE.chop.roundBuckUpVelMax - BALANCE.chop.roundBuckUpVelMin),
-          vz: perpZ * side * latSpeed + s * axialSpread,
-          rollAngle: 0,
-          rollSpeed: side * (4.2 + Math.random() * 2.8),
-          tier: trunk.tier,
-          species: trunk.species || 'pine',
-          isGoldenGiant: trunk.isGoldenGiant,
-          hp: roundHp,
-          maxHp: roundHp,
-          grainAngle: (Math.random() * Math.PI) - Math.PI * 0.5,
-          onBlock: false,
-          onBlockQueue: false,
-          popAnim: 1.0,
+          x: px,
+          z: pz,
+          roundsLeft: part.count,
+          length: segLen * part.count,
+          maxHp: cutHp * (part.count - 1),
+          cutDamage: cutDamage.slice(part.start, part.start + part.count - 1),
         });
       }
-      this.events.push({ type: 'trunk_bucked', count, x: trunk.x, z: trunk.z, onBlock: false, ...tierMeta });
+      this.events.push({ type: 'trunk_bucked', count, remaining: segments - count, ...cutPoint, onBlock: false, ...tierMeta });
       return { hit: true, bucked: true, count };
     }
 
@@ -1641,53 +1706,23 @@ export class GameController {
       this.state.stats.totalLogsSplit += 1;
       if (isCrit) this.state.stats.totalCrits += 1;
 
-      const originX = WORLD.blockPos.x;
-      const originZ = WORLD.blockPos.z;
-      const originY = getGroundElevation(originX, originZ) + 0.92;
-
-      for (let i = 0; i < pieceCount; i++) {
-        if (this.state.entities.woodPieces.length >= WORLD.pools.maxWoodPieces) {
-          this.state.entities.woodPieces.shift();
-        }
-        const midAngle = getSafeWoodLaunchAngle(
-          originX,
-          originZ,
-          p.x,
-          p.z,
-          i,
-          pieceCount,
-          p.yaw,
-          (Math.random() - 0.5) * 0.12
-        );
-        const speed = (1.15 + Math.random() * 0.55) * (isCrit ? 1.12 : 1.0);
-        this.state.entities.woodPieces.push({
-          id: this.nextEntityId++,
-          x: originX + Math.cos(midAngle) * 0.14,
-          y: originY,
-          z: originZ + Math.sin(midAngle) * 0.14,
-          vx: Math.cos(midAngle) * speed,
-          vy: 2.55 + Math.random() * 0.85,
-          vz: Math.sin(midAngle) * speed,
-          rotX: 0,
-          rotY: midAngle,
-          rotZ: 0,
-          pieceCount,
-          tier: round.tier,
-          species,
-          fuel: fuelPerPiece,
-          isCrit,
-          isGolden: round.isGoldenGiant,
-          isCharcoal: isFever,
-          age: 0,
-          state: 'ground',
-        });
-      }
+      const { originX, originY, originZ } = this._spawnSplitPieces(round, {
+        pieceCount,
+        fuel: fuelPerPiece,
+        isCrit,
+        isCharcoal: isFever,
+        keepAwayFromPlayer: true,
+      });
 
       // 모탕 옆 대기 중이던 다음 토막이 있으면 자동으로 모탕 위로 슬라이드 안착
       this._advanceBlockQueue();
+      // popAnim이 1을 넘는 동안(약 0.25초)은 숨겨 날아가는 조각과 겹치지 않게 함
+      const nextRound = this.state.entities.rounds.find((r) => r.onBlock);
+      if (nextRound) nextRound.popAnim = 1.95;
 
       this.events.push({
         type: 'round_split',
+        roundId: round.id,
         pieceCount,
         isCrit,
         isGlance,
@@ -1815,6 +1850,104 @@ export class GameController {
       queued.popAnim = 1.0;
       this._relayoutBlockQueue();
     }
+  }
+
+  /** 원목에서 끊어진 토막 하나를 절단면 바깥쪽으로 튕겨냄 (누운 채 떠올라 세워지며 착지) */
+  _launchLogRound(trunk, x, z, dir) {
+    const species = trunk.species || 'pine';
+    const c = Math.cos(trunk.rotY);
+    const s = Math.sin(trunk.rotY);
+    // 플레이어 반대편으로 튕겨 다음 절단선을 가리지 않게 함
+    const p = this.state.player;
+    const side = (p.x - trunk.x) * -s + (p.z - trunk.z) * c > 0 ? -1 : 1;
+    const { roundBuckSpeedMin, roundBuckSpeedMax, roundBuckUpVelMin, roundBuckUpVelMax } = BALANCE.chop;
+    const lateral = side * (roundBuckSpeedMin + Math.random() * (roundBuckSpeedMax - roundBuckSpeedMin));
+    const axial = dir * 0.9;
+    const roundHp = getRoundMaxHp(trunk.tier, trunk.isGoldenGiant, this.state.world.unlockedZone, species);
+    this.state.entities.rounds.push({
+      id: this.nextEntityId++,
+      x,
+      y: getGroundElevation(x, z) + 0.28,
+      z,
+      vx: -s * lateral + c * axial,
+      vy: roundBuckUpVelMin + Math.random() * (roundBuckUpVelMax - roundBuckUpVelMin),
+      vz: c * lateral + s * axial,
+      layYaw: trunk.rotY,
+      rollAngle: Math.PI * 0.5,
+      rollSpeed: 0,
+      tier: trunk.tier,
+      species,
+      isGoldenGiant: trunk.isGoldenGiant,
+      hp: roundHp,
+      maxHp: roundHp,
+      grainAngle: (Math.random() * Math.PI) - Math.PI * 0.5,
+      onBlock: false,
+      onBlockQueue: false,
+      popAnim: 1.0,
+    });
+  }
+
+  /**
+   * 토막을 결(grainAngle) 방향으로 갈라 조각을 원래 자리에 맞춰 배치하고 결의 양옆으로 튕겨냄.
+   * 조각은 splitOpenSec 동안 대기하고, 그동안 렌더러가 토막이 벌어지는 모습을 보여줌
+   */
+  _spawnSplitPieces(round, { pieceCount, fuel, isCrit, isCharcoal, keepAwayFromPlayer = false }) {
+    const p = this.state.player;
+    const pieces = this.state.entities.woodPieces;
+    const originX = WORLD.blockPos.x;
+    const originZ = WORLD.blockPos.z;
+    const originY = getGroundElevation(originX, originZ) + 0.88;
+    const wedge = (Math.PI * 2) / pieceCount;
+    // 결 방향은 (sin, cos) 기준, 조각 배치 각도는 (cos, sin) 기준
+    const cutAngle = Math.PI * 0.5 - round.grainAngle;
+    const normalX = -Math.sin(cutAngle);
+    const normalZ = Math.cos(cutAngle);
+    const awayLen = Math.hypot(originX - p.x, originZ - p.z) || 1;
+    const awayX = (originX - p.x) / awayLen;
+    const awayZ = (originZ - p.z) / awayLen;
+
+    for (let i = 0; i < pieceCount; i++) {
+      if (pieces.length >= WORLD.pools.maxWoodPieces) pieces.shift();
+      const startAngle = cutAngle + i * wedge;
+      const midAngle = startAngle + wedge * 0.5;
+      const side = i < pieceCount / 2 ? 1 : -1;
+      const speed = (1.5 + Math.random() * 0.6) * (isCrit ? 1.2 : 1.0);
+      const along = Math.cos(midAngle - cutAngle) * speed * 0.5 + (Math.random() - 0.5) * 0.3;
+      let vx = normalX * side * speed + Math.cos(cutAngle) * along;
+      let vz = normalZ * side * speed + Math.sin(cutAngle) * along;
+      if (keepAwayFromPlayer) {
+        // 1인칭에서는 조각이 카메라로 날아오지 않도록 플레이어 쪽 속도 성분만 제거
+        const push = Math.max(0, 0.25 - (vx * awayX + vz * awayZ));
+        vx += awayX * push;
+        vz += awayZ * push;
+      }
+      pieces.push({
+        id: this.nextEntityId++,
+        x: originX + Math.cos(midAngle) * 0.16 + normalX * side * 0.07,
+        y: originY,
+        z: originZ + Math.sin(midAngle) * 0.16 + normalZ * side * 0.07,
+        vx,
+        vy: 2.6 + Math.random() * 0.9,
+        vz,
+        rotX: 0,
+        rotY: -startAngle,
+        rotZ: 0,
+        rotSpeedX: side * (6.0 + Math.random() * 4.5),
+        rotSpeedZ: -side * (4.5 + Math.random() * 4.0),
+        holdSec: BALANCE.chop.splitOpenSec,
+        pieceCount,
+        tier: round.tier,
+        species: round.species || 'pine',
+        fuel,
+        isCrit,
+        isGolden: round.isGoldenGiant,
+        isCharcoal,
+        age: 0,
+        state: 'ground',
+      });
+    }
+    // 타격 파편은 토막 속이 아니라 윗면에서 튀도록 윗면 높이를 반환
+    return { originX, originY: originY + 0.28, originZ };
   }
 
   _autoSplitOneBlockRound() {
@@ -1986,6 +2119,7 @@ export class GameController {
     this.state.minigame.guideAngle = 0;
     this.state.minigame.combo = 0;
     this.state.minigame.refillTimer = 0;
+    this.state.minigame.exitTimer = 0;
     this.state.minigame.pendingCut = null;
     this.state.minigame.lastResult = null;
     this.state.player.pendingSwing = null;
@@ -1999,6 +2133,7 @@ export class GameController {
     this.state.minigame.roundId = null;
     this.state.minigame.combo = 0;
     this.state.minigame.refillTimer = 0;
+    this.state.minigame.exitTimer = 0;
     this.state.minigame.pendingCut = null;
     this.events.push({ type: 'minigame_exit' });
     return true;
@@ -2007,7 +2142,7 @@ export class GameController {
   performBlockMinigameCut(opts = {}) {
     const mg = this.state.minigame;
     const p = this.state.player;
-    if (!mg.active || mg.pendingCut || mg.refillTimer > 0 || p.swingCooldown > 0) return null;
+    if (!mg.active || mg.pendingCut || mg.refillTimer > 0 || mg.exitTimer > 0 || p.swingCooldown > 0) return null;
 
     const round = this.state.entities.rounds.find((r) => r.onBlock);
     if (!round) {
@@ -2024,9 +2159,9 @@ export class GameController {
     const impactDelay = opts.immediate ? 0 : BALANCE.chop.minigameImpactDelaySec;
     const minigameProfile = {
       ...baseProfile,
-      windupSec: 0.045,
-      apexHoldSec: 0.015,
-      strikeSec: 0.03,
+      windupSec: 0.03,
+      apexHoldSec: 0.01,
+      strikeSec: 0.05,
       impactDelaySec: BALANCE.chop.minigameImpactDelaySec,
       recoilSec: 0.07,
       recoverySec: 0.14,
@@ -2115,64 +2250,28 @@ export class GameController {
     this.state.stats.totalLogsSplit += 1;
     if (isCrit) this.state.stats.totalCrits += 1;
 
-    const originX = WORLD.blockPos.x;
-    const originZ = WORLD.blockPos.z;
-    const originY = getGroundElevation(originX, originZ) + 0.92;
-
-    for (let i = 0; i < pieceCount; i++) {
-      if (this.state.entities.woodPieces.length >= WORLD.pools.maxWoodPieces) {
-        this.state.entities.woodPieces.shift();
-      }
-      const midAngle = getSafeWoodLaunchAngle(
-        originX,
-        originZ,
-        p.x,
-        p.z,
-        i,
-        pieceCount,
-        p.yaw,
-        (Math.random() - 0.5) * 0.14
-      );
-      const speed = (1.35 + Math.random() * 0.65) * (isCrit ? 1.15 : 1.0);
-      const spinSide = i % 2 === 0 ? 1 : -1;
-      this.state.entities.woodPieces.push({
-        id: this.nextEntityId++,
-        x: originX + Math.cos(midAngle) * 0.16,
-        y: originY,
-        z: originZ + Math.sin(midAngle) * 0.16,
-        vx: Math.cos(midAngle) * speed,
-        vy: 2.85 + Math.random() * 0.9,
-        vz: Math.sin(midAngle) * speed,
-        rotX: 0,
-        rotY: midAngle,
-        rotZ: 0,
-        rotSpeedX: spinSide * (6.5 + Math.random() * 4.5),
-        rotSpeedZ: -spinSide * (5.0 + Math.random() * 4.0),
-        pieceCount,
-        tier: round.tier,
-        species,
-        fuel: fuelPerPiece,
-        isCrit,
-        isGolden: round.isGoldenGiant,
-        isCharcoal: isFever,
-        age: 0,
-        state: 'ground',
-      });
-    }
+    const { originX, originY, originZ } = this._spawnSplitPieces(round, {
+      pieceCount,
+      fuel: fuelPerPiece,
+      isCrit,
+      isCharcoal: isFever,
+    });
 
     const achievedCombo = mg.combo;
     mg.lastResult = { isCrit, combo: achievedCombo, comboMult, pieceCount, resinDrop, timer: 1.1 };
 
-    // 0.35초 후 대기열 다음 토막 자동 리필 (모든 토막 소진 시에만 1인칭 복귀)
+    // 0.35초 후 대기열 다음 토막 자동 리필 (모든 토막 소진 시 쪼개지는 장면을 보여준 뒤 1인칭 복귀)
+    mg.roundId = null;
     if (this._hasQueuedBlockRound()) {
-      mg.roundId = null;
       mg.refillTimer = BALANCE.chop.minigameRefillDelaySec;
     } else {
-      this.exitBlockMinigame();
+      mg.exitTimer = BALANCE.chop.minigameExitDelaySec;
     }
 
     this.events.push({
       type: 'round_split',
+      roundId: round.id,
+      topView: true,
       pieceCount,
       isCrit,
       isGlance: false,
@@ -2288,6 +2387,11 @@ export class GameController {
       return { action: 'feed_hearth', count: batch.length };
     }
 
+    // 1-0. Stage 2+ 난로 풀무질 (3회 펌핑 -> 10초 백열 연소, 해빙 2.0x)
+    if (target && target.kind === 'bellows') {
+      return this.pumpBellows();
+    }
+
     // 1-1. 앞마당 3D 강화소(모루/작업대) 열기
     if (target && target.kind === 'forge_station') {
       this.events.push({ type: 'open_forge_modal' });
@@ -2330,7 +2434,8 @@ export class GameController {
             species: trunk.species || 'pine',
             isGoldenGiant: trunk.isGoldenGiant,
             roundsLeft: trunk.roundsLeft,
-            hp: trunk.hp,
+            length: trunk.length,
+            cutDamage: trunk.cutDamage,
             maxHp: trunk.maxHp,
           });
           this._syncViewmodelState();
@@ -2406,7 +2511,8 @@ export class GameController {
         species: trunkSpecies,
         isGoldenGiant: Boolean(trunkData.isGoldenGiant),
         roundsLeft: trunkData.roundsLeft || getRoundsPerTrunk(trunkData.tier, trunkSpecies),
-        hp: trunkData.hp ?? fallbackHp,
+        length: trunkData.length || TRUNK_LENGTH,
+        cutDamage: trunkData.cutDamage || [],
         maxHp: trunkData.maxHp ?? fallbackHp,
       });
       this._syncViewmodelState();
@@ -2504,6 +2610,86 @@ export class GameController {
       y: getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z) + 1.25,
       z: WORLD.hearthPos.z,
     });
+  }
+
+  /**
+   * Stage 2+ 난로 옆 3D 풀무 월드 좌표 반환
+   */
+  getBellowsWorldPos() {
+    const off = WORLD.bellowsOffset || { x: -1.38, z: 0.38 };
+    const x = WORLD.hearthPos.x + off.x;
+    const z = WORLD.hearthPos.z + off.z;
+    return { x, y: getGroundElevation(x, z), z };
+  }
+
+  /**
+   * [E] 풀무질 실행: Stage 2+ & 연료 20% 이상 & 쿨다운 0 시 3회 펌핑 -> 10초 백열 연소(해빙 2.0x, 쿨타임 25초)
+   */
+  pumpBellows() {
+    const hearth = this.state.hearth;
+    if (hearth.stage < 2) {
+      return { ok: false, action: 'bellows_blocked', reason: 'stage_locked' };
+    }
+    if (hearth.bellowsTimer > 0) {
+      return { ok: false, action: 'bellows_blocked', reason: 'active', remaining: hearth.bellowsTimer };
+    }
+    if (hearth.bellowsCooldown > 0) {
+      return { ok: false, action: 'bellows_blocked', reason: 'cooldown', remaining: hearth.bellowsCooldown };
+    }
+    const spec = getHearthStageSpec(hearth.stage);
+    const fuelRatio = spec.maxFuel > 0 ? hearth.currentFuel / spec.maxFuel : 0;
+    if (fuelRatio < BALANCE.hearth.bellowsMinFuelRatio) {
+      this.events.push({ type: 'bellows_blocked', reason: 'low_fuel', minRatio: BALANCE.hearth.bellowsMinFuelRatio });
+      return { ok: false, action: 'bellows_blocked', reason: 'low_fuel' };
+    }
+
+    hearth.bellowsPumps = (hearth.bellowsPumps || 0) + 1;
+    hearth.bellowsAnimTimer = BALANCE.hearth.bellowsPumpAnimSec;
+    const bPos = this.getBellowsWorldPos();
+
+    if (hearth.bellowsPumps >= BALANCE.hearth.bellowsRequiredPumps) {
+      hearth.bellowsPumps = 0;
+      hearth.bellowsTimer = BALANCE.hearth.bellowsDurationSec;
+      hearth.bellowsCooldown = BALANCE.hearth.bellowsCooldownSec;
+      this.events.push({
+        type: 'bellows_pumped',
+        pumpCount: BALANCE.hearth.bellowsRequiredPumps,
+        triggered: true,
+        x: bPos.x,
+        y: bPos.y + 0.52,
+        z: bPos.z,
+      });
+      this.events.push({
+        type: 'bellows_overburn_start',
+        duration: BALANCE.hearth.bellowsDurationSec,
+        meltMult: BALANCE.hearth.bellowsMeltMult,
+        cooldown: BALANCE.hearth.bellowsCooldownSec,
+        x: WORLD.hearthPos.x,
+        y: getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z) + 0.85,
+        z: WORLD.hearthPos.z,
+      });
+      return {
+        ok: true,
+        action: 'bellows_overburn',
+        pumps: BALANCE.hearth.bellowsRequiredPumps,
+        triggered: true,
+      };
+    }
+
+    this.events.push({
+      type: 'bellows_pumped',
+      pumpCount: hearth.bellowsPumps,
+      triggered: false,
+      x: bPos.x,
+      y: bPos.y + 0.52,
+      z: bPos.z,
+    });
+    return {
+      ok: true,
+      action: 'bellows_pumped',
+      pumps: hearth.bellowsPumps,
+      triggered: false,
+    };
   }
 
   /**
@@ -2690,7 +2876,10 @@ export class GameController {
         }
       }
     }
-    if (mg.active) {
+    if (mg.active && mg.exitTimer > 0) {
+      mg.exitTimer = Math.max(0, mg.exitTimer - clampedDt);
+      if (mg.exitTimer <= 0) this.exitBlockMinigame();
+    } else if (mg.active) {
       const roundOnBlock = this.state.entities.rounds.find((r) => r.onBlock);
       if (!roundOnBlock) {
         if (!mg.pendingCut && mg.refillTimer <= 0) {
@@ -2718,7 +2907,13 @@ export class GameController {
       if (tree.hitFlash > 0) tree.hitFlash = Math.max(0, tree.hitFlash - clampedDt);
 
       if (tree.state === 'falling') {
-        tree.fallProgress += clampedDt / 0.75;
+        if (tree.fallHoldSec !== 0) {
+          // 정적이 끝나는 순간 '끼이익' 소리와 함께 기울기 시작
+          tree.fallHoldSec = Math.max(0, (tree.fallHoldSec ?? 0) - clampedDt);
+          if (tree.fallHoldSec > 0) continue;
+          this.events.push({ type: 'tree_tipping', id: tree.id, x: tree.x, z: tree.z });
+        }
+        tree.fallProgress += clampedDt / BALANCE.chop.treeFallSec;
         if (tree.fallProgress >= 1) {
           const species = tree.species || 'pine';
           const maxStumpHp = getStumpMaxHp(tree.tier, tree.isGoldenGiant, species);
@@ -2758,7 +2953,8 @@ export class GameController {
             species,
             isGoldenGiant: tree.isGoldenGiant,
             roundsLeft: getRoundsPerTrunk(tree.tier, species),
-            hp: tMaxHp,
+            length: TRUNK_LENGTH,
+            cutDamage: [],
             maxHp: tMaxHp,
             hitFlash: 0,
           });
@@ -2786,6 +2982,7 @@ export class GameController {
             if (other.hp <= 0) {
               other.state = 'falling';
               other.fallProgress = 0;
+              other.fallHoldSec = 0.06; // 도미노는 기세가 끊기지 않게 짧게
               other.fallDir = tree.fallDir + (Math.random() - 0.5) * 0.24;
               this.state.stats.totalTreesFelled += 1;
               this.events.push({
@@ -2857,12 +3054,15 @@ export class GameController {
         round.x = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, round.x + (round.vx || 0) * clampedDt));
         round.z = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, round.z + (round.vz || 0) * clampedDt));
         round.y = (round.y ?? groundY) + round.vy * clampedDt;
-        round.rollAngle = (round.rollAngle || 0) + (round.rollSpeed || 0) * clampedDt;
+        round.rollAngle = round.layYaw != null
+          ? Math.max(0, round.rollAngle - clampedDt * 3.6)
+          : (round.rollAngle || 0) + (round.rollSpeed || 0) * clampedDt;
 
         const nextGy = getGroundElevation(round.x, round.z);
         if (round.y <= nextGy) {
           round.y = nextGy;
           if (Math.abs(round.vy) > 0.85) {
+            this.events.push({ type: 'wood_landed', x: round.x, z: round.z, speed: Math.abs(round.vy), heavy: true });
             round.vy = -round.vy * BALANCE.chop.roundBounceRestitution;
             round.vx = (round.vx || 0) * BALANCE.chop.roundBounceFriction;
             round.vz = (round.vz || 0) * BALANCE.chop.roundBounceFriction;
@@ -2944,6 +3144,11 @@ export class GameController {
         continue;
       }
 
+      if (wp.holdSec > 0) {
+        wp.holdSec -= clampedDt;
+        continue;
+      }
+
       wp.age += clampedDt;
       const groundY = getGroundElevation(wp.x, wp.z) + 0.14;
       if (wp.y > groundY || Math.abs(wp.vy) > 0.05) {
@@ -2957,6 +3162,7 @@ export class GameController {
         if (wp.y <= groundY) {
           wp.y = groundY;
           if (Math.abs(wp.vy) > 0.9) {
+            this.events.push({ type: 'wood_landed', x: wp.x, z: wp.z, speed: Math.abs(wp.vy), heavy: false });
             wp.vy = -wp.vy * 0.44;
             wp.vx *= 0.62;
             wp.vz *= 0.62;
@@ -3065,6 +3271,15 @@ export class GameController {
     if (hearth.stokePulseTimer > 0) {
       hearth.stokePulseTimer = Math.max(0, hearth.stokePulseTimer - clampedDt);
     }
+    if (hearth.bellowsAnimTimer > 0) {
+      hearth.bellowsAnimTimer = Math.max(0, hearth.bellowsAnimTimer - clampedDt);
+    }
+    if (hearth.bellowsTimer > 0) {
+      hearth.bellowsTimer = Math.max(0, hearth.bellowsTimer - clampedDt);
+    }
+    if (hearth.bellowsCooldown > 0) {
+      hearth.bellowsCooldown = Math.max(0, hearth.bellowsCooldown - clampedDt);
+    }
 
     if (this.state.upgrades.auto_wedge > 0) {
       this.state.automation.wedgeTimer += clampedDt;
@@ -3101,6 +3316,7 @@ export class GameController {
       hearth.stokePulseTimer
     );
     const waveMult = isWaveActive ? stageSpec.waveMult : 1.0;
+    const bellowsMult = getBellowsMeltMultiplier(hearth.bellowsTimer);
 
     this.snowGrid.applyHeatMelt(
       clampedDt,
@@ -3109,7 +3325,8 @@ export class GameController {
       pTotal,
       rTotal,
       waveMult,
-      isWaveActive ? hearth.heatWaveDirAngle : null
+      isWaveActive ? hearth.heatWaveDirAngle : null,
+      bellowsMult
     );
 
     hearth.radiusClearedRatio = this.snowGrid.getRadiusClearedRatio(WORLD.hearthPos.x, WORLD.hearthPos.z, rTotal);

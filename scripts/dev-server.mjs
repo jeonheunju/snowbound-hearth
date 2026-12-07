@@ -19,6 +19,7 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.wav': 'audio/wav',
 };
 
 const server = http.createServer(async (req, res) => {

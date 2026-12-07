@@ -88,18 +88,25 @@ export const BALANCE = Object.freeze({
     minigameSpeedReductionPerCritLv: 0.045,
     minigameMinSpeedRadPerSec: 1.45,
     minigameRefillDelaySec: 0.35,
+    minigameExitDelaySec: 0.78, // 조각이 땅에 떨어지는 것까지 보여주고 복귀
+    treeNotchHeight: 1.0,  // 도끼 홈이 파이고 나무가 부러지는 높이 (m)
+    treeFallHoldSec: 0.3,   // 마지막 타격 후 쓰러지기 전 정적
+    treeFallSec: 0.9,
+    splitOpenSec: 0.08, // 도끼가 박힌 뒤 토막이 결 따라 벌어지는 시간 (이후 조각 발사)
     minigameImpactDelaySec: 0.09,
     minigameComboMultipliers: [1.0, 1.0, 1.2, 1.5, 1.75, 2.0],
     minigameComboStepBonus: 0.15,
     minigameMaxComboMult: 2.2,
     swing: {
-      windupFrac: 0.30,
+      windupFrac: 0.24,
       apexHoldSec: 0.04,
-      strikeFrac: 0.16,
+      strikeFrac: 0.24,
       recoilFrac: 0.14,
-      recoveryFrac: 0.40,
+      recoveryFrac: 0.38,
       hitstopSec: 0.04,
       glanceHitstopSec: 0.02,
+      // 타격 종류별 월드 전체 정지 시간 (초)
+      worldHitstop: { hit: 0.045, break: 0.07, fell: 0.09, crit: 0.11 },
     },
     axeTierProfiles: {
       0: { tier: 0, name: '손도끼', weightDurationMult: 0.92, windupScale: 0.95, shockwaveRadius: 0, fireSparks: false, minSplitPieces: 2, cameraTraumaMult: 0.95 },
@@ -204,6 +211,13 @@ export const BALANCE = Object.freeze({
     feverAxePowerMult: 1.5,
     feverCharcoalFuelMult: 1.5,
     fireboxDoorOpenMinSec: 0.65,
+    bellowsRequiredPumps: 3,
+    bellowsDurationSec: 10.0,
+    bellowsCooldownSec: 25.0,
+    bellowsMinFuelRatio: 0.20,
+    bellowsMeltMult: 2.0,
+    bellowsEmberSpeedMult: 2.0,
+    bellowsPumpAnimSec: 0.34,
   },
 
   beacon: {
@@ -410,6 +424,21 @@ export function getRoundsPerTrunk(tier = 1, species = 'pine') {
   return Math.min(spec.maxRounds, spec.baseRounds + Math.floor((t - 1) * spec.roundTierGrowth));
 }
 
+export const TRUNK_LENGTH = 2.35;
+
+/**
+ * 원목의 절단선 위치(중심 기준 m)와 절단선 하나의 체력.
+ * 토막 n개짜리는 n-1곳을 자르고, 1토막짜리(자작나무)는 가운데 한 번
+ */
+export function getTrunkCuts(trunk) {
+  const segments = Math.max(1, trunk.roundsLeft || getRoundsPerTrunk(trunk.tier, trunk.species || 'pine'));
+  const length = trunk.length || TRUNK_LENGTH;
+  const offsets = segments === 1
+    ? [0]
+    : Array.from({ length: segments - 1 }, (_, i) => -length * 0.5 + (length / segments) * (i + 1));
+  return { segments, length, offsets, cutHp: Math.max(1, trunk.maxHp / offsets.length) };
+}
+
 /**
  * 원목 토막 내기용 체력 (거대 황금 고목은 unlockedZone 연동)
  */
@@ -607,6 +636,30 @@ export function getAxeSwingProfile(axeLevel = 0) {
 }
 
 /**
+ * 타격 이벤트별 월드 히트스톱 (초). 플레이어가 직접 친 타격(hitstopSec 포함)에만 적용되고
+ * 도미노 충격·자동 쐐기·헛스윙은 0
+ */
+export function getImpactHitstopSec(ev) {
+  if (!ev || ev.hitstopSec == null) return 0;
+  const spec = BALANCE.chop.swing.worldHitstop;
+  switch (ev.type) {
+    case 'axe_hit':
+      if (ev.isGlance) return ev.glanceHitstopSec ?? BALANCE.chop.swing.glanceHitstopSec;
+      return spec.hit;
+    case 'round_split':
+      return ev.isCrit ? spec.crit : spec.break;
+    case 'trunk_bucked':
+    case 'stump_cleared':
+    case 'prop_broken':
+      return spec.break;
+    case 'tree_falling':
+      return spec.fell;
+    default:
+      return 0;
+  }
+}
+
+/**
  * 분할 조각 수 (Tier 2+ 강철/화염 도끼는 최소 4조각 이상 강타)
  */
 export function getEffectiveSplitPieces(splitLevel = 0, axeLevel = 0) {
@@ -706,10 +759,17 @@ export function getTotalHeatRadius(stage = 1, radiusLevel = 0, isWaveActive = fa
   return spec.baseRadius * (1 + BALANCE.hearth.heatRadiusPerLevel * Math.max(0, radiusLevel)) * overchargeFactor * waveFactor * stokePulseFactor;
 }
 
-export function getSnowMeltRateAtDistance(distance, pTotal, rTotal, waveMult = 1.0, relicMult = 1.0) {
+/**
+ * 풀무질 백열 연소(White-Hot Overburn) 해빙 배율 (활성화 10초 동안 2.0x)
+ */
+export function getBellowsMeltMultiplier(bellowsTimer = 0) {
+  return bellowsTimer > 0 ? BALANCE.hearth.bellowsMeltMult : 1.0;
+}
+
+export function getSnowMeltRateAtDistance(distance, pTotal, rTotal, waveMult = 1.0, relicMult = 1.0, bellowsMult = 1.0) {
   if (rTotal <= 0 || distance >= rTotal) return 0;
   const falloff = Math.pow(Math.max(0, 1 - distance / rTotal), BALANCE.hearth.falloffExponent);
-  return BALANCE.hearth.meltRateCoeff * pTotal * falloff * waveMult * relicMult;
+  return BALANCE.hearth.meltRateCoeff * pTotal * falloff * waveMult * relicMult * bellowsMult;
 }
 
 export function getFuelBurnRate(stage = 1) {

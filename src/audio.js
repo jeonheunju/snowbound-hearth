@@ -3,6 +3,9 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 4)
  */
 
+// 실제 녹음 효과음 (assets/sfx/<이름><번호>.wav). 로드 전이거나 실패하면 기존 합성음으로 재생
+const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, clatter: 4, thump: 3 };
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -18,6 +21,39 @@ class SoundEngine {
     this.lastChopTime = 0;
     this.lastPickupTime = 0;
     this._lastVariationIdx = new Map();
+    this.samples = {};
+    this._lastSampleIdx = {};
+  }
+
+  _loadSamples() {
+    for (const [bank, count] of Object.entries(SAMPLE_COUNTS)) {
+      this.samples[bank] = [];
+      for (let i = 1; i <= count; i++) {
+        fetch(new URL(`../assets/sfx/${bank}${i}.wav`, import.meta.url))
+          .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
+          .then((data) => this.ctx.decodeAudioData(data))
+          .then((buffer) => this.samples[bank].push(buffer))
+          .catch((err) => console.warn(`효과음 로드 실패: ${bank}${i}.wav`, err));
+      }
+    }
+  }
+
+  /** 녹음 효과음 재생. 같은 소리가 연달아 나오지 않게 고르고, 재생할 게 없으면 false */
+  _playSample(bank, volume = 1, rate = 1) {
+    const list = this.samples[bank];
+    if (!list?.length) return false;
+    let idx = Math.floor(Math.random() * list.length);
+    if (list.length > 1 && idx === this._lastSampleIdx[bank]) idx = (idx + 1) % list.length;
+    this._lastSampleIdx[bank] = idx;
+    const src = this.ctx.createBufferSource();
+    src.buffer = list[idx];
+    src.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
+    const gain = this.ctx.createGain();
+    gain.gain.value = volume * (0.92 + Math.random() * 0.16);
+    src.connect(gain);
+    gain.connect(this.sfxBus || this.masterGain);
+    src.start();
+    return true;
   }
 
   _computeMasterGain() {
@@ -76,6 +112,7 @@ class SoundEngine {
     this.uiBus.connect(this.masterGain);
 
     this._buildNoiseBuffers();
+    this._loadSamples();
   }
 
   _buildNoiseBuffers() {
@@ -186,14 +223,18 @@ class SoundEngine {
   playTreeFall() {
     this.init();
     if (!this.ctx || this.muted || !this.whiteNoiseBuffer) return;
+    if (this._playSample('fall', 0.85)) return;
 
     const now = this.ctx.currentTime;
+    // 드문드문 갈라지다가 점점 촘촘해지며 쓰러짐 (treeFallSec 0.9초에 맞춤)
     const crackSteps = [
-      { delay: 0.0, freq: 1450, dur: 0.036, vol: 0.24 },
-      { delay: 0.065, freq: 1850, dur: 0.032, vol: 0.28 },
-      { delay: 0.14, freq: 2200, dur: 0.04, vol: 0.3 },
-      { delay: 0.225, freq: 2600, dur: 0.035, vol: 0.34 },
-      { delay: 0.31, freq: 2950, dur: 0.046, vol: 0.38 },
+      { delay: 0.0, freq: 620, dur: 0.16, vol: 0.3 },
+      { delay: 0.2, freq: 780, dur: 0.13, vol: 0.3 },
+      { delay: 0.36, freq: 1250, dur: 0.06, vol: 0.3 },
+      { delay: 0.48, freq: 1700, dur: 0.045, vol: 0.32 },
+      { delay: 0.57, freq: 2150, dur: 0.04, vol: 0.34 },
+      { delay: 0.64, freq: 2600, dur: 0.038, vol: 0.36 },
+      { delay: 0.7, freq: 2950, dur: 0.046, vol: 0.38 },
     ];
     for (const step of crackSteps) {
       const t = now + step.delay;
@@ -211,37 +252,6 @@ class SoundEngine {
       g.connect(this.sfxBus || this.masterGain);
       src.start(t, Math.random() * 0.5, step.dur + 0.01);
     }
-
-    // 0.56초 후 지면 충격: 초단기 로우패스 노이즈 쿵 + 가지 부서짐 스냅
-    const thudTime = now + 0.56;
-    if (this.brownNoiseBuffer) {
-      const thud = this.ctx.createBufferSource();
-      thud.buffer = this.brownNoiseBuffer;
-      const lp = this.ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(155, thudTime);
-      const tGain = this.ctx.createGain();
-      tGain.gain.setValueAtTime(0.46, thudTime);
-      tGain.gain.exponentialRampToValueAtTime(0.001, thudTime + 0.115);
-      thud.connect(lp);
-      lp.connect(tGain);
-      tGain.connect(this.sfxBus || this.masterGain);
-      thud.start(thudTime, Math.random() * 0.4, 0.125);
-    }
-
-    const crunch = this.ctx.createBufferSource();
-    crunch.buffer = this.whiteNoiseBuffer;
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(920, thudTime);
-    bp.Q.setValueAtTime(1.8, thudTime);
-    const cGain = this.ctx.createGain();
-    cGain.gain.setValueAtTime(0.24, thudTime);
-    cGain.gain.exponentialRampToValueAtTime(0.001, thudTime + 0.08);
-    crunch.connect(bp);
-    bp.connect(cGain);
-    cGain.connect(this.sfxBus || this.masterGain);
-    crunch.start(thudTime, Math.random() * 0.5, 0.09);
   }
 
   /**
@@ -252,6 +262,7 @@ class SoundEngine {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     const { pitch: jitter } = this._nextVariation('tree_land', 0.14);
+    const sampled = this._playSample('land', 0.65);
 
     const osc = this.ctx.createOscillator();
     const oGain = this.ctx.createGain();
@@ -265,7 +276,7 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.23);
 
-    if (this.brownNoiseBuffer) {
+    if (this.brownNoiseBuffer && !sampled) {
       const impact = this.ctx.createBufferSource();
       impact.buffer = this.brownNoiseBuffer;
       const lp = this.ctx.createBiquadFilter();
@@ -295,6 +306,22 @@ class SoundEngine {
       bp.connect(sGain);
       sGain.connect(this.sfxBus || this.masterGain);
       snowSpray.start(now + 0.02, Math.random() * 0.5, 0.31);
+
+      if (sampled) return;
+      // 가지 부서짐 스냅
+      const crunch = this.ctx.createBufferSource();
+      crunch.buffer = this.whiteNoiseBuffer;
+      const cBp = this.ctx.createBiquadFilter();
+      cBp.type = 'bandpass';
+      cBp.frequency.setValueAtTime(920 * jitter, now);
+      cBp.Q.setValueAtTime(1.8, now);
+      const cGain = this.ctx.createGain();
+      cGain.gain.setValueAtTime(0.24, now);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      crunch.connect(cBp);
+      cBp.connect(cGain);
+      cGain.connect(this.sfxBus || this.masterGain);
+      crunch.start(now, Math.random() * 0.5, 0.09);
     }
   }
 
@@ -402,6 +429,9 @@ class SoundEngine {
     const pitchMult = comboSemitone * jitter;
     const tierBoost = 1 + Math.min(3, opts.axeTier || 0) * 0.08;
 
+    // 녹음음은 콤보 음정을 조금만 반영 (많이 올리면 장난감 소리가 남)
+    const sampled = this._playSample(opts.type === 'trunk_bucked' ? 'break' : 'split', opts.type === 'trunk_bucked' ? 0.95 : 1.25, Math.pow(comboSemitone, 0.3));
+
     // [레이어 1] 묵직한 저음 ('쿵') — 사인파 바디 펀치 + 로우패스 브라운 노이즈 공명
     const bodyOsc = this.ctx.createOscillator();
     const bodyGain = this.ctx.createGain();
@@ -414,6 +444,7 @@ class SoundEngine {
     bodyGain.connect(this.sfxBus || this.masterGain);
     bodyOsc.start(now);
     bodyOsc.stop(now + 0.09);
+    if (sampled) return;
 
     if (this.brownNoiseBuffer) {
       const stump = this.ctx.createBufferSource();
@@ -466,29 +497,6 @@ class SoundEngine {
           src.start(now + offset, Math.random() * 0.4, 0.08);
         });
       }
-
-      // [레이어 3] 쪼개진 조각 굴러떨어지는 소리 ('달그락') — 지연된 건조 목재 노크 연쇄
-      const clatterSteps = [
-        { delay: 0.068, freq: 560, vol: 0.22 },
-        { delay: 0.132, freq: 790, vol: 0.16 },
-        { delay: 0.205, freq: 940, vol: 0.11 },
-      ];
-      for (const step of clatterSteps) {
-        const t = now + step.delay;
-        const clSrc = this.ctx.createBufferSource();
-        clSrc.buffer = this.whiteNoiseBuffer;
-        const clBp = this.ctx.createBiquadFilter();
-        clBp.type = 'bandpass';
-        clBp.frequency.setValueAtTime(step.freq * jitter, t);
-        clBp.Q.setValueAtTime(5.4, t);
-        const clGain = this.ctx.createGain();
-        clGain.gain.setValueAtTime(step.vol, t);
-        clGain.gain.exponentialRampToValueAtTime(0.001, t + 0.036);
-        clSrc.connect(clBp);
-        clBp.connect(clGain);
-        clGain.connect(this.sfxBus || this.masterGain);
-        clSrc.start(t, Math.random() * 0.5, 0.042);
-      }
     }
   }
 
@@ -502,13 +510,15 @@ class SoundEngine {
       ? Math.pow(2, Math.min(12, opts.combo - 1) / 12)
       : 1.0;
     const critPitch = jitter * comboSemitone;
+    const sampled = this._playSample('break', 0.7);
+    const toneVol = sampled ? 0.5 : 1;
     [580, 870].forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq * critPitch, now + idx * 0.01);
       osc.frequency.exponentialRampToValueAtTime(freq * critPitch * 0.86, now + 0.11);
-      gain.gain.setValueAtTime(idx === 0 ? 0.2 : 0.14, now + idx * 0.01);
+      gain.gain.setValueAtTime((idx === 0 ? 0.2 : 0.14) * toneVol, now + idx * 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
       osc.connect(gain);
       gain.connect(this.sfxBus || this.masterGain);
@@ -516,7 +526,7 @@ class SoundEngine {
       osc.stop(now + 0.13);
     });
 
-    if (this.whiteNoiseBuffer) {
+    if (this.whiteNoiseBuffer && !sampled) {
       const resinSnap = this.ctx.createBufferSource();
       resinSnap.buffer = this.whiteNoiseBuffer;
       const hp = this.ctx.createBiquadFilter();
@@ -538,6 +548,8 @@ class SoundEngine {
     const now = this.ctx.currentTime;
     const { pitch: jitter } = this._nextVariation('thud', 0.16);
     const tierBoost = 1 + Math.min(3, opts.axeTier || 0) * 0.09;
+    const sampled = this._playSample(opts.kind === 'tree' ? 'tree' : 'log', opts.kind === 'tree' ? 1 : 0.8);
+    if (sampled && opts.kind === 'tree' && opts.damageRatio >= 1) this._playSample('break', 0.7);
 
     // [레이어 1] 묵직한 저음 ('쿵')
     const osc = this.ctx.createOscillator();
@@ -551,6 +563,7 @@ class SoundEngine {
     oGain.connect(this.sfxBus || this.masterGain);
     osc.start(now);
     osc.stop(now + 0.082);
+    if (sampled) return;
 
     if (this.brownNoiseBuffer) {
       const body = this.ctx.createBufferSource();
@@ -838,33 +851,149 @@ class SoundEngine {
     tap.start(now + 0.015, Math.random() * 0.5, 0.032);
   }
 
+  /** 원목이 끊어지는 순간의 속 빈 '텅' 울림. 짧은 원목일수록 높은 음 */
+  playLogKnock(remaining = 0) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const { pitch } = this._nextVariation('log_knock', 0.08);
+    const knockVol = this.samples.break?.length ? 0.45 : 1;
+    const base = 235 * pitch * Math.pow(2, -Math.min(3, remaining) / 6);
+    [[1, 0.34, 0.16], [2.4, 0.14, 0.08]].forEach(([ratio, vol, dur]) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(base * ratio, now);
+      osc.frequency.exponentialRampToValueAtTime(base * ratio * 0.82, now + dur);
+      gain.gain.setValueAtTime(vol * knockVol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(gain);
+      gain.connect(this.sfxBus || this.masterGain);
+      osc.start(now);
+      osc.stop(now + dur + 0.01);
+    });
+  }
+
+  /**
+   * 장작/토막이 실제로 바닥에 닿는 순간의 '달그락' (조각이 몰려 떨어져도 뭉개지지 않게 간격 제한)
+   */
+  playWoodLanded({ speed = 3, heavy = false, distance = 0 } = {}) {
+    if (!this.ctx || this.muted || !this.whiteNoiseBuffer) return;
+    const now = this.ctx.currentTime;
+    if (now - (this._lastWoodLandedTime ?? -1) < 0.028) return;
+    const vol = Math.min(1, speed / 5) * Math.max(0, 1 - distance / 14) * (heavy ? 0.5 : 0.36);
+    if (vol < 0.01) return;
+    this._lastWoodLandedTime = now;
+    const { pitch } = this._nextVariation('wood_landed', 0.5);
+    if (this._playSample(heavy ? 'thump' : 'clatter', vol * (heavy ? 0.65 : 0.75), 0.75 + pitch * 0.25)) return;
+    const dur = heavy ? 0.07 : 0.042;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.whiteNoiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime((heavy ? 300 : 740) * pitch, now);
+    bp.Q.setValueAtTime(5.4, now);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.sfxBus || this.masterGain);
+    src.start(now, Math.random() * 0.5, dur + 0.01);
+  }
+
   /**
    * 10. 도끼 휘두름 바람 가르기 (스윙 시작 시점)
    */
-  playSwingWhoosh(mode = 'overhead_strike') {
+  playSwingWhoosh(mode = 'overhead_strike', impactDelay = 0.23) {
     this.init();
     if (!this.ctx || this.muted || !this.whiteNoiseBuffer) return;
 
+    // 들어 올릴 때가 아니라 내려치는 동안 커져서 타격 직전에 정점이 되도록 정렬
     const now = this.ctx.currentTime;
-    const dur = mode === 'horizontal_chop' ? 0.14 : 0.11;
+    const isHoriz = mode === 'horizontal_chop';
+    const peak = now + Math.max(0.03, impactDelay - 0.015);
+    const start = Math.max(now, peak - (isHoriz ? 0.11 : 0.09));
+    const end = peak + 0.045;
     const src = this.ctx.createBufferSource();
     src.buffer = this.whiteNoiseBuffer;
 
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(mode === 'horizontal_chop' ? 420 : 540, now);
-    bp.frequency.exponentialRampToValueAtTime(mode === 'horizontal_chop' ? 190 : 240, now + dur);
-    bp.Q.setValueAtTime(1.4, now);
+    bp.frequency.setValueAtTime(isHoriz ? 190 : 240, start);
+    bp.frequency.exponentialRampToValueAtTime(isHoriz ? 560 : 680, peak);
+    bp.Q.setValueAtTime(1.4, start);
 
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.14, now + 0.045);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(0.18, peak);
+    gain.gain.exponentialRampToValueAtTime(0.001, end);
 
     src.connect(bp);
     bp.connect(gain);
     gain.connect(this.sfxBus || this.masterGain);
-    src.start(now + 0.03, Math.random() * 0.4, dur + 0.02);
+    src.start(start, Math.random() * 0.4, end - start + 0.01);
+  }
+
+  /**
+   * 11. 풀무질 송풍 ('쉭—' 필터링 바람 소리 + 3회차 백열 연소 점화 포효)
+   */
+  playBellowsWhoosh(pumpCount = 1, triggeredOverburn = false) {
+    this.init();
+    if (!this.ctx || this.muted || !this.whiteNoiseBuffer) return;
+
+    const now = this.ctx.currentTime;
+    const pitchBoost = 1 + Math.max(0, pumpCount - 1) * 0.14;
+    const dur = triggeredOverburn ? 0.36 : 0.24;
+
+    // 1) '쉭—' 송풍 노즐 에어 스윕 (밴드패스 노이즈)
+    const airSrc = this.ctx.createBufferSource();
+    airSrc.buffer = this.whiteNoiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520 * pitchBoost, now);
+    bp.frequency.exponentialRampToValueAtTime(2150 * pitchBoost, now + dur * 0.42);
+    bp.frequency.exponentialRampToValueAtTime(760 * pitchBoost, now + dur);
+    bp.Q.setValueAtTime(1.85, now);
+
+    const airGain = this.ctx.createGain();
+    airGain.gain.setValueAtTime(0.001, now);
+    airGain.gain.linearRampToValueAtTime(triggeredOverburn ? 0.36 : 0.28, now + 0.04);
+    airGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    airSrc.connect(bp);
+    bp.connect(airGain);
+    airGain.connect(this.sfxBus || this.masterGain);
+    airSrc.start(now, Math.random() * 0.4, dur + 0.03);
+
+    // 2) 목판 패들 닫히는 작은 가죽/나무 압착음
+    const tap = this.ctx.createBufferSource();
+    tap.buffer = this.brownNoiseBuffer || this.whiteNoiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(340, now);
+    const tapGain = this.ctx.createGain();
+    tapGain.gain.setValueAtTime(0.22, now);
+    tapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    tap.connect(lp);
+    lp.connect(tapGain);
+    tapGain.connect(this.sfxBus || this.masterGain);
+    tap.start(now, Math.random() * 0.4, 0.06);
+
+    // 3) 3회차 백열 연소 발동 시 화염 포효 + 고열 점화 음향
+    if (triggeredOverburn) {
+      const roarOsc = this.ctx.createOscillator();
+      const roarGain = this.ctx.createGain();
+      roarOsc.type = 'triangle';
+      roarOsc.frequency.setValueAtTime(105, now + 0.04);
+      roarOsc.frequency.exponentialRampToValueAtTime(235, now + 0.28);
+      roarGain.gain.setValueAtTime(0.001, now + 0.04);
+      roarGain.gain.linearRampToValueAtTime(0.24, now + 0.11);
+      roarGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      roarOsc.connect(roarGain);
+      roarGain.connect(this.sfxBus || this.masterGain);
+      roarOsc.start(now + 0.04);
+      roarOsc.stop(now + 0.44);
+    }
   }
 }
 
