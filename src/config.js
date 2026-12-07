@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md, docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-export const VERSION = '12';
+export const VERSION = '13';
 
 export const PALETTE = Object.freeze({
   // Snow & Soil
@@ -19,6 +19,12 @@ export const PALETTE = Object.freeze({
   pineNeedles: 0x273c2c,
   pineNeedlesGolden: 0x5c531c,
   pineNeedlesSnow: 0x8ea4b8,
+  birchBark: 0xdfd9cc,
+  birchMarking: 0x262320,
+  birchLeaves: 0x869458,
+  oakBark: 0x38281e,
+  oakLeaves: 0x3c4f2d,
+  deadwoodBark: 0x6b6258,
   woodInner: 0xd9a76a,
   woodRing: 0xa67442,
   choppingStump: 0x4a3426,
@@ -70,6 +76,7 @@ export const WORLD = Object.freeze({
   cabinPos: { x: 0, y: 0, z: 7.5 },
   woodshedPos: { x: 8.6, y: 0, z: 5.6 },
   yardSafeRadius: 9.5,
+  minFacilityClearance: 3.5,
   minTreeSpacing: 4.0,
   bridgePos: { x: 0.2, y: 0, z: -13.5 },
   minePos: { x: -10.5, y: 0, z: -22.5 },

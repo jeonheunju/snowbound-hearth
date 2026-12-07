@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=12';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=13';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -15,7 +15,7 @@ import {
   getAxeVisualTier,
   isCriticalSplit,
   evaluateBlockSwingAccuracy,
-} from './data/balance.js?v=12';
+} from './data/balance.js?v=13';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -259,6 +259,8 @@ export class GameRenderer {
     }
 
     this.snowGeom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(snowCount * 3), 3));
+    this._snowVisitStamp = new Uint32Array(snowCount);
+    this._snowStampId = 0;
     this.snowMesh = new THREE.Mesh(
       this.snowGeom,
       this._matteMat(0xffffff, { roughness: 0.88, metalness: 0.05, vertexColors: true })
@@ -266,6 +268,129 @@ export class GameRenderer {
     this.snowMesh.castShadow = true;
     this.snowMesh.receiveShadow = true;
     this.scene.add(this.snowMesh);
+
+    this._initThawedGroundDetails();
+  }
+
+  _initThawedGroundDetails() {
+    // 해빙 후 드러나는 지면에 자갈·솔잎·젖은 땅 패치를 경량 InstancedMesh로 배치
+    const hash = (seed) => {
+      const s = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    const isBlockedPropSpot = (x, z) => {
+      if (Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) < 1.35) return true;
+      if (Math.hypot(x - WORLD.cabinPos.x, z - WORLD.cabinPos.z) < 2.75) return true;
+      if (Math.hypot(x - WORLD.blockPos.x, z - WORLD.blockPos.z) < 1.05) return true;
+      if (Math.hypot(x - WORLD.anvilPos.x, z - WORLD.anvilPos.z) < 1.35) return true;
+      return false;
+    };
+
+    const dummy = new THREE.Object3D();
+    const colorTmp = new THREE.Color();
+
+    const sampleDetailRadius = (ratio, minInner, innerSpan, midStart, midSpan, outerStart, outerSpan, u) => {
+      if (ratio < 0.15) return minInner + Math.sqrt(u) * innerSpan;
+      if (ratio < 0.40) return midStart + Math.sqrt(u) * midSpan;
+      return outerStart + Math.sqrt(u) * outerSpan;
+    };
+
+    // 1) 작은 자갈/돌멩이 (260개 — 초기 해빙 반경 & 앞마당 포함 전 구역 분배)
+    const pebbleCount = 260;
+    const pebbleGeom = new THREE.DodecahedronGeometry(0.095, 0);
+    const pebbleMat = this._matteMat(0xffffff, { roughness: 0.94, metalness: 0.04 });
+    const pebbleInst = new THREE.InstancedMesh(pebbleGeom, pebbleMat, pebbleCount);
+    pebbleInst.receiveShadow = true;
+    let placed = 0;
+    let cursor = 1;
+    while (placed < pebbleCount && cursor < 3000) {
+      const r = sampleDetailRadius(placed / pebbleCount, 1.4, 2.4, 3.5, 5.8, 9.0, 26.0, hash(cursor * 3 + 1));
+      const ang = hash(cursor * 3 + 2) * Math.PI * 2;
+      const x = Math.cos(ang) * r;
+      const z = Math.sin(ang) * r;
+      cursor++;
+      if (isBlockedPropSpot(x, z)) continue;
+      const gy = getGroundElevation(x, z);
+      const sx = 0.72 + hash(cursor * 5 + 1) * 0.95;
+      const sy = 0.38 + hash(cursor * 5 + 2) * 0.34;
+      const sz = 0.72 + hash(cursor * 5 + 3) * 0.95;
+      dummy.position.set(x, gy + 0.025, z);
+      dummy.rotation.set(hash(cursor * 7) * 0.4, hash(cursor * 7 + 1) * Math.PI * 2, hash(cursor * 7 + 2) * 0.4);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      pebbleInst.setMatrixAt(placed, dummy.matrix);
+      const tone = hash(cursor * 11);
+      colorTmp.setHex(tone < 0.34 ? 0x73777c : (tone < 0.68 ? 0x5c4f43 : 0x86817a));
+      pebbleInst.setColorAt(placed, colorTmp);
+      placed++;
+    }
+    pebbleInst.count = placed;
+    pebbleInst.instanceMatrix.needsUpdate = true;
+    if (pebbleInst.instanceColor) pebbleInst.instanceColor.needsUpdate = true;
+    this.scene.add(pebbleInst);
+
+    // 2) 떨어진 솔잎/잔가지 (300개)
+    const needleCount = 300;
+    const needleGeom = new THREE.BoxGeometry(0.32, 0.028, 0.065);
+    const needleMat = this._matteMat(0xffffff, { roughness: 0.95, metalness: 0.02 });
+    const needleInst = new THREE.InstancedMesh(needleGeom, needleMat, needleCount);
+    placed = 0;
+    cursor = 3000;
+    while (placed < needleCount && cursor < 7000) {
+      const r = sampleDetailRadius(placed / needleCount, 1.45, 2.35, 3.5, 5.8, 9.0, 26.0, hash(cursor * 3 + 1));
+      const ang = hash(cursor * 3 + 2) * Math.PI * 2;
+      const x = Math.cos(ang) * r;
+      const z = Math.sin(ang) * r;
+      cursor++;
+      if (isBlockedPropSpot(x, z)) continue;
+      const gy = getGroundElevation(x, z);
+      dummy.position.set(x, gy + 0.018, z);
+      dummy.rotation.set(0.03 * (hash(cursor) - 0.5), hash(cursor * 7 + 1) * Math.PI * 2, 0.03 * (hash(cursor + 3) - 0.5));
+      dummy.scale.set(0.75 + hash(cursor * 5) * 0.9, 1, 0.75 + hash(cursor * 5 + 1) * 0.6);
+      dummy.updateMatrix();
+      needleInst.setMatrixAt(placed, dummy.matrix);
+      const tone = hash(cursor * 13);
+      colorTmp.setHex(tone < 0.45 ? 0x6b4d33 : (tone < 0.8 ? 0x425233 : 0x7a6345));
+      needleInst.setColorAt(placed, colorTmp);
+      placed++;
+    }
+    needleInst.count = placed;
+    needleInst.instanceMatrix.needsUpdate = true;
+    if (needleInst.instanceColor) needleInst.instanceColor.needsUpdate = true;
+    this.scene.add(needleInst);
+
+    // 3) 젖은 흙 얼룩 패치 (110개)
+    const patchCount = 110;
+    const patchGeom = new THREE.CircleGeometry(0.68, 8);
+    patchGeom.rotateX(-Math.PI * 0.5);
+    const patchMat = this._matteMat(0x1e150f, {
+      roughness: 0.42,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.62,
+    });
+    patchMat.depthWrite = false;
+    const patchInst = new THREE.InstancedMesh(patchGeom, patchMat, patchCount);
+    placed = 0;
+    cursor = 7000;
+    while (placed < patchCount && cursor < 10500) {
+      const r = sampleDetailRadius(placed / patchCount, 1.45, 2.35, 3.5, 5.8, 9.0, 23.0, hash(cursor * 3 + 1));
+      const ang = hash(cursor * 3 + 2) * Math.PI * 2;
+      const x = Math.cos(ang) * r;
+      const z = Math.sin(ang) * r;
+      cursor++;
+      if (isBlockedPropSpot(x, z)) continue;
+      const gy = getGroundElevation(x, z);
+      dummy.position.set(x, gy + 0.022, z);
+      dummy.rotation.set(0, hash(cursor * 7 + 1) * Math.PI * 2, 0);
+      dummy.scale.set(0.75 + hash(cursor * 5) * 1.15, 1, 0.7 + hash(cursor * 5 + 2) * 1.05);
+      dummy.updateMatrix();
+      patchInst.setMatrixAt(placed, dummy.matrix);
+      placed++;
+    }
+    patchInst.count = placed;
+    patchInst.instanceMatrix.needsUpdate = true;
+    this.scene.add(patchInst);
   }
 
   syncSnowMesh(forceNormals = false) {
@@ -282,23 +407,33 @@ export class GameRenderer {
 
     const indices = forceNormals || grid.dirtyIndices.length > 2000 ? null : grid.dirtyIndices;
     const total = posAttr.count;
+    const cols = grid.cols;
+    const rows = grid.rows;
+
+    const smoothstep = (edge0, edge1, x) => {
+      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return t * t * (3 - 2 * t);
+    };
 
     const updateOne = (i) => {
-      const d = grid.depth[i];
+      const dRaw = grid.depth[i];
+      const dSmooth = grid.getSmoothedDepthAtIndex(i);
       const baseY = this.snowGroundBaseY[i];
-      if (d <= 0.01) {
+      if (dRaw <= 0.01 && dSmooth <= 0.025) {
         posAttr.setY(i, baseY - 0.1);
         colAttr.setXYZ(i, wetEdge.r * 0.6, wetEdge.g * 0.6, wetEdge.b * 0.6);
       } else {
-        // 0.72m 이상 눈벽은 시각적으로 1.42배 높이 강조하여 1인칭 시야에서 허리~가슴 높이 장벽으로 뚜렷이 인지됨
-        const visualHeight = d >= SNOW_BARRIER_DEPTH ? d * 1.42 : d;
+        // 1-pass 가중 스무딩 + 연속 보간으로 해빙 경계 눈벽을 둥근 설원 둔덕 형태로 완화
+        const wallScale = 1.0 + 0.42 * smoothstep(0.45, 1.05, dSmooth);
+        const edgeDip = dSmooth < 0.16 ? (1 - dSmooth / 0.16) * -0.07 : 0;
+        const visualHeight = dSmooth * wallScale + edgeDip;
         posAttr.setY(i, baseY + visualHeight);
-        if (d < 0.22) {
-          tmp.copy(wetEdge).lerp(snowSun, d / 0.22);
-        } else if (d < SNOW_BARRIER_DEPTH) {
+        if (dSmooth < 0.22) {
+          tmp.copy(wetEdge).lerp(snowSun, Math.min(1, dSmooth / 0.22));
+        } else if (dSmooth < SNOW_BARRIER_DEPTH) {
           tmp.copy(snowSun);
         } else {
-          const wallShade = Math.min(1, (d - SNOW_BARRIER_DEPTH) / 3.5);
+          const wallShade = Math.min(1, (dSmooth - SNOW_BARRIER_DEPTH) / 3.5);
           tmp.copy(wallTint).lerp(snowShadow, wallShade * 0.36);
         }
         colAttr.setXYZ(i, tmp.r, tmp.g, tmp.b);
@@ -308,8 +443,30 @@ export class GameRenderer {
     if (!indices || indices.length === 0) {
       for (let i = 0; i < total; i++) updateOne(i);
     } else {
+      this._snowStampId = (this._snowStampId + 1) >>> 0;
+      if (this._snowStampId === 0) {
+        this._snowVisitStamp.fill(0);
+        this._snowStampId = 1;
+      }
+      const stamp = this._snowStampId;
       for (let k = 0; k < indices.length; k++) {
-        updateOne(indices[k]);
+        const idx = indices[k];
+        const r0 = Math.floor(idx / cols);
+        const c0 = idx % cols;
+        for (let dr = -1; dr <= 1; dr++) {
+          const rr = r0 + dr;
+          if (rr < 0 || rr >= rows) continue;
+          const rowOff = rr * cols;
+          for (let dc = -1; dc <= 1; dc++) {
+            const cc = c0 + dc;
+            if (cc < 0 || cc >= cols) continue;
+            const ni = rowOff + cc;
+            if (this._snowVisitStamp[ni] !== stamp) {
+              this._snowVisitStamp[ni] = stamp;
+              updateOne(ni);
+            }
+          }
+        }
       }
     }
 
@@ -755,24 +912,25 @@ export class GameRenderer {
     this.stageMeshes[5] = s5;
     this.hearthRoot.add(s5);
 
-    // heat_radius 업그레이드 진화용 복사열 반사판 (열원 뒤편 +Z 쪽 반사 패널)
+    // heat_radius 업그레이드 진화용 복사열 반사판 (화구 문 180° 반대편인 열원 뒤편 -Z 쪽 배치)
     this.heatReflectorGroup = new THREE.Group();
+    this.heatReflectorGroup.rotation.y = 0.34;
     this.reflectorPanels = [];
     const refCenter = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.15, 0.1), copperMat);
-    refCenter.position.set(0, 0.72, 1.38);
+    refCenter.position.set(0, 0.76, -1.52);
     refCenter.castShadow = true;
     refCenter.visible = false;
     const refLeft = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.15, 0.1), castIronMat);
-    refLeft.position.set(-1.05, 0.72, 1.18);
-    refLeft.rotation.y = 0.45;
+    refLeft.position.set(-1.12, 0.76, -1.26);
+    refLeft.rotation.y = -0.45;
     refLeft.visible = false;
     const refRight = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.15, 0.1), castIronMat);
-    refRight.position.set(1.05, 0.72, 1.18);
-    refRight.rotation.y = -0.45;
+    refRight.position.set(1.12, 0.76, -1.26);
+    refRight.rotation.y = 0.45;
     refRight.visible = false;
     const refCanopy = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.1, 0.95), copperMat);
-    refCanopy.position.set(0, 1.38, 1.08);
-    refCanopy.rotation.x = 0.32;
+    refCanopy.position.set(0, 1.46, -1.16);
+    refCanopy.rotation.x = -0.32;
     refCanopy.visible = false;
     this.heatReflectorGroup.add(refCenter, refLeft, refRight, refCanopy);
     this.reflectorPanels.push(refCenter, refLeft, refRight, refCanopy);
@@ -1043,6 +1201,10 @@ export class GameRenderer {
     // 공유 머티리얼
     this.matBark = this._matteMat(PALETTE.pineBark, { roughness: 0.94 });
     this.matBarkGolden = this._matteMat(0x2e1f16, { roughness: 0.94 });
+    this.matBarkBirch = this._matteMat(PALETTE.birchBark, { roughness: 0.88 });
+    this.matBirchMark = this._matteMat(PALETTE.birchMarking, { roughness: 0.95 });
+    this.matBarkOak = this._matteMat(PALETTE.oakBark, { roughness: 0.95 });
+    this.matBarkDeadwood = this._matteMat(PALETTE.deadwoodBark, { roughness: 0.96 });
     this.matGoldenResinGlow = this._matteMat(PALETTE.goldenResin, {
       roughness: 0.35,
       emissive: PALETTE.goldenResin,
@@ -1055,6 +1217,8 @@ export class GameRenderer {
       emissive: 0x6b4f00,
       emissiveIntensity: 0.3,
     });
+    this.matLeavesBirch = this._matteMat(PALETTE.birchLeaves, { roughness: 0.89 });
+    this.matLeavesOak = this._matteMat(PALETTE.oakLeaves, { roughness: 0.91 });
     this.matSnowCap = this._matteMat(PALETTE.snowSun, { roughness: 0.88 });
     this.matWoodInner = this._matteMat(PALETTE.woodInner, { roughness: 0.86 });
     this.matSplitInner = this._matteMat(PALETTE.woodInner, { roughness: 0.86, side: THREE.DoubleSide });
@@ -1081,10 +1245,16 @@ export class GameRenderer {
       this.matNotchCut,
       this.matBark,
       this.matBarkGolden,
+      this.matBarkBirch,
+      this.matBirchMark,
+      this.matBarkOak,
+      this.matBarkDeadwood,
       this.matGoldenResinGlow,
       this.matPine,
       this.matPineAncient,
       this.matPineGolden,
+      this.matLeavesBirch,
+      this.matLeavesOak,
       this.matSnowCap,
       this.matWoodInner,
       this.matSplitInner,
@@ -1098,6 +1268,15 @@ export class GameRenderer {
     ]) {
       if (res) this._sharedResources.add(res);
     }
+  }
+
+  _getBarkMaterial(entity) {
+    if (entity?.isGoldenGiant) return this.matBarkGolden;
+    const sp = entity?.species || 'pine';
+    if (sp === 'birch') return this.matBarkBirch;
+    if (sp === 'oak') return this.matBarkOak;
+    if (sp === 'deadwood') return this.matBarkDeadwood;
+    return this.matBark;
   }
 
   addCameraTrauma(amount) {
@@ -1252,31 +1431,49 @@ export class GameRenderer {
     const gy = getGroundElevation(tree.x, tree.z);
     root.position.set(tree.x, gy, tree.z);
 
+    const species = tree.species || 'pine';
     const scale = 1.15 + (tree.tier - 1) * 0.35 + (tree.isGoldenGiant ? 0.3 : 0);
+    const barkMat = this._getBarkMaterial(tree);
 
-    // 밑동 그루터기 (벌목 후에도 남음)
+    // 밑동 그루터기 (벌목 후에도 남으며 도끼로 추가 제거 가능)
+    const stumpRTop = (species === 'oak' ? 0.31 : (species === 'birch' ? 0.18 : 0.24)) * scale;
+    const stumpRBot = (species === 'oak' ? 0.42 : (species === 'birch' ? 0.24 : 0.34)) * scale;
     const stump = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.24 * scale, 0.34 * scale, 0.42, 8),
-      [
-        tree.isGoldenGiant ? this.matBarkGolden : this.matBark,
-        this.matWoodInner,
-        this.matBark,
-      ]
+      new THREE.CylinderGeometry(stumpRTop, stumpRBot, 0.42, 8),
+      [barkMat, this.matWoodInner, barkMat]
     );
     stump.position.y = 0.21;
     stump.castShadow = true;
     stump.receiveShadow = true;
     root.add(stump);
+    root.userData.stumpMesh = stump;
 
     // 쓰러지는 상부 나무 그룹 (Pivot y = 0.38)
     const upperPivot = new THREE.Group();
     upperPivot.position.y = 0.38;
 
+    let trunkTopR = 0.14 * scale;
+    let trunkBotR = 0.25 * scale;
+    let trunkH = 4.7 * scale;
+    if (species === 'birch') {
+      trunkTopR = 0.105 * scale;
+      trunkBotR = 0.17 * scale;
+      trunkH = 4.9 * scale;
+    } else if (species === 'oak') {
+      trunkTopR = 0.22 * scale;
+      trunkBotR = 0.36 * scale;
+      trunkH = 3.8 * scale;
+    } else if (species === 'deadwood') {
+      trunkTopR = 0.11 * scale;
+      trunkBotR = 0.22 * scale;
+      trunkH = 4.1 * scale;
+    }
+
     const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.14 * scale, 0.25 * scale, 3.6 * scale, 8),
-      tree.isGoldenGiant ? this.matBarkGolden : this.matBark
+      new THREE.CylinderGeometry(trunkTopR, trunkBotR, trunkH, 8),
+      barkMat
     );
-    trunk.position.y = 1.8 * scale;
+    trunk.position.y = trunkH * 0.5;
     trunk.castShadow = true;
     upperPivot.add(trunk);
 
@@ -1302,7 +1499,7 @@ export class GameRenderer {
     notchBotFace.rotation.z = -0.38;
     const notchBarkRim = new THREE.Mesh(
       new THREE.BoxGeometry(0.08 * scale, 0.24, 0.38 * scale),
-      this.matBark
+      barkMat
     );
     notchBarkRim.position.set(-0.22 * scale, 0.0, 0);
     notchPivot.add(notchDeepCore, notchTopFace, notchBotFace, notchBarkRim);
@@ -1310,19 +1507,113 @@ export class GameRenderer {
     upperPivot.add(notchPivot);
     root.userData.notchPivot = notchPivot;
 
-    const needleMat = tree.isGoldenGiant ? this.matPineAncient : this.matPine;
-    const tierLayers = tree.isGoldenGiant ? 4 : 3;
-    for (let t = 0; t < tierLayers; t++) {
-      const r = (1.3 - t * 0.24) * scale;
-      const h = (1.6 - t * 0.16) * scale;
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), needleMat);
-      cone.position.y = (1.85 + t * 0.85) * scale;
-      cone.castShadow = true;
-      upperPivot.add(cone);
+    // 모든 수종의 잎/수관 하단 높이를 월드 Y >= 3.1m 이상으로 유지해 플레이어 시야 확보 (눈높이 1.68m)
+    if (species === 'birch' && !tree.isGoldenGiant) {
+      // 흰 수피 위 검은 가로 줄무늬 밴드 7개
+      for (let b = 0; b < 7; b++) {
+        const tFrac = 0.1 + b * 0.115;
+        const markY = trunkH * tFrac;
+        const markR = trunkBotR + (trunkTopR - trunkBotR) * tFrac;
+        const mark = new THREE.Mesh(
+          new THREE.CylinderGeometry(markR * 1.05, markR * 1.05, 0.068 * scale, 8),
+          this.matBirchMark
+        );
+        mark.position.y = markY;
+        mark.rotation.z = (b % 2 === 0 ? 1 : -1) * 0.05;
+        upperPivot.add(mark);
+      }
 
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.82, h * 0.42, 7), this.matSnowCap);
-      cap.position.y = (1.85 + t * 0.85) * scale + h * 0.3;
-      upperPivot.add(cap);
+      const canopyBaseY = Math.max(3.15, 2.75 * scale);
+      const birchClusters = [
+        [0, canopyBaseY + 0.95 * scale, 0, 0.88 * scale],
+        [-0.48 * scale, canopyBaseY + 0.55 * scale, 0.25 * scale, 0.68 * scale],
+        [0.46 * scale, canopyBaseY + 0.62 * scale, -0.22 * scale, 0.66 * scale],
+        [0.18 * scale, canopyBaseY + 0.58 * scale, 0.45 * scale, 0.62 * scale],
+        [-0.16 * scale, canopyBaseY + 1.38 * scale, -0.1 * scale, 0.62 * scale],
+      ];
+      for (const [cx, cy, cz, cr] of birchClusters) {
+        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(cr, 0), this.matLeavesBirch);
+        crown.position.set(cx, cy, cz);
+        crown.scale.set(1.05, 0.82, 1.05);
+        crown.castShadow = true;
+        upperPivot.add(crown);
+
+        const cap = new THREE.Mesh(new THREE.DodecahedronGeometry(cr * 0.68, 0), this.matSnowCap);
+        cap.position.set(cx, cy + cr * 0.42, cz);
+        cap.scale.set(1.0, 0.4, 1.0);
+        upperPivot.add(cap);
+      }
+    } else if (species === 'oak' && !tree.isGoldenGiant) {
+      // 굵은 참나무 상단 가지 + 넓고 높은 둥근 수관
+      const canopyBaseY = Math.max(3.05, 2.65 * scale);
+      for (let br = 0; br < 3; br++) {
+        const ang = (br / 3) * Math.PI * 2 + 0.35;
+        const limb = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.085 * scale, 0.14 * scale, 1.25 * scale, 6),
+          barkMat
+        );
+        limb.position.set(Math.cos(ang) * 0.44 * scale, canopyBaseY - 0.15 * scale, Math.sin(ang) * 0.44 * scale);
+        limb.rotation.z = -Math.cos(ang) * 0.62;
+        limb.rotation.x = Math.sin(ang) * 0.62;
+        limb.castShadow = true;
+        upperPivot.add(limb);
+      }
+
+      const oakClusters = [
+        [0, canopyBaseY + 0.88 * scale, 0, 1.05 * scale],
+        [-0.78 * scale, canopyBaseY + 0.58 * scale, 0.28 * scale, 0.84 * scale],
+        [0.82 * scale, canopyBaseY + 0.6 * scale, -0.25 * scale, 0.82 * scale],
+        [0.24 * scale, canopyBaseY + 0.55 * scale, 0.78 * scale, 0.8 * scale],
+        [-0.22 * scale, canopyBaseY + 0.56 * scale, -0.76 * scale, 0.8 * scale],
+        [0.05 * scale, canopyBaseY + 1.38 * scale, 0.04 * scale, 0.78 * scale],
+      ];
+      for (const [cx, cy, cz, cr] of oakClusters) {
+        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(cr, 0), this.matLeavesOak);
+        crown.position.set(cx, cy, cz);
+        crown.scale.set(1.15, 0.76, 1.15);
+        crown.castShadow = true;
+        upperPivot.add(crown);
+
+        const cap = new THREE.Mesh(new THREE.DodecahedronGeometry(cr * 0.74, 0), this.matSnowCap);
+        cap.position.set(cx, cy + cr * 0.38, cz);
+        cap.scale.set(1.08, 0.35, 1.08);
+        upperPivot.add(cap);
+      }
+    } else if (species === 'deadwood' && !tree.isGoldenGiant) {
+      // 잎 없이 마르고 앙상한 회갈색 가지
+      trunk.rotation.z = 0.045;
+      for (let br = 0; br < 5; br++) {
+        const ang = (br / 5) * Math.PI * 2 + 0.4;
+        const len = (0.78 + (br % 2) * 0.34) * scale;
+        const branch = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.032 * scale, 0.075 * scale, len, 6),
+          barkMat
+        );
+        const by = (2.15 + br * 0.32) * scale;
+        branch.position.set(Math.cos(ang) * len * 0.35, by, Math.sin(ang) * len * 0.35);
+        branch.rotation.z = -Math.cos(ang) * (0.68 + (br % 2) * 0.16);
+        branch.rotation.x = Math.sin(ang) * (0.68 + (br % 2) * 0.16);
+        branch.castShadow = true;
+        upperPivot.add(branch);
+      }
+    } else {
+      // Pine & 거대 황금 고목: 첫 침엽 콘 바닥이 항상 Y >= 3.1m 이상에 위치
+      const needleMat = tree.isGoldenGiant ? this.matPineAncient : this.matPine;
+      const tierLayers = tree.isGoldenGiant ? 4 : 3;
+      const canopyBaseLocalY = Math.max(2.75, 2.48 * scale);
+      for (let t = 0; t < tierLayers; t++) {
+        const r = (1.28 - t * 0.24) * scale;
+        const h = (1.52 - t * 0.15) * scale;
+        const coneY = canopyBaseLocalY + h * 0.5 + t * 0.76 * scale;
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), needleMat);
+        cone.position.y = coneY;
+        cone.castShadow = true;
+        upperPivot.add(cone);
+
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.82, h * 0.42, 7), this.matSnowCap);
+        cap.position.y = coneY + h * 0.3;
+        upperPivot.add(cap);
+      }
     }
 
     if (tree.isGoldenGiant) {
@@ -1357,13 +1648,16 @@ export class GameRenderer {
     root.add(upperPivot);
     root.userData.upperPivot = upperPivot;
 
-    // 해빙토 자연 재생 새싹 (stump 상태에서 regrowProgress > 0.25 시 돋아남)
+    // 해빙토 자연 재생 새싹 (stump/cleared 상태에서 regrowProgress > 0.22 시 돋아남)
     const saplingPivot = new THREE.Group();
     saplingPivot.position.set(0.32, 0.02, 0.12);
-    const sapStem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.45, 5), this.matBark);
+    const sapStem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.45, 5), barkMat);
     sapStem.position.y = 0.22;
-    const sapLeaves = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.75, 6), this.matPine);
-    sapLeaves.position.y = 0.62;
+    const sapLeafMat = species === 'birch' ? this.matLeavesBirch : (species === 'oak' ? this.matLeavesOak : this.matPine);
+    const sapLeaves = species === 'deadwood'
+      ? new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.045, 0.35, 5), barkMat)
+      : new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.75, 6), sapLeafMat);
+    sapLeaves.position.y = species === 'deadwood' ? 0.45 : 0.62;
     saplingPivot.add(sapStem, sapLeaves);
     saplingPivot.visible = false;
     root.add(saplingPivot);
@@ -1376,10 +1670,11 @@ export class GameRenderer {
   _createTrunkMesh(trunk) {
     const grp = new THREE.Group();
     const scale = 1 + (trunk.tier - 1) * 0.16;
+    const barkMat = this._getBarkMaterial(trunk);
     const cyl = new THREE.Mesh(
       new THREE.CylinderGeometry(0.26 * scale, 0.29 * scale, 2.35, 10),
       [
-        trunk.isGoldenGiant ? this.matBarkGolden : this.matBark,
+        barkMat,
         this.matWoodInner,
         this.matWoodInner,
       ]
@@ -1415,7 +1710,7 @@ export class GameRenderer {
     const rTop = 0.42 * scale;
     const rBot = 0.44 * scale;
     const h = 0.52;
-    const outerMat = round.isGoldenGiant ? this.matBarkGolden : this.matBark;
+    const outerMat = this._getBarkMaterial(round);
 
     const splitPivot = new THREE.Group();
     splitPivot.rotation.y = round.grainAngle;
@@ -1628,6 +1923,17 @@ export class GameRenderer {
       const pivot = mesh.userData.upperPivot;
       const sapling = mesh.userData.saplingPivot;
       const notchPivot = mesh.userData.notchPivot;
+      const stumpMesh = mesh.userData.stumpMesh;
+      if (stumpMesh) {
+        stumpMesh.visible = tree.state !== 'cleared';
+        if (tree.state === 'stump' && tree.hitFlash > 0) {
+          const decay = Math.min(1, tree.hitFlash / 0.24);
+          const osc = Math.sin((1 - decay) * Math.PI * 3.5) * 0.08 * decay;
+          stumpMesh.rotation.set(osc, 0, -osc);
+        } else {
+          stumpMesh.rotation.set(0, 0, 0);
+        }
+      }
       if (tree.state === 'standing') {
         pivot.visible = true;
         if (sapling) sapling.visible = false;
@@ -1925,6 +2231,27 @@ export class GameRenderer {
           scale: isWoodSplit && i % 3 === 0 ? 0.56 : 0.74,
           maxLife: 0.48,
           color: col,
+        });
+      }
+    } else if (ev.type === 'stump_cleared') {
+      this.swingAnim.hitstopTimer = 0.03;
+      this.pitchKick = -0.04;
+      this.addCameraTrauma(0.22);
+      const isResin = ev.dropType === 'resin';
+      for (let i = 0; i < 16; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 1.6 + Math.random() * 3.0;
+        this.spawnParticle({
+          x: ev.x,
+          y: ev.y,
+          z: ev.z,
+          vx: Math.cos(ang) * spd,
+          vy: 2.2 + Math.random() * 2.4,
+          vz: Math.sin(ang) * spd,
+          gravity: isResin && i % 2 === 0 ? -7.5 : -13,
+          scale: isResin && i % 2 === 0 ? 0.88 : 0.65,
+          maxLife: 0.56,
+          color: isResin && i % 2 === 0 ? PALETTE.goldenResin : (i % 3 === 0 ? PALETTE.pineBark : PALETTE.woodInner),
         });
       }
     } else if (ev.type === 'prop_broken') {

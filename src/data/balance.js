@@ -42,18 +42,23 @@ export const BALANCE = Object.freeze({
   },
 
   chop: {
-    baseTreeHp: 50,
-    treeHpGrowth: 2.0,
+    baseTreeHp: 90,
+    treeHpGrowth: 1.85,
     baseTrunkHp: 12,
     trunkHpGrowth: 2.4,
     baseRoundHp: 10,
     roundHpGrowth: 2.6,
-    goldenBaseTreeHp: 110,
-    goldenTreeZoneGrowth: 1.75,
+    goldenBaseTreeHp: 180,
+    goldenTreeZoneGrowth: 1.65,
     goldenBaseTrunkHp: 24,
     goldenTrunkZoneGrowth: 1.75,
     goldenBaseRoundHp: 22,
     goldenRoundZoneGrowth: 1.75,
+    stumpBaseHp: 18,
+    stumpResinChance: 0.35,
+    stumpKindlingPieces: 2,
+    stumpKindlingFuelMult: 0.75,
+    woodLaunchConeHalfDeg: 65,
     baseAxePower: 10,
     axeLinearFactor: 4.5,
     axeExpBase: 1.14,
@@ -84,6 +89,65 @@ export const BALANCE = Object.freeze({
     minigameMinSpeedRadPerSec: 1.45,
     minigameComboStepBonus: 0.15,
     minigameMaxComboMult: 2.2,
+  },
+
+  treeSpecies: {
+    pine: {
+      id: 'pine',
+      name: '소나무',
+      tier2Name: '설산 침엽수',
+      hpMult: 1.0,
+      trunkHpMult: 1.0,
+      roundHpMult: 1.0,
+      baseRounds: 2,
+      roundTierGrowth: 0.5,
+      maxRounds: 4,
+      fuelMult: 1.0,
+      splitEfficiency: 1.0,
+      stumpHpMult: 1.0,
+    },
+    birch: {
+      id: 'birch',
+      name: '자작나무',
+      tier2Name: '자작나무',
+      hpMult: 0.65,
+      trunkHpMult: 0.75,
+      roundHpMult: 0.85,
+      baseRounds: 1,
+      roundTierGrowth: 1.0,
+      maxRounds: 2,
+      fuelMult: 0.95,
+      splitEfficiency: 1.15,
+      stumpHpMult: 0.75,
+    },
+    oak: {
+      id: 'oak',
+      name: '굵은 참나무',
+      tier2Name: '굵은 참나무',
+      hpMult: 1.78,
+      trunkHpMult: 1.35,
+      roundHpMult: 1.25,
+      baseRounds: 3,
+      roundTierGrowth: 0.5,
+      maxRounds: 4,
+      fuelMult: 1.45,
+      splitEfficiency: 0.9,
+      stumpHpMult: 1.1,
+    },
+    deadwood: {
+      id: 'deadwood',
+      name: '고사목',
+      tier2Name: '고사목',
+      hpMult: 0.55,
+      trunkHpMult: 0.65,
+      roundHpMult: 0.6,
+      baseRounds: 2,
+      roundTierGrowth: 0.5,
+      maxRounds: 3,
+      fuelMult: 1.35,
+      splitEfficiency: 1.5,
+      stumpHpMult: 0.55,
+    },
   },
 
   hearth: {
@@ -285,44 +349,106 @@ export function getPickupRadius(haulLevel = 0, relicIds = []) {
 }
 
 /**
- * 3.1 서 있는 나무 벌목 체력:
- * 일반 18 * 2.9^(T - 1), 거대 황금 고목은 unlockedZone 연동 (Zone 1 기준 68 HP)
+ * 수종별 스펙 조회 (미지정 시 pine 기본값)
  */
-export function getTreeMaxHp(tier = 1, isGoldenGiant = false, unlockedZone = 1) {
-  if (isGoldenGiant) {
-    return BALANCE.chop.goldenBaseTreeHp * Math.pow(BALANCE.chop.goldenTreeZoneGrowth, Math.max(1, unlockedZone) - 1);
-  }
-  return BALANCE.chop.baseTreeHp * Math.pow(BALANCE.chop.treeHpGrowth, Math.max(1, tier) - 1);
+export function getTreeSpeciesSpec(species = 'pine') {
+  return BALANCE.treeSpecies[species] || BALANCE.treeSpecies.pine;
 }
 
 /**
- * 3.1 원목 1그루당 토막 수: 2 + floor(0.5 * (T - 1)) (T=4일 때 4토막)
+ * 3.1 서 있는 나무 벌목 체력 (수종/티어/황금 고목 연동):
+ * Pine T=1: 90 HP (기본 도끼 9타), Oak T=1: 160 HP (16타), 황금 고목 Zone 1: 180 HP
  */
-export function getRoundsPerTrunk(tier = 1) {
+export function getTreeMaxHp(tier = 1, isGoldenGiant = false, unlockedZone = 1, species = 'pine') {
+  if (isGoldenGiant) {
+    return Math.round(
+      BALANCE.chop.goldenBaseTreeHp * Math.pow(BALANCE.chop.goldenTreeZoneGrowth, Math.max(1, unlockedZone) - 1)
+    );
+  }
+  const spec = getTreeSpeciesSpec(species);
+  return Math.round(
+    BALANCE.chop.baseTreeHp * spec.hpMult * Math.pow(BALANCE.chop.treeHpGrowth, Math.max(1, tier) - 1)
+  );
+}
+
+/**
+ * 3.1 원목 1그루당 토막 수 (수종별 토막 수 & 티어 성장)
+ */
+export function getRoundsPerTrunk(tier = 1, species = 'pine') {
+  const spec = getTreeSpeciesSpec(species);
   const t = Math.max(1, tier);
-  if (t >= 4) return 4;
-  return 2 + Math.floor(0.5 * (t - 1));
+  if (t >= 4) return spec.maxRounds;
+  return Math.min(spec.maxRounds, spec.baseRounds + Math.floor((t - 1) * spec.roundTierGrowth));
 }
 
 /**
  * 원목 토막 내기용 체력 (거대 황금 고목은 unlockedZone 연동)
  */
-export function getTrunkMaxHp(tier = 1, isGoldenGiant = false, unlockedZone = 1) {
+export function getTrunkMaxHp(tier = 1, isGoldenGiant = false, unlockedZone = 1, species = 'pine') {
   if (isGoldenGiant) {
-    return BALANCE.chop.goldenBaseTrunkHp * Math.pow(BALANCE.chop.goldenTrunkZoneGrowth, Math.max(1, unlockedZone) - 1);
+    return Math.round(
+      BALANCE.chop.goldenBaseTrunkHp * Math.pow(BALANCE.chop.goldenTrunkZoneGrowth, Math.max(1, unlockedZone) - 1)
+    );
   }
-  return BALANCE.chop.baseTrunkHp * Math.pow(BALANCE.chop.trunkHpGrowth, Math.max(1, tier) - 1);
+  const spec = getTreeSpeciesSpec(species);
+  return Math.round(
+    BALANCE.chop.baseTrunkHp * spec.trunkHpMult * Math.pow(BALANCE.chop.trunkHpGrowth, Math.max(1, tier) - 1)
+  );
 }
 
 /**
- * 3.1 토막 1개 분할 내구도:
- * 일반 10 * 2.8^(T - 1), 거대 황금 고목은 unlockedZone 연동 (Zone 1 기준 22 HP)
+ * 3.1 토막 1개 분할 내구도 (수종별 분할 효율 반영, Pine T=1 = 10 HP)
  */
-export function getRoundMaxHp(tier = 1, isGoldenGiant = false, unlockedZone = 1) {
+export function getRoundMaxHp(tier = 1, isGoldenGiant = false, unlockedZone = 1, species = 'pine') {
   if (isGoldenGiant) {
-    return BALANCE.chop.goldenBaseRoundHp * Math.pow(BALANCE.chop.goldenRoundZoneGrowth, Math.max(1, unlockedZone) - 1);
+    return Math.round(
+      BALANCE.chop.goldenBaseRoundHp * Math.pow(BALANCE.chop.goldenRoundZoneGrowth, Math.max(1, unlockedZone) - 1)
+    );
   }
-  return BALANCE.chop.baseRoundHp * Math.pow(BALANCE.chop.roundHpGrowth, Math.max(1, tier) - 1);
+  const spec = getTreeSpeciesSpec(species);
+  return Math.max(
+    4,
+    Math.round(
+      BALANCE.chop.baseRoundHp *
+        Math.pow(BALANCE.chop.roundHpGrowth, Math.max(1, tier) - 1) *
+        (spec.roundHpMult / spec.splitEfficiency)
+    )
+  );
+}
+
+/**
+ * 그루터기 제거 체력 (기본 도끼 1~2타)
+ */
+export function getStumpMaxHp(tier = 1, isGoldenGiant = false, species = 'pine') {
+  const spec = getTreeSpeciesSpec(species);
+  const mult = isGoldenGiant ? 1.1 : spec.stumpHpMult;
+  return Math.max(8, Math.round(BALANCE.chop.stumpBaseHp * mult));
+}
+
+/**
+ * 모탕 분할 시 장작 조각이 플레이어 카메라 쪽으로 날아오지 않도록 반대편 ±65° 콘으로 각도 제한
+ */
+export function getSafeWoodLaunchAngle(
+  originX,
+  originZ,
+  playerX,
+  playerZ,
+  index = 0,
+  pieceCount = 1,
+  fallbackYaw = 0,
+  jitterRad = 0
+) {
+  const dx = originX - playerX;
+  const dz = originZ - playerZ;
+  const awayAngle = Math.hypot(dx, dz) > 0.01
+    ? Math.atan2(dz, dx)
+    : Math.atan2(Math.cos(fallbackYaw), Math.sin(fallbackYaw));
+  const coneHalfRad = (BALANCE.chop.woodLaunchConeHalfDeg * Math.PI) / 180;
+  const spread = pieceCount <= 1
+    ? 0
+    : (((index + 0.5) / pieceCount) - 0.5) * 2 * (coneHalfRad * 0.88);
+  const clampedOffset = Math.max(-coneHalfRad, Math.min(coneHalfRad, spread + jitterRad));
+  return awayAngle + clampedOffset;
 }
 
 /**
@@ -427,13 +553,28 @@ export function getCritMultiplier(critLevel = 0, relicIds = []) {
 
 /**
  * 3.2 장작 1조각 연료 & 재화 가치
- * 모탕 위 분할 시 +25% 보너스 적용
+ * 모탕 위 분할 시 +25% 보너스 + 수종별 연료 배율 적용
  */
-export function getFuelPerPiece(tier = 1, isCrit = false, critLevel = 0, onBlock = false, relicIds = []) {
-  const base = BALANCE.chop.baseFuelPerPiece * Math.pow(BALANCE.chop.fuelTierBase, Math.max(1, tier) - 1);
+export function getFuelPerPiece(tier = 1, isCrit = false, critLevel = 0, onBlock = false, relicIds = [], species = 'pine') {
+  const spec = getTreeSpeciesSpec(species);
+  const base = BALANCE.chop.baseFuelPerPiece * Math.pow(BALANCE.chop.fuelTierBase, Math.max(1, tier) - 1) * spec.fuelMult;
   const critMult = isCrit ? getCritMultiplier(critLevel, relicIds) : 1.0;
   const blockMult = onBlock ? BALANCE.chop.onBlockBonusMult : 1.0;
   return base * critMult * blockMult;
+}
+
+/**
+ * 그루터기 제거 보너스 드롭 (황금 송진 1개 또는 잔가지 땔감 소량)
+ */
+export function getStumpBonusDrop(tier = 1, isGoldenGiant = false, species = 'pine', roll = Math.random()) {
+  if (isGoldenGiant || roll < BALANCE.chop.stumpResinChance) {
+    return { type: 'resin', amount: 1 };
+  }
+  return {
+    type: 'kindling',
+    count: BALANCE.chop.stumpKindlingPieces,
+    fuelPerPiece: getFuelPerPiece(tier, false, 0, false, [], species) * BALANCE.chop.stumpKindlingFuelMult,
+  };
 }
 
 export function getResinDrop(tier = 1, isCrit = false, isGoldenGiant = false, zone = 1, relicIds = []) {

@@ -3,11 +3,11 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=12';
-import { GameRenderer } from './render.js?v=12';
-import { GameUI } from './ui.js?v=12';
-import { audio } from './audio.js?v=12';
-import { PLAYER } from './config.js?v=12';
+import { GameController } from './game.js?v=13';
+import { GameRenderer } from './render.js?v=13';
+import { GameUI } from './ui.js?v=13';
+import { audio } from './audio.js?v=13';
+import { PLAYER } from './config.js?v=13';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -260,6 +260,9 @@ function animate(now) {
       audio.playMineralStrike(ev.propType, true);
     } else if (ev.type === 'tree_falling') {
       audio.playTreeFall();
+    } else if (ev.type === 'stump_cleared') {
+      if (ev.dropType === 'resin') audio.playCritSplit(4);
+      else audio.playChop(4);
     } else if (ev.type === 'round_split') {
       if (ev.isCrit) audio.playCritSplit(ev.pieceCount);
       else audio.playChop(ev.pieceCount);

@@ -18,15 +18,15 @@ import {
   getOverdriveGainPerPiece,
   getBeaconRadius,
   getAutoWedgePeriod,
-} from './data/balance.js?v=12';
+} from './data/balance.js?v=13';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=12';
-import { audio } from './audio.js?v=12';
+} from './data/upgrades.js?v=13';
+import { audio } from './audio.js?v=13';
 
 const UPGRADE_ICONS = Object.freeze({
   axe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-4 4-6-6 4-4z"/><path d="M10 10L4 20"/><path d="M14 4l2-2"/></svg>',
@@ -379,6 +379,11 @@ export class GameUI {
       if (ev.isGlance) {
         this.showCrosshairFeedback('결에 맞춰 찍으세요 (위력 -35%)');
       }
+    } else if (ev.type === 'stump_cleared') {
+      const msg = ev.dropType === 'resin'
+        ? `그루터기 제거! 황금 송진 +${ev.amount}`
+        : `그루터기 제거! 잔가지 땔감 +${ev.amount}`;
+      this.spawnBanner(msg, ev.dropType === 'resin');
     } else if (ev.type === 'round_split') {
       if (ev.isCrit) {
         const resinTxt = ev.resinDrop > 0 ? ` · 황금 송진 +${ev.resinDrop}` : '';

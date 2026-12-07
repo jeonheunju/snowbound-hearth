@@ -14,10 +14,14 @@ import {
   getMaxCarryTrunks,
   getMaxCarryFirewood,
   getPickupRadius,
+  getTreeSpeciesSpec,
   getTreeMaxHp,
   getRoundsPerTrunk,
   getTrunkMaxHp,
   getRoundMaxHp,
+  getStumpMaxHp,
+  getStumpBonusDrop,
+  getSafeWoodLaunchAngle,
   getSwingCooldownSec,
   getSplitPieces,
   getAxePower,
@@ -39,13 +43,13 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=12';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=12';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=12';
+} from './data/balance.js?v=13';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=13';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=13';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
-const CURRENT_SAVE_VERSION = 2;
+const CURRENT_SAVE_VERSION = 3;
 
 const SAVE_MIGRATIONS = Object.freeze({
   1: (payload) => {
@@ -86,6 +90,44 @@ const SAVE_MIGRATIONS = Object.freeze({
           mineralShards: Array.isArray(s.entities?.mineralShards) ? s.entities.mineralShards : [],
         },
         minigame: { ...fresh.minigame },
+      },
+    };
+  },
+  2: (payload) => {
+    const s = payload.state || {};
+    const unlockedZone = s.world?.unlockedZone || 1;
+    const templateTrees = createInitialEntities(unlockedZone).trees;
+    const fallbackPool = ['pine', 'birch', 'oak', 'deadwood'];
+    const trees = Array.isArray(s.entities?.trees)
+      ? s.entities.trees.map((tree, idx) => {
+          const matched = templateTrees.find((tpl) => Math.hypot(tpl.x - tree.x, tpl.z - tree.z) <= 0.6);
+          const species = matched
+            ? matched.species
+            : (tree.isGoldenGiant ? 'pine' : fallbackPool[idx % fallbackPool.length]);
+          const maxStumpHp = getStumpMaxHp(tree.tier, Boolean(tree.isGoldenGiant), species);
+          const copy = {
+            ...tree,
+            species,
+            maxStumpHp: tree.maxStumpHp ?? maxStumpHp,
+            stumpHp: tree.stumpHp ?? (tree.state === 'cleared' ? 0 : maxStumpHp),
+          };
+          if (copy.state === 'standing' && copy.hp >= copy.maxHp) {
+            const newMaxHp = getTreeMaxHp(copy.tier, Boolean(copy.isGoldenGiant), unlockedZone, species);
+            copy.maxHp = newMaxHp;
+            copy.hp = newMaxHp;
+          }
+          return copy;
+        })
+      : templateTrees;
+    return {
+      ...payload,
+      saveVersion: 3,
+      state: {
+        ...s,
+        entities: {
+          ...(s.entities || {}),
+          trees,
+        },
       },
     };
   },
@@ -272,6 +314,27 @@ export class SnowGridModel {
     return dx0 + (dx1 - dx0) * tz;
   }
 
+  /**
+   * 해빙 경계 눈벽을 부드럽게 둥글리기 위한 1-pass 3x3 가중 평균 스무딩 깊이 조회
+   */
+  getSmoothedDepthAtIndex(idx) {
+    const c = idx % this.cols;
+    const r = Math.floor(idx / this.cols);
+    const maxC = this.cols - 1;
+    const maxR = this.rows - 1;
+
+    const at = (rr, cc) => {
+      const cr = rr < 0 ? 0 : (rr > maxR ? maxR : rr);
+      const ccClamped = cc < 0 ? 0 : (cc > maxC ? maxC : cc);
+      return this.depth[cr * this.cols + ccClamped];
+    };
+
+    const center = this.depth[idx];
+    const cardinal = at(r - 1, c) + at(r + 1, c) + at(r, c - 1) + at(r, c + 1);
+    const diag = at(r - 1, c - 1) + at(r - 1, c + 1) + at(r + 1, c - 1) + at(r + 1, c + 1);
+    return center * 0.44 + cardinal * 0.1 + diag * 0.04;
+  }
+
   applyHeatMelt(dt, centerX, centerZ, pTotal, rTotal, waveMult = 1.0, waveDirAngle = null) {
     if (rTotal <= 0 || dt <= 0) return 0;
 
@@ -429,81 +492,101 @@ function rayVerticalCylinderHit(ox, oy, oz, dx, dy, dz, cx, baseY, cz, radius, h
   return bestT;
 }
 
+function isSafeTreeSpawnPosition(x, z) {
+  const distFromHearth = Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z);
+  if (distFromHearth < WORLD.yardSafeRadius) return false;
+
+  const minClear = WORLD.minFacilityClearance || 3.5;
+  if (distFromHearth < minClear) return false;
+  if (Math.hypot(x - WORLD.blockPos.x, z - WORLD.blockPos.z) < minClear) return false;
+  if (Math.hypot(x - WORLD.anvilPos.x, z - WORLD.anvilPos.z) < minClear) return false;
+  if (Math.hypot(x - WORLD.cabinPos.x, z - WORLD.cabinPos.z) < minClear) return false;
+  return true;
+}
+
 function createInitialEntities(unlockedZone = 1) {
   let nextId = 1;
 
-  // Zone 1 ~ Zone 4 침엽수 배치:
-  // - 앞마당 안전 반경(R = 9.5m) 밖으로만 스폰해 산장/강화소/모탕과 겹침 차단
+  // Zone 1 ~ Zone 4 4종 수종(pine / birch / oak / deadwood) 배치:
+  // - 앞마당 안전 반경(R = 9.5m) 밖 및 주요 시설(열원/모탕/강화소/산장) 3.5m 이격
   // - 모든 나무 간 최소 간격 >= 4.0m 확보
   const candidateTrees = [
-    // Zone 1 앞마당 외곽 초기 도달 가능 소나무 5그루 (T=1, R = 9.8 ~ 10.6m)
-    { x: 9.8, z: 1.0, tier: 1 },
-    { x: -9.8, z: 1.2, tier: 1 },
-    { x: 5.4, z: 8.6, tier: 1 },
-    { x: -5.4, z: 8.6, tier: 1 },
-    { x: 9.6, z: -3.2, tier: 1 },
-    // Zone 1 눈벽 너머 소나무 7그루 (총 12그루)
-    { x: -9.6, z: -3.4, tier: 1 },
-    { x: -5.2, z: -8.6, tier: 1 },
-    { x: 5.2, z: -8.6, tier: 1 },
-    { x: 0.0, z: -10.2, tier: 1 },
-    { x: 11.4, z: 6.2, tier: 1 },
-    { x: -11.4, z: 6.2, tier: 1 },
-    { x: 0.2, z: 12.6, tier: 1 },
-    // Zone 2 침엽수 벌목 비탈 (T=2 10그루 + T=4 황금 고목 1그루)
-    { x: -13.8, z: -6.8, tier: 2 },
-    { x: 13.8, z: -6.8, tier: 2 },
-    { x: -14.2, z: -1.0, tier: 2 },
-    { x: 14.2, z: -1.0, tier: 2 },
-    { x: -9.2, z: -12.6, tier: 2 },
-    { x: 9.2, z: -12.6, tier: 2 },
-    { x: -4.2, z: -14.4, tier: 2 },
-    { x: 4.4, z: -14.4, tier: 2 },
-    { x: -14.0, z: -12.5, tier: 2 },
-    { x: 14.0, z: -12.5, tier: 2 },
-    { x: 0.2, z: -16.8, tier: 4, golden: true },
+    // Zone 1 앞마당 외곽 초기 도달 가능 나무 5그루 (T=1, 4종 수종 모두 체험 가능)
+    { x: 9.8, z: 1.0, tier: 1, species: 'pine' },
+    { x: -9.8, z: 1.2, tier: 1, species: 'birch' },
+    { x: 5.4, z: 8.6, tier: 1, species: 'oak' },
+    { x: -5.4, z: 8.6, tier: 1, species: 'deadwood' },
+    { x: 9.6, z: -3.2, tier: 1, species: 'pine' },
+    // Zone 1 눈벽 너머 나무 7그루 (총 12그루)
+    { x: -9.6, z: -3.4, tier: 1, species: 'birch' },
+    { x: -5.2, z: -8.6, tier: 1, species: 'oak' },
+    { x: 5.2, z: -8.6, tier: 1, species: 'deadwood' },
+    { x: 0.0, z: -10.2, tier: 1, species: 'pine' },
+    { x: 11.4, z: 6.2, tier: 1, species: 'birch' },
+    { x: -11.4, z: 6.2, tier: 1, species: 'oak' },
+    { x: 0.2, z: 12.6, tier: 1, species: 'deadwood' },
+    // Zone 2 벌목 비탈 (T=2 10그루 + T=4 황금 고목 1그루)
+    { x: -13.8, z: -6.8, tier: 2, species: 'pine' },
+    { x: 13.8, z: -6.8, tier: 2, species: 'birch' },
+    { x: -14.2, z: -1.0, tier: 2, species: 'oak' },
+    { x: 14.2, z: -1.0, tier: 2, species: 'deadwood' },
+    { x: -9.2, z: -12.6, tier: 2, species: 'pine' },
+    { x: 9.2, z: -12.6, tier: 2, species: 'birch' },
+    { x: -4.2, z: -14.4, tier: 2, species: 'oak' },
+    { x: 4.4, z: -14.4, tier: 2, species: 'deadwood' },
+    { x: -14.0, z: -12.5, tier: 2, species: 'pine' },
+    { x: 14.0, z: -12.5, tier: 2, species: 'oak' },
+    { x: 0.2, z: -16.8, tier: 4, species: 'pine', golden: true },
     // Zone 3 옛 폐광 입구 & 관리소 (T=3 11그루 + T=4 황금 고목 1그루)
-    { x: -6.5, z: -19.2, tier: 3 },
-    { x: 6.5, z: -19.2, tier: 3 },
-    { x: -12.4, z: -18.8, tier: 3 },
-    { x: 12.4, z: -18.8, tier: 3 },
-    { x: -4.2, z: -24.0, tier: 3 },
-    { x: 4.2, z: -24.0, tier: 3 },
-    { x: -14.6, z: -24.6, tier: 3 },
-    { x: 14.6, z: -24.6, tier: 3 },
-    { x: -9.2, z: -26.8, tier: 3 },
-    { x: 9.2, z: -26.8, tier: 3 },
-    { x: 0.0, z: -26.5, tier: 3 },
-    { x: 0.4, z: -21.8, tier: 4, golden: true },
+    { x: -6.5, z: -19.2, tier: 3, species: 'pine' },
+    { x: 6.5, z: -19.2, tier: 3, species: 'birch' },
+    { x: -12.4, z: -18.8, tier: 3, species: 'oak' },
+    { x: 12.4, z: -18.8, tier: 3, species: 'deadwood' },
+    { x: -4.2, z: -24.0, tier: 3, species: 'pine' },
+    { x: 4.2, z: -24.0, tier: 3, species: 'birch' },
+    { x: -14.6, z: -24.6, tier: 3, species: 'oak' },
+    { x: 14.6, z: -24.6, tier: 3, species: 'deadwood' },
+    { x: -9.2, z: -26.8, tier: 3, species: 'pine' },
+    { x: 9.2, z: -26.8, tier: 3, species: 'oak' },
+    { x: 0.0, z: -26.5, tier: 3, species: 'deadwood' },
+    { x: 0.4, z: -21.8, tier: 4, species: 'pine', golden: true },
     // Zone 4 산문 협곡 앞 최후의 거목 (T=4 황금 고목 1그루)
-    { x: -5.6, z: -30.5, tier: 4, golden: true },
+    { x: -5.6, z: -30.5, tier: 4, species: 'pine', golden: true },
   ];
 
   const treeDefs = [];
   for (const d of candidateTrees) {
-    const distFromHearth = Math.hypot(d.x - WORLD.hearthPos.x, d.z - WORLD.hearthPos.z);
-    if (distFromHearth < WORLD.yardSafeRadius) continue;
+    if (!isSafeTreeSpawnPosition(d.x, d.z)) continue;
     const tooClose = treeDefs.some((prev) => Math.hypot(prev.x - d.x, prev.z - d.z) < WORLD.minTreeSpacing);
     if (tooClose) continue;
     treeDefs.push(d);
   }
 
-  const trees = treeDefs.map((d) => ({
-    id: nextId++,
-    x: d.x,
-    z: d.z,
-    tier: d.tier,
-    isGoldenGiant: Boolean(d.golden),
-    hp: getTreeMaxHp(d.tier, Boolean(d.golden), unlockedZone),
-    maxHp: getTreeMaxHp(d.tier, Boolean(d.golden), unlockedZone),
-    state: 'standing',
-    fallProgress: 0,
-    fallDir: 0,
-    regrowTimer: 0,
-    regrowProgress: 0,
-    hitFlash: 0,
-    hitDir: 0,
-  }));
+  const trees = treeDefs.map((d) => {
+    const species = d.species || 'pine';
+    const isGoldenGiant = Boolean(d.golden);
+    const maxHp = getTreeMaxHp(d.tier, isGoldenGiant, unlockedZone, species);
+    const maxStumpHp = getStumpMaxHp(d.tier, isGoldenGiant, species);
+    return {
+      id: nextId++,
+      x: d.x,
+      z: d.z,
+      tier: d.tier,
+      species,
+      isGoldenGiant,
+      hp: maxHp,
+      maxHp,
+      stumpHp: maxStumpHp,
+      maxStumpHp,
+      state: 'standing',
+      fallProgress: 0,
+      fallDir: 0,
+      regrowTimer: 0,
+      regrowProgress: 0,
+      hitFlash: 0,
+      hitDir: 0,
+    };
+  });
 
   // Zone 1~4 돌(3) · 고철 광맥(24개: Zone 1~3에만 22개 이상) · 매몰 가스통(7) · 생존 보급상자(5)
   const propDefs = [
@@ -592,6 +675,10 @@ export class GameController {
     this.state.entities.props = seeded.props;
     this.nextEntityId = seeded.nextId;
     this._syncWorldSnowStats();
+  }
+
+  isSafeTreeSpawnPosition(x, z) {
+    return isSafeTreeSpawnPosition(x, z);
   }
 
   _syncWorldSnowStats() {
@@ -1074,7 +1161,7 @@ export class GameController {
       if (minTrT < bestScore) {
         bestScore = minTrT;
         const trunkCap = getMaxCarryTrunks(this.state.upgrades.haul_capacity, this.state.relics);
-        const roundsCnt = getRoundsPerTrunk(tr.tier);
+        const roundsCnt = getRoundsPerTrunk(tr.tier, tr.species || 'pine');
         bestTarget = {
           kind: 'trunk',
           id: tr.id,
@@ -1085,21 +1172,41 @@ export class GameController {
       }
     }
 
-    // 4. 서 있는 나무 (trees)
+    // 4. 서 있는 나무 (trees) & 그루터기 (stump)
     for (const tree of this.state.entities.trees) {
-      if (tree.state !== 'standing') continue;
-      const tGy = getGroundElevation(tree.x, tree.z);
-      const cylR = 0.58 + (tree.tier - 1) * 0.12;
-      const t = rayVerticalCylinderHit(ox, oy, oz, dx, dy, dz, tree.x, tGy, tree.z, cylR, 3.6, reach);
-      if (t < bestScore) {
-        bestScore = t;
-        const label = tree.isGoldenGiant ? '거대 황금 고목' : (tree.tier >= 2 ? '설산 침엽수' : '소나무');
-        bestTarget = {
-          kind: 'tree',
-          id: tree.id,
-          dist: t,
-          prompt: `[좌클릭] ${label} 벌목 (HP ${Math.ceil(tree.hp)}/${Math.ceil(tree.maxHp)})`,
-        };
+      if (tree.state === 'standing') {
+        const tGy = getGroundElevation(tree.x, tree.z);
+        const cylR = 0.58 + (tree.tier - 1) * 0.12;
+        const t = rayVerticalCylinderHit(ox, oy, oz, dx, dy, dz, tree.x, tGy, tree.z, cylR, 3.6, reach);
+        if (t < bestScore) {
+          bestScore = t;
+          const spec = getTreeSpeciesSpec(tree.species || 'pine');
+          const label = tree.isGoldenGiant
+            ? '거대 황금 고목'
+            : ((tree.species || 'pine') === 'pine' && tree.tier >= 2 ? spec.tier2Name : spec.name);
+          bestTarget = {
+            kind: 'tree',
+            id: tree.id,
+            dist: t,
+            prompt: `[좌클릭] ${label} 벌목 (HP ${Math.ceil(tree.hp)}/${Math.ceil(tree.maxHp)})`,
+          };
+        }
+      } else if (tree.state === 'stump') {
+        const tGy = getGroundElevation(tree.x, tree.z);
+        const t = raySphereHit(ox, oy, oz, dx, dy, dz, tree.x, tGy + 0.21, tree.z, 0.42, reach);
+        if (t < bestScore) {
+          bestScore = t;
+          const spec = getTreeSpeciesSpec(tree.species || 'pine');
+          const label = tree.isGoldenGiant ? '거대 황금 고목' : spec.name;
+          const maxStump = tree.maxStumpHp || getStumpMaxHp(tree.tier, tree.isGoldenGiant, tree.species || 'pine');
+          const curStump = tree.stumpHp ?? maxStump;
+          bestTarget = {
+            kind: 'stump',
+            id: tree.id,
+            dist: t,
+            prompt: `[좌클릭] ${label} 그루터기 제거 (HP ${Math.ceil(curStump)}/${Math.ceil(maxStump)})`,
+          };
+        }
       }
     }
 
@@ -1227,6 +1334,11 @@ export class GameController {
         if (tr && Math.hypot(tr.x - p.x, tr.z - p.z) <= reachPad) {
           target = { kind: 'tree', id: tr.id };
         }
+      } else if (swing.targetKind === 'stump') {
+        const tr = this.state.entities.trees.find((t) => t.id === swing.targetId && t.state === 'stump');
+        if (tr && Math.hypot(tr.x - p.x, tr.z - p.z) <= reachPad) {
+          target = { kind: 'stump', id: tr.id };
+        }
       } else if (swing.targetKind === 'trunk') {
         const tk = this.state.entities.trunks.find((t) => t.id === swing.targetId);
         if (tk && this._getClosestPointOnTrunk(p.x, p.z, tk).dist <= reachPad) {
@@ -1285,6 +1397,89 @@ export class GameController {
       return { hit: true, felled: true };
     }
 
+    if (target.kind === 'stump') {
+      const tree = this.state.entities.trees.find((t) => t.id === target.id && t.state === 'stump');
+      if (!tree) return { hit: false };
+      const species = tree.species || 'pine';
+      const maxStumpHp = tree.maxStumpHp || getStumpMaxHp(tree.tier, tree.isGoldenGiant, species);
+      tree.maxStumpHp = maxStumpHp;
+      tree.stumpHp = Math.max(0, (tree.stumpHp ?? maxStumpHp) - damage);
+      tree.hitFlash = 0.24;
+      const tGy = getGroundElevation(tree.x, tree.z);
+
+      if (tree.stumpHp > 0) {
+        this.events.push({
+          type: 'axe_hit',
+          kind: 'stump',
+          damageRatio: 1 - tree.stumpHp / Math.max(1, maxStumpHp),
+          x: tree.x,
+          y: tGy + 0.25,
+          z: tree.z,
+          isCrit: false,
+        });
+        return { hit: true, stumpCleared: false };
+      }
+
+      // 그루터기 완전 제거 -> 숨겨진 황금 송진 1개 또는 잔가지 소량 땔감 드롭
+      tree.state = 'cleared';
+      tree.stumpHp = 0;
+      tree.regrowProgress = 0;
+      const drop = getStumpBonusDrop(tree.tier, tree.isGoldenGiant, species);
+      if (drop.type === 'resin') {
+        this.state.resources.resin += drop.amount;
+      } else {
+        for (let i = 0; i < drop.count; i++) {
+          if (this.state.entities.woodPieces.length >= WORLD.pools.maxWoodPieces) {
+            this.state.entities.woodPieces.shift();
+          }
+          const launchAngle = getSafeWoodLaunchAngle(
+            tree.x,
+            tree.z,
+            p.x,
+            p.z,
+            i,
+            drop.count,
+            p.yaw,
+            (Math.random() - 0.5) * 0.14
+          );
+          const speed = 1.85 + Math.random() * 0.75;
+          this.state.entities.woodPieces.push({
+            id: this.nextEntityId++,
+            x: tree.x + Math.cos(launchAngle) * 0.18,
+            y: tGy + 0.42,
+            z: tree.z + Math.sin(launchAngle) * 0.18,
+            vx: Math.cos(launchAngle) * speed,
+            vy: 2.6 + Math.random() * 0.85,
+            vz: Math.sin(launchAngle) * speed,
+            rotX: 0,
+            rotY: launchAngle,
+            rotZ: 0,
+            pieceCount: 8,
+            tier: tree.tier,
+            species,
+            fuel: drop.fuelPerPiece,
+            isCrit: false,
+            isGolden: tree.isGoldenGiant,
+            isCharcoal: false,
+            age: 0,
+            state: 'ground',
+          });
+        }
+      }
+
+      this.events.push({
+        type: 'stump_cleared',
+        id: tree.id,
+        species,
+        dropType: drop.type,
+        amount: drop.type === 'resin' ? drop.amount : drop.count,
+        x: tree.x,
+        y: tGy + 0.3,
+        z: tree.z,
+      });
+      return { hit: true, stumpCleared: true, dropType: drop.type, amount: drop.type === 'resin' ? drop.amount : drop.count };
+    }
+
     if (target.kind === 'trunk') {
       const trunk = this.state.entities.trunks.find((t) => t.id === target.id);
       if (!trunk) return { hit: false };
@@ -1308,8 +1503,8 @@ export class GameController {
       const idx = this.state.entities.trunks.indexOf(trunk);
       if (idx >= 0) this.state.entities.trunks.splice(idx, 1);
 
-      const count = trunk.roundsLeft || getRoundsPerTrunk(trunk.tier);
-      const roundHp = getRoundMaxHp(trunk.tier, trunk.isGoldenGiant, this.state.world.unlockedZone);
+      const count = trunk.roundsLeft || getRoundsPerTrunk(trunk.tier, trunk.species || 'pine');
+      const roundHp = getRoundMaxHp(trunk.tier, trunk.isGoldenGiant, this.state.world.unlockedZone, trunk.species || 'pine');
       const c = Math.cos(trunk.rotY);
       const s = Math.sin(trunk.rotY);
 
@@ -1320,6 +1515,7 @@ export class GameController {
           x: trunk.x + c * offset + (Math.random() - 0.5) * 0.18,
           z: trunk.z + s * offset + (Math.random() - 0.5) * 0.18,
           tier: trunk.tier,
+          species: trunk.species || 'pine',
           isGoldenGiant: trunk.isGoldenGiant,
           hp: roundHp,
           maxHp: roundHp,
@@ -1380,7 +1576,8 @@ export class GameController {
       if (idx >= 0) this.state.entities.rounds.splice(idx, 1);
 
       const pieceCount = getSplitPieces(this.getActiveSplitLevel());
-      const baseFuelPerPiece = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, true, this.state.relics);
+      const species = round.species || 'pine';
+      const baseFuelPerPiece = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, true, this.state.relics, species);
       const fuelPerPiece = baseFuelPerPiece * (isFever ? BALANCE.hearth.feverCharcoalFuelMult : 1.0);
       const resinDrop = getResinDrop(round.tier, isCrit, round.isGoldenGiant, this.state.world.unlockedZone, this.state.relics);
       if (resinDrop > 0) {
@@ -1390,7 +1587,6 @@ export class GameController {
       this.state.stats.totalLogsSplit += 1;
       if (isCrit) this.state.stats.totalCrits += 1;
 
-      const stepAngle = (Math.PI * 2) / pieceCount;
       const originX = WORLD.blockPos.x;
       const originZ = WORLD.blockPos.z;
       const originY = getGroundElevation(originX, originZ) + 0.92;
@@ -1399,21 +1595,31 @@ export class GameController {
         if (this.state.entities.woodPieces.length >= WORLD.pools.maxWoodPieces) {
           this.state.entities.woodPieces.shift();
         }
-        const midAngle = p.yaw + stepAngle * (i + 0.5);
-        const speed = (2.3 + Math.random() * 1.25) * (isCrit ? 1.2 : 1.0);
+        const midAngle = getSafeWoodLaunchAngle(
+          originX,
+          originZ,
+          p.x,
+          p.z,
+          i,
+          pieceCount,
+          p.yaw,
+          (Math.random() - 0.5) * 0.12
+        );
+        const speed = (1.15 + Math.random() * 0.55) * (isCrit ? 1.12 : 1.0);
         this.state.entities.woodPieces.push({
           id: this.nextEntityId++,
           x: originX + Math.cos(midAngle) * 0.14,
           y: originY,
           z: originZ + Math.sin(midAngle) * 0.14,
           vx: Math.cos(midAngle) * speed,
-          vy: 3.1 + Math.random() * 1.25,
+          vy: 2.55 + Math.random() * 0.85,
           vz: Math.sin(midAngle) * speed,
           rotX: 0,
           rotY: midAngle,
           rotZ: 0,
           pieceCount,
           tier: round.tier,
+          species,
           fuel: fuelPerPiece,
           isCrit,
           isGolden: round.isGoldenGiant,
@@ -1559,10 +1765,11 @@ export class GameController {
     if (idx >= 0) this.state.entities.rounds.splice(idx, 1);
 
     const pieceCount = getSplitPieces(this.getActiveSplitLevel());
-    const fuelPerPiece = getFuelPerPiece(targetRound.tier, false, this.state.upgrades.crit_mastery, true, this.state.relics);
+    const species = targetRound.species || 'pine';
+    const fuelPerPiece = getFuelPerPiece(targetRound.tier, false, this.state.upgrades.crit_mastery, true, this.state.relics, species);
     this.state.stats.totalLogsSplit += 1;
 
-    const stepAngle = (Math.PI * 2) / pieceCount;
+    const p = this.state.player;
     const originX = WORLD.blockPos.x;
     const originZ = WORLD.blockPos.z;
     const originY = getGroundElevation(originX, originZ) + 0.92;
@@ -1571,21 +1778,31 @@ export class GameController {
       if (this.state.entities.woodPieces.length >= WORLD.pools.maxWoodPieces) {
         this.state.entities.woodPieces.shift();
       }
-      const midAngle = stepAngle * (i + 0.5);
-      const speed = 2.0 + Math.random() * 1.1;
+      const midAngle = getSafeWoodLaunchAngle(
+        originX,
+        originZ,
+        p.x,
+        p.z,
+        i,
+        pieceCount,
+        p.yaw,
+        (Math.random() - 0.5) * 0.12
+      );
+      const speed = 1.15 + Math.random() * 0.55;
       this.state.entities.woodPieces.push({
         id: this.nextEntityId++,
         x: originX + Math.cos(midAngle) * 0.14,
         y: originY,
         z: originZ + Math.sin(midAngle) * 0.14,
         vx: Math.cos(midAngle) * speed,
-        vy: 2.3 + Math.random() * 1.0,
+        vy: 2.2 + Math.random() * 0.8,
         vz: Math.sin(midAngle) * speed,
         rotX: 0,
         rotY: midAngle,
         rotZ: 0,
         pieceCount,
         tier: targetRound.tier,
+        species,
         fuel: fuelPerPiece,
         isCrit: false,
         isGolden: false,
@@ -1748,7 +1965,8 @@ export class GameController {
     const idx = this.state.entities.rounds.indexOf(round);
     if (idx >= 0) this.state.entities.rounds.splice(idx, 1);
 
-    const baseFuel = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, true, this.state.relics);
+    const species = round.species || 'pine';
+    const baseFuel = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, true, this.state.relics, species);
     const fuelPerPiece = baseFuel * comboMult * (isFever ? BALANCE.hearth.feverCharcoalFuelMult : 1.0);
     const resinDrop = isCrit
       ? Math.max(1, getResinDrop(round.tier, true, round.isGoldenGiant, this.state.world.unlockedZone, this.state.relics))
@@ -1760,7 +1978,6 @@ export class GameController {
     this.state.stats.totalLogsSplit += 1;
     if (isCrit) this.state.stats.totalCrits += 1;
 
-    const stepAngle = (Math.PI * 2) / pieceCount;
     const originX = WORLD.blockPos.x;
     const originZ = WORLD.blockPos.z;
     const originY = getGroundElevation(originX, originZ) + 0.92;
@@ -1769,21 +1986,31 @@ export class GameController {
       if (this.state.entities.woodPieces.length >= WORLD.pools.maxWoodPieces) {
         this.state.entities.woodPieces.shift();
       }
-      const midAngle = mg.guideAngle + stepAngle * (i + 0.5);
-      const speed = (2.35 + Math.random() * 1.2) * (isCrit ? 1.22 : 1.0);
+      const midAngle = getSafeWoodLaunchAngle(
+        originX,
+        originZ,
+        p.x,
+        p.z,
+        i,
+        pieceCount,
+        p.yaw,
+        (Math.random() - 0.5) * 0.12
+      );
+      const speed = (1.18 + Math.random() * 0.55) * (isCrit ? 1.12 : 1.0);
       this.state.entities.woodPieces.push({
         id: this.nextEntityId++,
         x: originX + Math.cos(midAngle) * 0.14,
         y: originY,
         z: originZ + Math.sin(midAngle) * 0.14,
         vx: Math.cos(midAngle) * speed,
-        vy: 3.15 + Math.random() * 1.2,
+        vy: 2.6 + Math.random() * 0.85,
         vz: Math.sin(midAngle) * speed,
         rotX: 0,
         rotY: midAngle,
         rotZ: 0,
         pieceCount,
         tier: round.tier,
+        species,
         fuel: fuelPerPiece,
         isCrit,
         isGolden: round.isGoldenGiant,
@@ -1953,6 +2180,7 @@ export class GameController {
           const [trunk] = this.state.entities.trunks.splice(idx, 1);
           p.carryTrunks.push({
             tier: trunk.tier,
+            species: trunk.species || 'pine',
             isGoldenGiant: trunk.isGoldenGiant,
             roundsLeft: trunk.roundsLeft,
             hp: trunk.hp,
@@ -1987,6 +2215,7 @@ export class GameController {
           if (!p.carryRounds) p.carryRounds = [];
           p.carryRounds.push({
             tier: round.tier,
+            species: round.species || 'pine',
             isGoldenGiant: round.isGoldenGiant,
             hp: round.hp,
             maxHp: round.maxHp,
@@ -2016,9 +2245,10 @@ export class GameController {
       }
 
       const trunkData = p.carryTrunks.pop();
+      const trunkSpecies = trunkData.species || 'pine';
       const dropX = p.x + Math.sin(p.yaw) * 1.65;
       const dropZ = p.z + Math.cos(p.yaw) * 1.65;
-      const fallbackHp = getTrunkMaxHp(trunkData.tier, Boolean(trunkData.isGoldenGiant), this.state.world.unlockedZone);
+      const fallbackHp = getTrunkMaxHp(trunkData.tier, Boolean(trunkData.isGoldenGiant), this.state.world.unlockedZone, trunkSpecies);
 
       this.state.entities.trunks.push({
         id: this.nextEntityId++,
@@ -2026,8 +2256,9 @@ export class GameController {
         z: dropZ,
         rotY: p.yaw + Math.PI * 0.5,
         tier: trunkData.tier,
+        species: trunkSpecies,
         isGoldenGiant: Boolean(trunkData.isGoldenGiant),
-        roundsLeft: trunkData.roundsLeft || getRoundsPerTrunk(trunkData.tier),
+        roundsLeft: trunkData.roundsLeft || getRoundsPerTrunk(trunkData.tier, trunkSpecies),
         hp: trunkData.hp ?? fallbackHp,
         maxHp: trunkData.maxHp ?? fallbackHp,
       });
@@ -2041,15 +2272,17 @@ export class GameController {
 
     if (p.carryRounds && p.carryRounds.length > 0) {
       const rData = p.carryRounds.pop();
+      const roundSpecies = rData.species || 'pine';
       const dropX = placeOnBlock ? WORLD.blockPos.x : p.x + Math.sin(p.yaw) * 1.35;
       const dropZ = placeOnBlock ? WORLD.blockPos.z : p.z + Math.cos(p.yaw) * 1.35;
-      const fallbackRoundHp = getRoundMaxHp(rData.tier, Boolean(rData.isGoldenGiant), this.state.world.unlockedZone);
+      const fallbackRoundHp = getRoundMaxHp(rData.tier, Boolean(rData.isGoldenGiant), this.state.world.unlockedZone, roundSpecies);
 
       this.state.entities.rounds.push({
         id: this.nextEntityId++,
         x: dropX,
         z: dropZ,
         tier: rData.tier,
+        species: roundSpecies,
         isGoldenGiant: Boolean(rData.isGoldenGiant),
         hp: rData.hp ?? fallbackRoundHp,
         maxHp: rData.maxHp ?? fallbackRoundHp,
@@ -2304,7 +2537,11 @@ export class GameController {
       if (tree.state === 'falling') {
         tree.fallProgress += clampedDt / 0.75;
         if (tree.fallProgress >= 1) {
+          const species = tree.species || 'pine';
+          const maxStumpHp = getStumpMaxHp(tree.tier, tree.isGoldenGiant, species);
           tree.state = 'stump';
+          tree.maxStumpHp = maxStumpHp;
+          tree.stumpHp = maxStumpHp;
           tree.regrowTimer = regrowInterval;
           tree.regrowProgress = 0;
 
@@ -2312,29 +2549,39 @@ export class GameController {
           const trunkOffset = 1.65;
           const tx = tree.x + Math.cos(tree.fallDir) * trunkOffset;
           const tz = tree.z + Math.sin(tree.fallDir) * trunkOffset;
-          const tMaxHp = getTrunkMaxHp(tree.tier, tree.isGoldenGiant, this.state.world.unlockedZone);
+          const tMaxHp = getTrunkMaxHp(tree.tier, tree.isGoldenGiant, this.state.world.unlockedZone, species);
           this.state.entities.trunks.push({
             id: this.nextEntityId++,
             x: tx,
             z: tz,
             rotY: tree.fallDir,
             tier: tree.tier,
+            species,
             isGoldenGiant: tree.isGoldenGiant,
-            roundsLeft: getRoundsPerTrunk(tree.tier),
+            roundsLeft: getRoundsPerTrunk(tree.tier, species),
             hp: tMaxHp,
             maxHp: tMaxHp,
           });
           this.events.push({ type: 'trunk_spawned', x: tx, z: tz });
         }
-      } else if (tree.state === 'stump') {
+      } else if (tree.state === 'stump' || tree.state === 'cleared') {
+        if (!this.isSafeTreeSpawnPosition(tree.x, tree.z)) {
+          tree.regrowProgress = 0;
+          tree.regrowTimer = regrowInterval;
+          continue;
+        }
         const snowAtTree = this.snowGrid.getDepthAtWorld(tree.x, tree.z);
         if (snowAtTree < 0.55) {
           tree.regrowProgress = Math.min(1, (tree.regrowProgress || 0) + clampedDt / regrowInterval);
           tree.regrowTimer = Math.max(0, regrowInterval * (1 - tree.regrowProgress));
           if (tree.regrowProgress >= 1) {
+            const species = tree.species || 'pine';
+            const maxStumpHp = getStumpMaxHp(tree.tier, tree.isGoldenGiant, species);
             tree.state = 'standing';
-            tree.maxHp = getTreeMaxHp(tree.tier, tree.isGoldenGiant, this.state.world.unlockedZone);
+            tree.maxHp = getTreeMaxHp(tree.tier, tree.isGoldenGiant, this.state.world.unlockedZone, species);
             tree.hp = tree.maxHp;
+            tree.maxStumpHp = maxStumpHp;
+            tree.stumpHp = maxStumpHp;
             tree.fallProgress = 0;
             tree.regrowProgress = 0;
             tree.regrowTimer = 0;
@@ -2755,13 +3002,34 @@ export class GameController {
           pr.maxHp = BALANCE.chop.stoneNodeHp;
         }
       }
-      for (const tree of this.state.entities.trees) {
-        if (tree.isGoldenGiant && tree.state === 'standing' && this.state.world.unlockedZone < 4 && tree.maxHp > 200) {
-          const newMax = getTreeMaxHp(tree.tier, true, this.state.world.unlockedZone);
+      const templateTrees = createInitialEntities(this.state.world.unlockedZone).trees;
+      const fallbackSpeciesPool = ['pine', 'birch', 'oak', 'deadwood'];
+      this.state.entities.trees.forEach((tree, idx) => {
+        if (!tree.species) {
+          const matched = templateTrees.find(
+            (tpl) => Math.hypot(tpl.x - tree.x, tpl.z - tree.z) <= 0.6
+          );
+          tree.species = matched
+            ? matched.species
+            : (tree.isGoldenGiant ? 'pine' : fallbackSpeciesPool[idx % fallbackSpeciesPool.length]);
+          if (tree.state === 'standing' && tree.hp >= tree.maxHp) {
+            const updatedMax = getTreeMaxHp(tree.tier, Boolean(tree.isGoldenGiant), this.state.world.unlockedZone, tree.species);
+            tree.maxHp = updatedMax;
+            tree.hp = updatedMax;
+          }
+        }
+        if (tree.maxStumpHp == null) {
+          tree.maxStumpHp = getStumpMaxHp(tree.tier, tree.isGoldenGiant, tree.species);
+        }
+        if (tree.stumpHp == null) {
+          tree.stumpHp = tree.state === 'cleared' ? 0 : tree.maxStumpHp;
+        }
+        if (tree.isGoldenGiant && tree.state === 'standing' && this.state.world.unlockedZone < 4 && tree.maxHp > 260) {
+          const newMax = getTreeMaxHp(tree.tier, true, this.state.world.unlockedZone, tree.species);
           if (tree.hp >= tree.maxHp) tree.hp = newMax;
           tree.maxHp = newMax;
         }
-      }
+      });
 
       if (Array.isArray(parsed.snowDepth) && parsed.snowDepth.length === this.snowGrid.depth.length) {
         for (let i = 0; i < this.snowGrid.depth.length; i++) {

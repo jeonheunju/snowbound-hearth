@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=12';
+import { GameController } from '../src/game.js?v=13';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -15,14 +15,17 @@ import {
   getHearthStageSpec,
   getSmeltRecipe,
   getTreeMaxHp,
+  getRoundsPerTrunk,
   getRoundMaxHp,
+  getFuelPerPiece,
+  getStumpMaxHp,
   getAxeVisualTier,
   getMinigameSweepSpeed,
   getMinigameComboMult,
   evaluateBlockSwingAccuracy,
-} from '../src/data/balance.js?v=12';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=12';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=12';
+} from '../src/data/balance.js?v=13';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=13';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=13';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -118,7 +121,8 @@ function runQA() {
   const tree0 = st.entities.trees[0];
   const treeDepth = getInitialSnowDepthAt(tree0.x, tree0.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
   assert.ok(treeDepth < SNOW_BARRIER_DEPTH, `Starter tree #1 reachable at t=0 (depth=${treeDepth.toFixed(2)})`);
-  assert.equal(tree0.maxHp, 50, 'Starter pine tree HP raised to 50 (5 hits with base axe)');
+  assert.equal(tree0.species, 'pine', 'Starter tree #1 is Pine');
+  assert.equal(tree0.maxHp, 90, 'Starter pine tree HP raised to 90 (9 hits with base axe)');
 
   st.player.x = tree0.x - 1.3;
   st.player.z = tree0.z;
@@ -129,18 +133,18 @@ function runQA() {
   const firstSwingStart = game.performPrimarySwing();
   assert.equal(firstSwingStart?.pending, true, 'Primary swing schedules delayed impact frame');
   assert.equal(firstSwingStart?.mode, 'horizontal_chop', 'Standing tree triggers horizontal_chop motion');
-  assert.equal(tree0.hp, 50, 'Tree HP unchanged before impact delay completes');
+  assert.equal(tree0.hp, 90, 'Tree HP unchanged before impact delay completes');
   stepSim(game, 0.18);
-  assert.equal(tree0.hp, 40, 'Tree HP reduced at impact frame (40/50)');
+  assert.equal(tree0.hp, 80, 'Tree HP reduced at impact frame (80/90)');
 
   let felled = false;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 10; i++) {
     if (swingAndImpact(game)?.felled) {
       felled = true;
       break;
     }
   }
-  assert.ok(felled, 'Standing starter tree felled in 5 total hits');
+  assert.ok(felled, 'Standing starter pine tree felled in 9 total hits');
   stepSim(game, 0.9);
   assert.equal(st.entities.trunks.length, 1, 'WholeTrunk spawned');
 
@@ -183,8 +187,8 @@ function runQA() {
 
   // 바닥 토막 직접 분할은 여전히 차단('must_use_block')됨을 검증
   const groundRound0 = st.entities.rounds[0];
-  st.player.x = groundRound0.x - 1.0;
-  st.player.z = groundRound0.z;
+  st.player.x = groundRound0.x;
+  st.player.z = groundRound0.z + 1.0;
   lookAt(game, groundRound0.x, groundRound0.z, 0.28);
   const blockedRoundSwing = swingAndImpact(game);
   assert.equal(blockedRoundSwing?.blocked, true, 'Ground round splitting is blocked off the chopping block');
@@ -223,7 +227,8 @@ function runQA() {
   // 4. 0.7초 수거 유예 시간 & 자동 수거(Auto-Collect) 확인 & carry_wood 뷰모델 전환 검증
   stepSim(game, 0.35);
   assert.equal(st.player.carryFirewood.length, 0, 'Pickup delayed during 0.7s bounce grace window');
-  stepSim(game, 1.0);
+  stepSim(game, 0.45, { forward: true });
+  stepSim(game, 0.7);
   assert.ok(st.player.carryFirewood.length >= 2, `Auto-collect pulled ground woodPieces after 0.7s delay (carried=${st.player.carryFirewood.length})`);
   assert.equal(st.player.viewmodelState, 'carry_wood', 'Viewmodel switched to carry_wood when carrying firewood');
 
@@ -233,7 +238,7 @@ function runQA() {
   st.player.x = tree1.x - 1.3;
   st.player.z = tree1.z;
   lookAt(game, tree1.x, tree1.z, 1.2);
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 10; i++) {
     if (swingAndImpact(game)?.felled) break;
   }
   stepSim(game, 0.9);
@@ -246,7 +251,7 @@ function runQA() {
   for (let i = 0; i < 4; i++) {
     if (swingAndImpact(game)?.bucked) break;
   }
-  assert.ok(st.entities.rounds.length >= 2, 'Second trunk bucked on ground into rounds');
+  assert.ok(st.entities.rounds.length >= 1, 'Second trunk (Birch) bucked on ground into rounds');
 
   const secondRound0 = st.entities.rounds[0];
   const r2Gy = getGroundElevation(secondRound0.x, secondRound0.z);
@@ -505,16 +510,18 @@ function runQA() {
   assert.equal(game.state.world.escaped, false, 'Escaped state reset to false');
   assert.ok(game.consumeEvents().some((e) => e.type === 'game_reset'), 'game_reset event emitted');
 
-  // 18. M2.6 수식/물리/프롬프트/펄스 검증
-  // 18-a. 나무 체력 상향(T=1: 50, T=2: 100) & 거대 황금 고목 Zone 연동 체력 수식 검증
-  assert.equal(getTreeMaxHp(1, false, 1), 50, 'T=1 pine tree HP is 50 (5 hits)');
-  assert.equal(getTreeMaxHp(2, false, 1), 100, 'T=2 conifer tree HP is 100 (10 hits)');
-  const goldenZ1TreeHp = getTreeMaxHp(4, true, 1);
-  const goldenZ1RoundHp = getRoundMaxHp(4, true, 1);
-  assert.ok(goldenZ1TreeHp >= 100 && goldenZ1TreeHp <= 130, `Zone 1 golden giant tree HP in [100,130] (got ${goldenZ1TreeHp})`);
+  // 18. M2.6/M2.7 수식/물리/프롬프트/펄스 검증
+  // 18-a. 4종 수종 나무 체력 대폭 상향 & 거대 황금 고목 Zone 연동 체력 수식 검증
+  assert.equal(getTreeMaxHp(1, false, 1, 'pine'), 90, 'T=1 pine tree HP is 90 (9 hits)');
+  assert.equal(getTreeMaxHp(1, false, 1, 'oak'), 160, 'T=1 oak tree HP is 160 (16 hits)');
+  assert.equal(getTreeMaxHp(1, false, 1, 'birch'), 59, 'T=1 birch tree HP is 59 (6 hits)');
+  assert.equal(getTreeMaxHp(1, false, 1, 'deadwood'), 50, 'T=1 deadwood tree HP is 50 (5 hits)');
+  const goldenZ1TreeHp = getTreeMaxHp(4, true, 1, 'pine');
+  const goldenZ1RoundHp = getRoundMaxHp(4, true, 1, 'pine');
+  assert.ok(goldenZ1TreeHp >= 160 && goldenZ1TreeHp <= 200, `Zone 1 golden giant tree HP in [160,200] (got ${goldenZ1TreeHp})`);
   assert.ok(goldenZ1RoundHp >= 20 && goldenZ1RoundHp <= 25, `Zone 1 golden giant round HP in [20,25] (got ${goldenZ1RoundHp})`);
   assert.ok(
-    getTreeMaxHp(4, true, 4) > getTreeMaxHp(4, true, 2) && getTreeMaxHp(4, true, 2) > goldenZ1TreeHp,
+    getTreeMaxHp(4, true, 4, 'pine') > getTreeMaxHp(4, true, 2, 'pine') && getTreeMaxHp(4, true, 2, 'pine') > goldenZ1TreeHp,
     'Golden giant HP scales progressively across Zones 1-4'
   );
 
@@ -684,12 +691,12 @@ function runQA() {
   const doorClosedEv = game.consumeEvents().some((e) => e.type === 'firebox_closed');
   assert.equal(doorClosedEv, true, 'Firebox door closed event emitted after throw completes');
 
-  // 21. save-systems 스킬 검증: v2 저장 · 백업 회전(.bak) 손상 복구 · v1->v2 마이그레이션 · 미래 버전 거부
+  // 21. save-systems 스킬 검증: v3 저장 · 백업 회전(.bak) 손상 복구 · v1->v3 마이그레이션 · 미래 버전 거부
   game.resetStorage();
   game.state.resources.firewood = 123;
   assert.equal(game.saveToStorage(), true);
   const savedV2 = JSON.parse(globalThis.localStorage.getItem('snowbound_hearth_save_v2'));
-  assert.equal(savedV2.saveVersion, 2, 'Saved payload stamped with integer saveVersion=2');
+  assert.equal(savedV2.saveVersion, 3, 'Saved payload stamped with integer saveVersion=3');
 
   // 두 번째 저장 -> 첫 번째 세이브(123)가 .bak에 회전 보관됨
   game.state.resources.firewood = 456;
@@ -697,20 +704,27 @@ function runQA() {
   assert.ok(globalThis.localStorage.getItem('snowbound_hearth_save_v2_bak'), 'Backup save slot populated on second save');
 
   // 주 세이브 JSON 손상 시 .bak에서 자동 복구 확인
-  globalThis.localStorage.setItem('snowbound_hearth_save_v2', '{"saveVersion":2,"state":');
+  globalThis.localStorage.setItem('snowbound_hearth_save_v2', '{"saveVersion":3,"state":');
   const recovered = new GameController();
   assert.equal(recovered.loadFromStorage(), true, 'Recovered from backup slot when primary save truncated');
   assert.equal(recovered.state.resources.firewood, 123, 'Backup state preserved previous valid save');
 
-  // saveVersion 없는 구 v1 세이브 마이그레이션(1 -> 2) 검증
+  // saveVersion 및 tree.species 없는 구 v1 세이브 마이그레이션(1 -> 3, 4종 수종 복원) 검증
   delete savedV2.saveVersion;
   savedV2.state.resources.firewood = 777;
   savedV2.state.entities.trunks = [{ id: 999, x: 1, z: 1, rotY: 0, tier: 1, hp: 10, maxHp: 10, onBlock: true }];
+  for (const lt of savedV2.state.entities.trees) {
+    lt.species = 'pine';
+    delete lt.stumpHp;
+    delete lt.maxStumpHp;
+  }
   globalThis.localStorage.setItem('snowbound_hearth_save_v2', JSON.stringify(savedV2));
   const migrated = new GameController();
-  assert.equal(migrated.loadFromStorage(), true, 'Legacy v1 save migrated to v2');
+  assert.equal(migrated.loadFromStorage(), true, 'Legacy save migrated to v3');
   assert.equal(migrated.state.resources.firewood, 777);
   assert.equal(migrated.state.entities.trunks[0].onBlock, undefined, 'Legacy trunk.onBlock cleaned during migration');
+  const migratedSpecies = new Set(migrated.state.entities.trees.map((t) => t.species));
+  assert.ok(migratedSpecies.has('birch') && migratedSpecies.has('oak') && migratedSpecies.has('deadwood'), 'Legacy save trees migrated to 4 species');
 
   // 미래 버전(v99) 세이브 거부 검증
   savedV2.saveVersion = 99;
@@ -718,6 +732,135 @@ function runQA() {
   const futureGuard = new GameController();
   assert.equal(futureGuard.loadFromStorage(), false, 'Newer saveVersion=99 refused safely');
   assert.equal(futureGuard.state.resources.firewood, 0, 'Refused newer save did not partially mutate state');
+
+  // 22. M2.7 Step 1/4: 3대 버그 수정 · 4종 수종 · 그루터기 제거 · 지형 스무딩 검증
+  game.resetStorage();
+
+  // 22-a. 모탕 분할 장작 조각이 플레이어 반대편 ±65° 콘 내로만 발사되는지 검증 (일반 + 미니게임)
+  game.setPrototypeSplitOverride(3); // 8등분
+  game.state.entities.woodPieces = [];
+  game.state.entities.rounds = [
+    { id: game.nextEntityId++, x: WORLD.blockPos.x, z: WORLD.blockPos.z, tier: 1, species: 'pine', isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 0, onBlock: true },
+  ];
+  game.state.player.x = WORLD.blockPos.x - 1.35;
+  game.state.player.z = WORLD.blockPos.z + 0.4;
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.85);
+  game.state.entities.rounds[0].grainAngle = game.state.player.yaw;
+  swingAndImpact(game);
+  assert.equal(game.state.entities.woodPieces.length, 8, '8 wood pieces spawned from block split');
+  const awayDx1 = WORLD.blockPos.x - game.state.player.x;
+  const awayDz1 = WORLD.blockPos.z - game.state.player.z;
+  const awayLen1 = Math.hypot(awayDx1, awayDz1);
+  const cosLimit = Math.cos((BALANCE.chop.woodLaunchConeHalfDeg * Math.PI) / 180) - 0.02;
+  for (const wp of game.state.entities.woodPieces) {
+    const vLen = Math.hypot(wp.vx, wp.vz);
+    const dot = (wp.vx * awayDx1 + wp.vz * awayDz1) / (vLen * awayLen1);
+    assert.ok(dot >= cosLimit, `Block woodPiece launched away from player within ±65° cone (cos=${dot.toFixed(3)})`);
+  }
+
+  game.state.entities.woodPieces = [];
+  game.state.entities.rounds = [
+    { id: game.nextEntityId++, x: WORLD.blockPos.x, z: WORLD.blockPos.z, tier: 1, species: 'oak', isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 0.4, onBlock: true },
+  ];
+  game.state.player.x = WORLD.blockPos.x + 1.25;
+  game.state.player.z = WORLD.blockPos.z - 0.5;
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.85);
+  assert.equal(game.performInteract()?.action, 'enter_minigame');
+  game.state.minigame.guideAngle = 0.4;
+  game.state.player.swingCooldown = 0;
+  game.performPrimarySwing();
+  const awayDx2 = WORLD.blockPos.x - game.state.player.x;
+  const awayDz2 = WORLD.blockPos.z - game.state.player.z;
+  const awayLen2 = Math.hypot(awayDx2, awayDz2);
+  for (const wp of game.state.entities.woodPieces) {
+    const vLen = Math.hypot(wp.vx, wp.vz);
+    const dot = (wp.vx * awayDx2 + wp.vz * awayDz2) / (vLen * awayLen2);
+    assert.ok(dot >= cosLimit, `Minigame woodPiece launched away from player within ±65° cone (cos=${dot.toFixed(3)})`);
+  }
+
+  // 22-b. 앞마당 안전 반경(9.5m) 및 시설 주변 3.5m 이격 내 자연 재생 차단 검증
+  assert.equal(game.isSafeTreeSpawnPosition(WORLD.blockPos.x + 1.5, WORLD.blockPos.z), false, 'Near block is unsafe for tree regrow');
+  assert.equal(game.isSafeTreeSpawnPosition(WORLD.anvilPos.x - 1.5, WORLD.anvilPos.z), false, 'Near anvil is unsafe for tree regrow');
+  assert.equal(game.isSafeTreeSpawnPosition(WORLD.hearthPos.x + 3.0, WORLD.hearthPos.z), false, 'Inside yard safe radius is unsafe for regrow');
+  const unsafeStump = {
+    id: game.nextEntityId++,
+    x: WORLD.blockPos.x + 1.2,
+    z: WORLD.blockPos.z + 1.0,
+    tier: 1,
+    species: 'pine',
+    isGoldenGiant: false,
+    hp: 0,
+    maxHp: 90,
+    stumpHp: 18,
+    maxStumpHp: 18,
+    state: 'stump',
+    regrowProgress: 0.9,
+  };
+  game.state.entities.trees.push(unsafeStump);
+  game.state.upgrades.tree_regrow = 5;
+  stepSim(game, 25.0);
+  assert.equal(unsafeStump.state, 'stump', 'Unsafe stump near chopping block never regrows into standing tree');
+  assert.equal(unsafeStump.regrowProgress, 0, 'Unsafe stump regrowProgress stays reset to 0');
+  game.state.entities.trees.pop();
+
+  // 22-c. 4종 수종 다양성 및 스탯 공식 검증 (pine / birch / oak / deadwood)
+  const speciesSet = new Set(game.state.entities.trees.map((t) => t.species));
+  for (const sp of ['pine', 'birch', 'oak', 'deadwood']) {
+    assert.ok(speciesSet.has(sp), `World contains tree species '${sp}'`);
+  }
+  assert.ok(getRoundsPerTrunk(1, 'oak') >= 3 && getRoundsPerTrunk(4, 'oak') === 4, 'Oak yields 3-4 rounds');
+  assert.ok(getRoundsPerTrunk(1, 'birch') === 1 && getRoundsPerTrunk(2, 'birch') === 2, 'Birch yields 1-2 rounds');
+  assert.ok(
+    getFuelPerPiece(1, false, 0, true, [], 'oak') > getFuelPerPiece(1, false, 0, true, [], 'pine'),
+    'Oak firewood yields higher fuel than Pine'
+  );
+  assert.ok(
+    getFuelPerPiece(1, false, 0, true, [], 'deadwood') > getFuelPerPiece(1, false, 0, true, [], 'pine') &&
+      getRoundMaxHp(1, false, 1, 'deadwood') < getRoundMaxHp(1, false, 1, 'pine'),
+    'Deadwood has higher fuel and faster split efficiency than Pine'
+  );
+
+  // 22-d. 그루터기 도끼 제거 및 보너스 드롭(송진 1개 또는 잔가지 땔감) + 이후 안전 위치 자연 재생 검증
+  const stumpTargetTree = game.state.entities.trees[0]; // T=1 Pine (9.8, 1.0)
+  stumpTargetTree.hp = 10;
+  game.state.player.x = stumpTargetTree.x - 1.3;
+  game.state.player.z = stumpTargetTree.z;
+  lookAt(game, stumpTargetTree.x, stumpTargetTree.z, getGroundElevation(stumpTargetTree.x, stumpTargetTree.z) + 1.1);
+  assert.equal(swingAndImpact(game)?.felled, true, 'Tree felled to leave stump');
+  stepSim(game, 0.9);
+  assert.equal(stumpTargetTree.state, 'stump');
+  assert.equal(stumpTargetTree.maxStumpHp, getStumpMaxHp(1, false, 'pine'));
+
+  lookAt(game, stumpTargetTree.x, stumpTargetTree.z, getGroundElevation(stumpTargetTree.x, stumpTargetTree.z) + 0.25);
+  const stumpRay = game.updateTargetRaycast();
+  assert.equal(stumpRay?.kind, 'stump', `Stump targeted by raycast (prompt=${stumpRay?.prompt})`);
+
+  game.state.entities.woodPieces = [];
+  const resinBeforeStump = game.state.resources.resin;
+  let stumpCleared = false;
+  for (let i = 0; i < 4; i++) {
+    swingAndImpact(game);
+    if (stumpTargetTree.state === 'cleared') {
+      stumpCleared = true;
+      break;
+    }
+  }
+  assert.ok(stumpCleared, 'Stump removed cleanly in 1-2 axe hits');
+  assert.ok(
+    game.state.resources.resin > resinBeforeStump || game.state.entities.woodPieces.length > 0,
+    'Clearing stump dropped Golden Resin or bonus kindling firewood'
+  );
+
+  // 22-e. SnowGrid 1-pass 가중 평균 스무딩 검증
+  const sGrid = game.snowGrid;
+  const testR = 40;
+  const testC = 40;
+  const testIdx = testR * sGrid.cols + testC;
+  sGrid.depth[testIdx] = 0;
+  sGrid.depth[(testR - 1) * sGrid.cols + testC] = 2.0;
+  sGrid.depth[(testR + 1) * sGrid.cols + testC] = 2.0;
+  const smoothedEdge = sGrid.getSmoothedDepthAtIndex(testIdx);
+  assert.ok(smoothedEdge > 0 && smoothedEdge < 2.0, `1-pass neighbor average smooths boundary height (got ${smoothedEdge.toFixed(3)})`);
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),
