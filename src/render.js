@@ -4,7 +4,8 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=18';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=19';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -22,7 +23,7 @@ import {
   isTreeCreaking,
   TRUNK_LENGTH,
   evaluateBlockSwingAccuracy,
-} from './data/balance.js?v=18';
+} from './data/balance.js?v=19';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -165,11 +166,16 @@ export class GameRenderer {
     this._hearthLightBaseCol = new THREE.Color(PALETTE.hearthPointLight);
     this._tmpColA = new THREE.Color();
     this._sharedResources = new Set();
+    this.hearthGlbLoaded = {};
+    this.hearthGlbEmissiveMats = {};
+    this.flameShaders = [];
+    this.flameSparks = [];
 
     this._initSkyAndLights();
     this._initTerrainAndSnowMesh();
     this._initStaticScenery();
     this._initHearthStages();
+    this._loadHearthGlbModels();
     this._initChoppingBlockBase();
     this._initFirstPersonViewmodels();
     this._initEntityContainers();
@@ -707,34 +713,8 @@ export class GameRenderer {
     }
     this.hearthRoot.add(this.emberBedGroup);
 
-    // 5겹 비대칭 로우폴리 불꽃 혀(Flame Tongues) — 단일 원뿔 폐기
-    this.flameGroup = new THREE.Group();
-    this.flameLayers = [];
-    const layerDefs = [
-      { r: 0.22, h: 0.62, ox: 0.0, oz: 0.0, tiltX: 0.04, tiltZ: -0.03, col: PALETTE.fireCore, em: 0xffd166, ei: 2.3, speed: 11.2, rotSpd: 1.8, phase: 0.0 },
-      { r: 0.30, h: 0.54, ox: -0.12, oz: 0.08, tiltX: 0.14, tiltZ: 0.11, col: PALETTE.fireMid, em: PALETTE.fireMid, ei: 1.9, speed: 9.4, rotSpd: -2.2, phase: 1.3 },
-      { r: 0.27, h: 0.50, ox: 0.14, oz: -0.07, tiltX: -0.12, tiltZ: -0.14, col: 0xff922b, em: 0xff7a1a, ei: 1.8, speed: 12.6, rotSpd: 2.5, phase: 2.7 },
-      { r: 0.24, h: 0.44, ox: 0.07, oz: 0.15, tiltX: 0.16, tiltZ: -0.1, col: PALETTE.fireOuter, em: PALETTE.fireOuter, ei: 1.6, speed: 10.5, rotSpd: -1.6, phase: 4.1 },
-      { r: 0.18, h: 0.66, ox: -0.05, oz: -0.11, tiltX: -0.08, tiltZ: 0.13, col: 0xffba49, em: 0xff922b, ei: 2.0, speed: 13.8, rotSpd: 2.9, phase: 5.2 },
-    ];
-    for (const def of layerDefs) {
-      const geom = new THREE.ConeGeometry(def.r, def.h, 5);
-      geom.translate(0, def.h * 0.5, 0);
-      const mesh = new THREE.Mesh(
-        geom,
-        this._matteMat(def.col, { emissive: def.em, emissiveIntensity: def.ei, roughness: 0.55 })
-      );
-      mesh.position.set(def.ox, 0.14, def.oz);
-      mesh.rotation.set(def.tiltX, def.phase, def.tiltZ);
-      this.flameGroup.add(mesh);
-      this.flameLayers.push({
-        mesh,
-        def,
-        baseCol: new THREE.Color(def.col),
-        baseEmissive: new THREE.Color(def.em),
-      });
-    }
-    this.hearthRoot.add(this.flameGroup);
+    // 전 단계(Stage 1~5) 공용 GLSL 스타일라이즈드 활활 타오르는 화염 + 다이아몬드 불티 시스템
+    this._createStylizedFlameSystem();
 
     this.stageMeshes = {};
 
@@ -1063,6 +1043,282 @@ export class GameRenderer {
     this.heatRadiusRing.rotation.x = -Math.PI * 0.5;
     this.heatRadiusRing.position.set(WORLD.hearthPos.x, 0.08, WORLD.hearthPos.z);
     this.scene.add(this.heatRadiusRing);
+  }
+
+  _createStylizedFlameSystem() {
+    this.flameGroup = new THREE.Group();
+    this.flameShaders = [];
+    this.flameSparks = [];
+
+    this.stageFlameConfigs = {
+      1: { pos: [0, 0.16, 0], scale: [0.95, 1.0, 0.95], sparksY: 0.45, sparksSpread: 0.34 },
+      2: { pos: [0, 0.24, 0], scale: [1.24, 1.28, 1.24], sparksY: 0.55, sparksSpread: 0.44 },
+      3: { pos: [0, 0.54, 0.42], scale: [0.58, 0.62, 0.42], sparksY: 0.72, sparksSpread: 0.16 },
+      4: { pos: [0, 0.86, 0], scale: [1.26, 1.36, 1.26], sparksY: 1.38, sparksSpread: 0.38 },
+      5: { pos: [0.28, 0.58, 1.06], scale: [0.76, 0.68, 0.56], sparksY: 0.75, sparksSpread: 0.24 },
+    };
+
+    const flameVert = /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uSpeed;
+      uniform float uSeed;
+      varying vec2 vUv;
+
+      void main() {
+        vUv = uv;
+        vec3 pos = position;
+        float h = clamp(uv.y, 0.0, 1.0);
+        float swayWeight = pow(h, 1.35);
+
+        float t = uTime * uSpeed + uSeed;
+        float wave1 = sin(t * 2.1 + h * 4.5);
+        float wave2 = cos(t * 3.4 - h * 6.2 + uSeed * 1.7);
+        float stretch = 0.82 + 0.36 * uIntensity + 0.08 * sin(t * 2.8 + h * 2.0);
+
+        pos.x += (wave1 * 0.085 + wave2 * 0.045) * swayWeight * (0.85 + 0.35 * uIntensity);
+        pos.z += (cos(t * 2.6 + h * 5.0) * 0.055) * swayWeight;
+        pos.y *= stretch;
+
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+      }
+    `;
+
+    const flameFrag = /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uSpeed;
+      uniform float uHeatWave;
+      uniform float uOverburn;
+      uniform float uSeed;
+      uniform float uIsCore;
+      varying vec2 vUv;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(127.1, 311.7));
+        p += dot(p, p + 34.43);
+        return fract(p.x * p.y);
+      }
+
+      float valueNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float amp = 0.55;
+        for (int i = 0; i < 3; i++) {
+          v += amp * valueNoise(p);
+          p = p * 2.07 + vec2(13.1, 7.7);
+          amp *= 0.48;
+        }
+        return v;
+      }
+
+      void main() {
+        float y = clamp(vUv.y, 0.0, 1.0);
+        float dx = (vUv.x - 0.5) * 2.0;
+
+        vec2 noiseUv = vec2(vUv.x * 3.6 + uSeed, y * 2.7 - uTime * (1.65 * uSpeed));
+        float n = fbm(noiseUv);
+        float n2 = fbm(noiseUv * 1.9 + vec2(uSeed * 2.1, -uTime * 1.1));
+
+        // 뾰족하게 모이는 물방울형 실루엣 + 위로 타오르며 갈라지는 불꽃 혀
+        float envWidth = mix(0.86, 0.06, pow(y, 0.68)) * (1.0 + 0.14 * sin(y * 7.0 - uTime * 4.0 + uSeed));
+        float radial = abs(dx) / max(0.05, envWidth);
+        float erode = (n - 0.45) * (0.45 + 0.55 * y) + (n2 - 0.5) * 0.25;
+        float shape = smoothstep(0.98, 0.42, radial + erode);
+
+        float baseFade = smoothstep(0.0, 0.10, y);
+        float tipFade = smoothstep(1.0, 0.78, y);
+        float alpha = shape * baseFade * tipFade;
+        if (alpha < 0.04) discard;
+
+        float heat = clamp(y * 1.05 - (n - 0.45) * 0.38 - radial * 0.18, 0.0, 1.0);
+
+        vec3 colCore = vec3(1.00, 0.97, 0.76); // #FFF7C2
+        vec3 colGold = vec3(1.00, 0.72, 0.01); // #FFB703
+        vec3 colMid  = vec3(1.00, 0.43, 0.10); // #FF6D1A
+        vec3 colTip  = vec3(0.84, 0.16, 0.09); // #D62818
+
+        vec3 col = colCore;
+        if (uIsCore > 0.5) {
+          col = mix(vec3(1.0, 0.99, 0.90), colGold, smoothstep(0.15, 0.85, heat));
+          alpha *= 0.88;
+        } else {
+          if (heat < 0.30) {
+            col = mix(colCore, colGold, heat / 0.30);
+          } else if (heat < 0.64) {
+            col = mix(colGold, colMid, (heat - 0.30) / 0.34);
+          } else {
+            col = mix(colMid, colTip, (heat - 0.64) / 0.36);
+          }
+          // 스타일라이즈드 로우폴리 감성을 살리는 은은한 셀 컬러 밴딩
+          vec3 banded = floor(col * 6.0 + 0.5) / 6.0;
+          col = mix(col, banded, 0.34);
+        }
+
+        // 풀무 백열 연소 시 청백 / 고온 백황 전환
+        vec3 obTarget = uIsCore > 0.5 ? vec3(0.86, 0.96, 1.0) : mix(vec3(1.0, 0.96, 0.72), vec3(0.74, 0.92, 1.0), heat);
+        col = mix(col, obTarget, clamp(uOverburn, 0.0, 1.0) * 0.85);
+
+        float lumBoost = 1.15 + 0.42 * uIntensity + 0.38 * uHeatWave + 0.32 * uOverburn;
+        gl_FragColor = vec4(col * lumBoost, alpha);
+      }
+    `;
+
+    const makeFlameMaterial = (seed, isCore) => {
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: flameVert,
+        fragmentShader: flameFrag,
+        uniforms: {
+          uTime: { value: 0 },
+          uIntensity: { value: 1.0 },
+          uSpeed: { value: 1.0 },
+          uHeatWave: { value: 0.0 },
+          uOverburn: { value: 0.0 },
+          uSeed: { value: seed },
+          uIsCore: { value: isCore ? 1.0 : 0.0 },
+        },
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: isCore ? THREE.AdditiveBlending : THREE.NormalBlending,
+        fog: false,
+      });
+      this.flameShaders.push(mat);
+      return mat;
+    };
+
+    // 4개 방위 교차 외부 화염 셸 (NormalBlending -> 밝은 설원 위에서도 선명한 주황/붉은 불길 유지)
+    const outerGeom = new THREE.PlaneGeometry(0.92, 1.32, 6, 14);
+    outerGeom.translate(0, 0.66, 0);
+    const outerAngles = [0, Math.PI * 0.25, Math.PI * 0.5, Math.PI * 0.75];
+    outerAngles.forEach((ang, idx) => {
+      const shell = new THREE.Mesh(outerGeom, makeFlameMaterial(idx * 1.73, false));
+      shell.rotation.y = ang;
+      shell.position.set(
+        Math.cos(ang + 0.4) * (idx === 0 ? 0 : 0.05),
+        0,
+        Math.sin(ang + 0.4) * (idx === 0 ? 0 : 0.05)
+      );
+      shell.scale.set(idx % 2 === 0 ? 1.0 : 0.88, idx === 0 ? 1.06 : 0.94, 1.0);
+      this.flameGroup.add(shell);
+    });
+
+    // 2개 내부 고온 백황 코어 (AdditiveBlending)
+    const coreGeom = new THREE.PlaneGeometry(0.56, 0.88, 4, 10);
+    coreGeom.translate(0, 0.44, 0);
+    for (let i = 0; i < 2; i++) {
+      const coreShell = new THREE.Mesh(coreGeom, makeFlameMaterial(9.1 + i * 2.3, true));
+      coreShell.rotation.y = Math.PI * (0.18 + i * 0.5);
+      this.flameGroup.add(coreShell);
+    }
+
+    // 스타일라이즈드 다이아몬드(마름모) 상승 불티 10개
+    const sparkGeom = new THREE.OctahedronGeometry(0.036, 0);
+    for (let i = 0; i < 10; i++) {
+      const sMat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? PALETTE.fireCore : PALETTE.fireMid,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      const spark = new THREE.Mesh(sparkGeom, sMat);
+      this.flameGroup.add(spark);
+      this.flameSparks.push({
+        mesh: spark,
+        mat: sMat,
+        phase: (i / 10) * Math.PI * 2,
+        speed: 0.85 + (i % 4) * 0.22,
+        angle: i * 1.9,
+        radiusScale: 0.35 + (i % 3) * 0.28,
+      });
+    }
+
+    this.hearthRoot.add(this.flameGroup);
+  }
+
+  _loadHearthGlbModels() {
+    const loader = new GLTFLoader();
+    const specs = [
+      { stage: 2, url: `./assets/models/hearth_stage2.glb?v=${VERSION}`, targetWidth: 2.15, roughness: 0.86, metallic: 0.06 },
+      { stage: 3, url: `./assets/models/hearth_stage3.glb?v=${VERSION}`, targetHeight: 3.05, roughness: 0.68, metallic: 0.26 },
+      { stage: 4, url: `./assets/models/hearth_stage4.glb?v=${VERSION}`, targetHeight: 3.00, roughness: 0.86, metallic: 0.06 },
+    ];
+
+    for (const spec of specs) {
+      loader.load(
+        spec.url,
+        (gltf) => {
+          const root = gltf.scene;
+          const rawBox = new THREE.Box3().setFromObject(root);
+          const rawSize = new THREE.Vector3();
+          rawBox.getSize(rawSize);
+
+          const factor = spec.targetHeight
+            ? spec.targetHeight / Math.max(0.01, rawSize.y)
+            : spec.targetWidth / Math.max(0.01, Math.max(rawSize.x, rawSize.z));
+          root.scale.setScalar(factor);
+          root.updateMatrixWorld(true);
+
+          const scaledBox = new THREE.Box3().setFromObject(root);
+          const scaledCenter = new THREE.Vector3();
+          scaledBox.getCenter(scaledCenter);
+          root.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
+
+          const emissives = [];
+          root.traverse((obj) => {
+            if (!obj.isMesh) return;
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) {
+              if (!mat) continue;
+              // 스타일라이즈드 매트/패싯 게임 셰이딩 적용
+              mat.flatShading = true;
+              mat.normalMap = null;
+              mat.roughness = spec.roughness;
+              mat.metalness = spec.metallic;
+              if (mat.emissiveMap || (mat.emissive && mat.emissive.getHex() > 0)) {
+                emissives.push({
+                  mat,
+                  baseColor: mat.emissive ? mat.emissive.clone() : new THREE.Color(0xff7a1a),
+                  baseIntensity: mat.emissiveIntensity ?? 1.0,
+                });
+              }
+              mat.needsUpdate = true;
+            }
+          });
+
+          const hostGroup = this.stageMeshes[spec.stage];
+          if (hostGroup) {
+            while (hostGroup.children.length > 0) {
+              hostGroup.remove(hostGroup.children[0]);
+            }
+            hostGroup.add(root);
+          }
+
+          this.hearthGlbLoaded[spec.stage] = true;
+          this.hearthGlbEmissiveMats[spec.stage] = emissives;
+          if (spec.stage === 3 || spec.stage === 4) {
+            delete this.fireboxDoorPivots[spec.stage];
+          }
+          this.lastRenderedStage = -1;
+        },
+        undefined,
+        () => {
+          // 폴백 프로시저럴 메시 유지
+        }
+      );
+    }
   }
 
   _initChoppingBlockBase() {
@@ -4104,9 +4360,10 @@ export class GameRenderer {
     // 2. 열원 단계 외형 & 모루 · 산문 빙벽 · 불꽃·점광원 맥동
     const stage = state.hearth.stage;
     if (stage !== this.lastRenderedStage) {
+      const s2HasGlb = Boolean(this.hearthGlbLoaded?.[2]);
       for (let s = 1; s <= 5; s++) {
         if (this.stageMeshes[s]) {
-          this.stageMeshes[s].visible = s === stage || (stage === 2 && s === 1);
+          this.stageMeshes[s].visible = s === stage || (stage === 2 && s === 1 && !s2HasGlb);
         }
       }
       this.lastRenderedStage = stage;
@@ -4210,12 +4467,15 @@ export class GameRenderer {
       }
     }
 
-    // 비대칭 5겹 불꽃 애니메이션 + 장작 투입 0.35초 Flare + 백열 연소(청백/백열 황색) 전환
+    // 스타일라이즈드 GLSL 활활 타오르는 불꽃 (Stage 1~5 공용) + 다이아몬드 불티 + GLB 숯불 발광 맥동
+    const doorSurge = doorOpen && stage >= 3 ? 0.35 : 0;
     const overburnScale = 1 + 0.24 * ob;
-    const spreadScale = (0.82 + 0.56 * fuelRatio + (stage - 1) * 0.1) * (isWave ? 1.28 : 1.0) * flareScale * overburnScale;
-    const heightScale = Math.min(1.32, (0.68 + 0.34 * fuelRatio + (stage - 1) * 0.05) * (isWave ? 1.15 : 1.0) * overburnScale) * flareScale;
-    this.flameGroup.visible = stage <= 2;
-    this.emberBedGroup.visible = stage <= 2;
+    const spreadScale = (0.76 + 0.42 * fuelRatio) * (isWave ? 1.24 : 1.0) * flareScale * overburnScale * (1 + doorSurge * 0.4);
+    const heightScale = Math.min(1.42, (0.64 + 0.46 * fuelRatio + doorSurge) * (isWave ? 1.18 : 1.0) * overburnScale) * flareScale;
+
+    this.flameGroup.visible = true;
+    const useLegacyEmberBed = stage === 1 || (stage === 2 && !this.hearthGlbLoaded?.[2]);
+    this.emberBedGroup.visible = useLegacyEmberBed;
 
     if (this.moltenMat && this._moltenBaseCol && this._moltenBaseEmissive) {
       this.moltenMat.color.copy(this._moltenBaseCol).lerp(this._overburnFlameGold, ob);
@@ -4223,7 +4483,7 @@ export class GameRenderer {
       this.moltenMat.emissiveIntensity = 2.1 * (1 + 0.85 * ob);
     }
 
-    if (stage <= 2) {
+    if (useLegacyEmberBed) {
       for (let i = 0; i < this.emberMats.length; i++) {
         const mat = this.emberMats[i];
         const baseEm = this._emberBaseEmissives[i];
@@ -4231,22 +4491,59 @@ export class GameRenderer {
         mat.emissive.copy(baseEm).lerp(targetEm, ob);
         mat.emissiveIntensity = (1.2 + 1.6 * fuelRatio + 0.25 * Math.sin(tSec * 6.5 + i)) * (isWave ? 1.4 : 1.0) * (1 + 0.5 * flareNorm) * (1 + 0.65 * ob);
       }
-      for (let i = 0; i < this.flameLayers.length; i++) {
-        const layer = this.flameLayers[i];
-        const { mesh, def, baseCol, baseEmissive } = layer;
-        const targetCol = i % 2 === 0 ? this._overburnFlameBlue : this._overburnFlameGold;
-        mesh.material.color.copy(baseCol).lerp(targetCol, ob);
-        mesh.material.emissive.copy(baseEmissive).lerp(targetCol, ob);
-        mesh.material.emissiveIntensity = def.ei * (1 + 0.72 * ob);
-        const flicker = 0.86 + 0.22 * Math.sin(tSec * def.speed + def.phase) + 0.1 * Math.cos(tSec * (def.speed * 1.4) + i);
-        mesh.scale.set(
-          spreadScale * (0.9 + 0.14 * flicker),
-          heightScale * flicker,
-          spreadScale * (0.9 + 0.14 * flicker)
-        );
-        mesh.rotation.y = def.phase + tSec * def.rotSpd * (1 + 0.6 * ob);
-        mesh.rotation.x = def.tiltX + Math.sin(tSec * 7.2 + def.phase) * 0.09;
-        mesh.rotation.z = def.tiltZ + Math.cos(tSec * 6.4 + def.phase) * 0.09;
+    }
+
+    // GLB 화로 내부 숯불/화구 emissive 반응
+    const glbEms = this.hearthGlbEmissiveMats?.[stage];
+    if (glbEms && glbEms.length > 0) {
+      const glbPulse = (0.78 + 0.55 * fuelRatio + 0.14 * Math.sin(tSec * 7.8)) * (isWave ? 1.35 : 1.0) * (1 + 0.55 * flareNorm + doorSurge) * (1 + 0.55 * ob);
+      for (let i = 0; i < glbEms.length; i++) {
+        const item = glbEms[i];
+        item.mat.emissive.copy(item.baseColor).lerp(this._overburnFlameGold, ob * 0.65);
+        item.mat.emissiveIntensity = item.baseIntensity * glbPulse;
+      }
+    }
+
+    // 단계별 GLSL 불꽃 배치 & 셰이더 유니폼 갱신
+    const cfg = this.stageFlameConfigs?.[stage] || this.stageFlameConfigs[1];
+    this.flameGroup.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+    this.flameGroup.scale.set(
+      cfg.scale[0] * spreadScale,
+      cfg.scale[1] * heightScale,
+      cfg.scale[2] * spreadScale
+    );
+
+    const flameIntensity = Math.min(2.0, 0.55 + 0.65 * fuelRatio + 0.45 * flareNorm + doorSurge + (isWave ? 0.35 : 0));
+    const flameSpeed = 0.95 + 0.45 * fuelRatio + 0.55 * ob + (isWave ? 0.35 : 0);
+    for (let i = 0; i < this.flameShaders.length; i++) {
+      const u = this.flameShaders[i].uniforms;
+      u.uTime.value = tSec;
+      u.uIntensity.value = flameIntensity;
+      u.uSpeed.value = flameSpeed;
+      u.uHeatWave.value = isWave ? 1.0 : 0.0;
+      u.uOverburn.value = ob;
+    }
+
+    // 다이아몬드 상승 불티 모션
+    for (let i = 0; i < this.flameSparks.length; i++) {
+      const sp = this.flameSparks[i];
+      const life = ((tSec * sp.speed * (0.85 + 0.4 * fuelRatio + 0.6 * ob) + sp.phase / (Math.PI * 2)) % 1.0);
+      const swirl = sp.angle + life * 3.8 + tSec * 1.4;
+      const rad = cfg.sparksSpread * sp.radiusScale * (0.35 + life * 0.85);
+      sp.mesh.position.set(
+        Math.cos(swirl) * rad,
+        0.18 + life * cfg.sparksY * 1.45,
+        Math.sin(swirl) * rad
+      );
+      sp.mesh.rotation.y = tSec * 3.2 + sp.phase;
+      sp.mesh.rotation.z = Math.sin(tSec * 2.5 + sp.phase) * 0.35;
+      const sScale = Math.sin(life * Math.PI) * (0.85 + 0.45 * fuelRatio + 0.3 * ob);
+      sp.mesh.scale.set(sScale, sScale * 1.65, sScale);
+      sp.mat.opacity = Math.max(0, Math.sin(life * Math.PI) * 0.95);
+      if (ob > 0.05) {
+        sp.mat.color.setHex(i % 2 === 0 ? 0xdcf4ff : 0xfff6b8);
+      } else {
+        sp.mat.color.setHex(i % 2 === 0 ? PALETTE.fireCore : PALETTE.fireMid);
       }
     }
 
@@ -4257,8 +4554,14 @@ export class GameRenderer {
       state.hearth.currentFuel,
       state.hearth.stokePulseTimer
     );
+    const lightSway = Math.sin(tSec * 13.7) * 0.04;
+    this.hearthLight.position.set(
+      WORLD.hearthPos.x + lightSway,
+      1.25 + Math.cos(tSec * 19.1) * 0.04,
+      WORLD.hearthPos.z + Math.cos(tSec * 11.3) * 0.04
+    );
     this.hearthLight.color.copy(this._hearthLightBaseCol).lerp(this._overburnLightCol, ob * 0.9);
-    this.hearthLight.intensity = (3.4 + fuelRatio * 3.4 + stage * 0.7) * (isWave ? 1.55 : 1.0) * pulse * (1 + 0.85 * flareNorm) * (1 + 0.55 * ob);
+    this.hearthLight.intensity = (3.4 + fuelRatio * 3.4 + stage * 0.7) * (isWave ? 1.55 : 1.0) * pulse * (1 + 0.85 * flareNorm + doorSurge * 0.5) * (1 + 0.55 * ob);
     this.hearthLight.distance = Math.max(15, rTotal * 2.25);
     this.heatRadiusRing.scale.setScalar(rTotal);
 

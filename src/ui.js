@@ -20,15 +20,15 @@ import {
   getAutoWedgePeriod,
   getMinigameComboMult,
   getBellowsMeltMultiplier,
-} from './data/balance.js?v=18';
+} from './data/balance.js?v=19';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=18';
-import { audio } from './audio.js?v=18';
+} from './data/upgrades.js?v=19';
+import { audio } from './audio.js?v=19';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
