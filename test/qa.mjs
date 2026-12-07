@@ -4,11 +4,14 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=13';
+import { GameController } from '../src/game.js?v=14';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
+  getEffectiveSplitPieces,
+  getAxeSwingProfile,
+  getDominoImpactDamage,
   getInitialSnowDepthAt,
   getTotalHeatRadius,
   getTotalHeatPower,
@@ -23,9 +26,9 @@ import {
   getMinigameSweepSpeed,
   getMinigameComboMult,
   evaluateBlockSwingAccuracy,
-} from '../src/data/balance.js?v=13';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=13';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=13';
+} from '../src/data/balance.js?v=14';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=14';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=14';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -50,6 +53,12 @@ function stepSim(game, seconds, input = {}) {
   }
 }
 
+function surfaceY(game, x, z) {
+  const gy = getGroundElevation(x, z);
+  const d = Math.max(0, game.snowGrid.getDepthAtWorld(x, z));
+  return gy + (d <= 0.01 ? 0 : d * (d >= SNOW_BARRIER_DEPTH ? 1.42 : 1.0));
+}
+
 function lookAt(game, tx, tz, ty = 0.8) {
   const p = game.state.player;
   const dx = tx - p.x;
@@ -67,7 +76,10 @@ function swingAndImpact(game) {
   if (!startRes) return null;
   if (startRes.blocked) return startRes;
   if (startRes.pending) {
-    stepSim(game, 0.18);
+    let guard = 0;
+    while (game.state.player.pendingSwing && guard++ < 60) {
+      stepSim(game, 1 / 60);
+    }
   }
   const events = game.consumeEvents();
   const fellEv = events.find((e) => e.type === 'tree_falling');
@@ -128,14 +140,16 @@ function runQA() {
   st.player.z = tree0.z;
   lookAt(game, tree0.x, tree0.z, 1.2);
 
-  // 임팩트 프레임 지연 검증: 클릭 직후 데미지 미적용 -> 0.18s 후 데미지 반영 + horizontal_chop 이벤트 확인
+  // 임팩트 프레임 지연 검증: 클릭 직후 데미지 미적용 -> 0.10s(Wind-up/Hold 중) 미적용 -> 임팩트 프레임(0.25s)에 데미지 반영
   game.consumeEvents();
   const firstSwingStart = game.performPrimarySwing();
   assert.equal(firstSwingStart?.pending, true, 'Primary swing schedules delayed impact frame');
   assert.equal(firstSwingStart?.mode, 'horizontal_chop', 'Standing tree triggers horizontal_chop motion');
-  assert.equal(tree0.hp, 90, 'Tree HP unchanged before impact delay completes');
-  stepSim(game, 0.18);
-  assert.equal(tree0.hp, 80, 'Tree HP reduced at impact frame (80/90)');
+  assert.equal(tree0.hp, 90, 'Tree HP unchanged at click t=0 before impact delay completes');
+  stepSim(game, 0.10);
+  assert.equal(tree0.hp, 90, 'Tree HP still unchanged during wind-up/apex hold');
+  stepSim(game, 0.16);
+  assert.equal(tree0.hp, 80, 'Tree HP reduced exactly on Strike impact frame (80/90)');
 
   let felled = false;
   for (let i = 0; i < 10; i++) {
@@ -173,7 +187,7 @@ function runQA() {
   const droppedTrunk = st.entities.trunks[0];
   st.player.x = droppedTrunk.x - 1.1;
   st.player.z = droppedTrunk.z;
-  lookAt(game, droppedTrunk.x, droppedTrunk.z, 0.3);
+  lookAt(game, droppedTrunk.x, droppedTrunk.z, surfaceY(game, droppedTrunk.x, droppedTrunk.z) + 0.3);
   let buckedOnGround = false;
   for (let i = 0; i < 4; i++) {
     const res = swingAndImpact(game);
@@ -189,7 +203,7 @@ function runQA() {
   const groundRound0 = st.entities.rounds[0];
   st.player.x = groundRound0.x;
   st.player.z = groundRound0.z + 1.0;
-  lookAt(game, groundRound0.x, groundRound0.z, 0.28);
+  lookAt(game, groundRound0.x, groundRound0.z, surfaceY(game, groundRound0.x, groundRound0.z) + 0.28);
   const blockedRoundSwing = swingAndImpact(game);
   assert.equal(blockedRoundSwing?.blocked, true, 'Ground round splitting is blocked off the chopping block');
   assert.equal(blockedRoundSwing?.reason, 'must_use_block');
@@ -244,20 +258,18 @@ function runQA() {
   stepSim(game, 0.9);
   const trunk2 = st.entities.trunks[0];
   assert.ok(trunk2, 'Second WholeTrunk spawned');
-  const trk2Gy = getGroundElevation(trunk2.x, trunk2.z);
   st.player.x = trunk2.x;
   st.player.z = trunk2.z + 1.35;
-  lookAt(game, trunk2.x, trunk2.z, trk2Gy + 0.3);
+  lookAt(game, trunk2.x, trunk2.z, surfaceY(game, trunk2.x, trunk2.z) + 0.3);
   for (let i = 0; i < 4; i++) {
     if (swingAndImpact(game)?.bucked) break;
   }
   assert.ok(st.entities.rounds.length >= 1, 'Second trunk (Birch) bucked on ground into rounds');
 
   const secondRound0 = st.entities.rounds[0];
-  const r2Gy = getGroundElevation(secondRound0.x, secondRound0.z);
   st.player.x = secondRound0.x;
   st.player.z = secondRound0.z + 1.25;
-  lookAt(game, secondRound0.x, secondRound0.z, r2Gy + 0.28);
+  lookAt(game, secondRound0.x, secondRound0.z, surfaceY(game, secondRound0.x, secondRound0.z) + 0.28);
   assert.equal(game.performInteract()?.action, 'pickup_round', 'Picked up round from ground');
 
   st.player.x = WORLD.blockPos.x - 1.2;
@@ -861,6 +873,102 @@ function runQA() {
   sGrid.depth[(testR + 1) * sGrid.cols + testC] = 2.0;
   const smoothedEdge = sGrid.getSmoothedDepthAtIndex(testIdx);
   assert.ok(smoothedEdge > 0 && smoothedEdge < 2.0, `1-pass neighbor average smooths boundary height (got ${smoothedEdge.toFixed(3)})`);
+
+  // 23. M2.7 Step 2/4: 4구간 스윙·임팩트 동기화 · 도끼 티어별 타격 변화 · 도미노 벌목 · 토막 탄성 반동 검증
+  game.resetStorage();
+
+  // 23-a. 4구간 스윙 프로파일 합산 일치 및 Apex Hold(0.04s) / Hitstop(0.04s) 검증
+  for (const lv of [0, 3, 8, 15]) {
+    const prof = getAxeSwingProfile(lv);
+    const sum = prof.windupSec + prof.apexHoldSec + prof.strikeSec + prof.recoilSec + prof.recoverySec;
+    assert.ok(Math.abs(sum - prof.totalDuration) < 0.0001, `Lv ${lv} 4-phase swing segments sum to totalDuration`);
+    assert.equal(prof.apexHoldSec, 0.04, `Lv ${lv} apexHoldSec is 0.04s`);
+    assert.equal(prof.hitstopSec, 0.04, `Lv ${lv} hitstopSec is 0.04s`);
+  }
+
+  // 23-b. 도끼 티어별 타격 방식 변화 검증 (Tier 1 눈발 충격파, Tier 2+ 붉은 불티 + 최소 4조각 분할)
+  const profT0 = getAxeSwingProfile(0);
+  const profT1 = getAxeSwingProfile(3);
+  const profT2 = getAxeSwingProfile(8);
+  assert.equal(profT0.tierSpec.shockwaveRadius, 0);
+  assert.ok(profT1.tierSpec.shockwaveRadius > 0, 'Tier 1 Iron Axe adds floor snow shockwave');
+  assert.equal(profT2.tierSpec.fireSparks, true, 'Tier 2+ Steel/Flame Axe adds fire sparks');
+  assert.equal(getEffectiveSplitPieces(0, 8), 4, 'Tier 2+ Steel/Flame Axe enforces >= 4 split pieces even at split_tier=0');
+
+  game.state.upgrades.axe_power = 8;
+  game.state.upgrades.split_tier = 0;
+  game.state.prototypeSplitOverride = null;
+  game.state.entities.rounds = [
+    { id: game.nextEntityId++, x: WORLD.blockPos.x, z: WORLD.blockPos.z, tier: 1, species: 'pine', isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 0, onBlock: true },
+  ];
+  game.state.player.x = WORLD.blockPos.x;
+  game.state.player.z = WORLD.blockPos.z - 1.35;
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.85);
+  const t2Split = swingAndImpact(game);
+  assert.equal(t2Split?.split, true);
+  assert.ok(t2Split?.pieceCount >= 4, `Tier 2+ Steel Axe splits at least 4 pieces (got ${t2Split?.pieceCount})`);
+
+  // 23-c. 쓰러지는 나무 도미노 충격 데미지 + 연쇄 벌목 + tree_landed 이벤트 검증
+  game.resetStorage();
+  const primaryFallTree = game.state.entities.trees[0]; // (9.8, 1.0)
+  const neighborTree = {
+    id: game.nextEntityId++,
+    x: primaryFallTree.x + 2.8,
+    z: primaryFallTree.z,
+    tier: 1,
+    species: 'birch',
+    isGoldenGiant: false,
+    hp: 30,
+    maxHp: 59,
+    stumpHp: 14,
+    maxStumpHp: 14,
+    state: 'standing',
+    fallProgress: 0,
+    fallDir: 0,
+    regrowTimer: 0,
+    regrowProgress: 0,
+    hitFlash: 0,
+    hitDir: 0,
+  };
+  game.state.entities.trees.push(neighborTree);
+  primaryFallTree.hp = 10;
+  game.state.player.x = primaryFallTree.x - 1.3;
+  game.state.player.z = primaryFallTree.z;
+  lookAt(game, primaryFallTree.x, primaryFallTree.z, getGroundElevation(primaryFallTree.x, primaryFallTree.z) + 1.1);
+  assert.equal(swingAndImpact(game)?.felled, true);
+  assert.ok(getDominoImpactDamage(1, false) >= 50);
+
+  let landedEvent = null;
+  let neighborFelledByDomino = false;
+  for (let s = 0; s < 20; s++) {
+    stepSim(game, 0.05);
+    const evs = game.consumeEvents();
+    const landed = evs.find((e) => e.type === 'tree_landed' && e.id === primaryFallTree.id);
+    if (landed) landedEvent = landed;
+    if (evs.some((e) => e.type === 'tree_falling' && e.id === neighborTree.id && e.domino)) {
+      neighborFelledByDomino = true;
+    }
+  }
+  assert.ok(landedEvent && landedEvent.dominoHits >= 1, 'Tree fall emits tree_landed and hits neighbor tree');
+  assert.ok(neighborFelledByDomino && neighborTree.state !== 'standing', 'Domino impact triggers chain felling of adjacent tree');
+
+  // 23-d. 원목 토막내기 탄성 반동 물리(vx/vz/vy -> 바운스 안착) 검증
+  stepSim(game, 0.9);
+  const dominoTrunk = game.state.entities.trunks.find((t) => t.x > 8.0);
+  assert.ok(dominoTrunk, 'Felled tree spawned WholeTrunk');
+  dominoTrunk.hp = 10;
+  game.state.entities.rounds = [];
+  game.state.player.x = dominoTrunk.x;
+  game.state.player.z = dominoTrunk.z + 1.25;
+  lookAt(game, dominoTrunk.x, dominoTrunk.z, surfaceY(game, dominoTrunk.x, dominoTrunk.z) + 0.3);
+  const buckRes = swingAndImpact(game);
+  assert.equal(buckRes?.bucked, true, 'WholeTrunk bucked into LogRounds');
+  assert.ok(game.state.entities.rounds.length >= 1);
+  const kickedRound = game.state.entities.rounds[0];
+  const initKickSpeed = Math.hypot(kickedRound.vx || 0, kickedRound.vz || 0);
+  assert.ok(initKickSpeed > 0.5 && (kickedRound.vy || 0) > 1.0, `Bucked round kicks outward with elastic bounce (v=${initKickSpeed.toFixed(2)})`);
+  stepSim(game, 1.5);
+  assert.equal(kickedRound.vy, 0, 'Bounced round settled smoothly onto ground');
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),

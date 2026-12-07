@@ -24,6 +24,9 @@ import {
   getSafeWoodLaunchAngle,
   getSwingCooldownSec,
   getSplitPieces,
+  getEffectiveSplitPieces,
+  getAxeSwingProfile,
+  getDominoImpactDamage,
   getAxePower,
   isCriticalSplit,
   evaluateBlockSwingAccuracy,
@@ -43,9 +46,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=13';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=13';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=13';
+} from './data/balance.js?v=14';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=14';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=14';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -1074,7 +1077,7 @@ export class GameController {
       );
       if (tRound < bestScore) {
         bestScore = tRound;
-        const pieces = getSplitPieces(this.getActiveSplitLevel());
+        const pieces = getEffectiveSplitPieces(this.getActiveSplitLevel(), this.state.upgrades.axe_power);
         const accuracy = evaluateBlockSwingAccuracy(p.yaw, roundOnBlock.grainAngle, this.state.upgrades.crit_mastery);
         const critReady = accuracy === 'crit';
         const grainLabel = accuracy === 'crit'
@@ -1127,7 +1130,9 @@ export class GameController {
     for (const r of this.state.entities.rounds) {
       if (r.onBlock) continue;
       const rGy = getGroundElevation(r.x, r.z);
-      const t = raySphereHit(ox, oy, oz, dx, dy, dz, r.x, rGy + 0.28, r.z, 0.54, reach);
+      const rSnow = Math.max(0, this.snowGrid.getDepthAtWorld(r.x, r.z));
+      const rWall = rSnow >= SNOW_BARRIER_DEPTH ? 1.42 : 1.0;
+      const t = raySphereHit(ox, oy, oz, dx, dy, dz, r.x, rGy + rSnow * rWall + 0.28, r.z, 0.58, reach);
       if (t < bestScore) {
         bestScore = t;
         const nearBlock = Math.hypot(r.x - WORLD.blockPos.x, r.z - WORLD.blockPos.z) <= 4.2;
@@ -1147,14 +1152,17 @@ export class GameController {
 
     for (const tr of this.state.entities.trunks) {
       const trGy = getGroundElevation(tr.x, tr.z);
+      const trSnow = Math.max(0, this.snowGrid.getDepthAtWorld(tr.x, tr.z));
+      const trWall = trSnow >= SNOW_BARRIER_DEPTH ? 1.42 : 1.0;
+      const trSurfY = trGy + trSnow * trWall;
       const c = Math.cos(tr.rotY);
       const s = Math.sin(tr.rotY);
       let minTrT = Infinity;
       for (const off of [-0.75, 0, 0.75]) {
         const t = raySphereHit(
           ox, oy, oz, dx, dy, dz,
-          tr.x + c * off, trGy + 0.3, tr.z + s * off,
-          0.52, reach
+          tr.x + c * off, trSurfY + 0.3, tr.z + s * off,
+          0.56, reach
         );
         if (t < minTrT) minTrT = t;
       }
@@ -1286,18 +1294,17 @@ export class GameController {
     }
     if (p.swingCooldown > 0 || p.pendingSwing) return null;
 
-    const cooldown = getSwingCooldownSec(this.state.upgrades.axe_power);
-    p.swingCooldown = cooldown;
+    const profile = getAxeSwingProfile(this.state.upgrades.axe_power);
+    p.swingCooldown = profile.totalDuration;
     const target = this.updateTargetRaycast();
     const mode = target && target.kind === 'tree' ? 'horizontal_chop' : 'overhead_strike';
-    const impactDelay = opts.immediate
-      ? 0
-      : Math.min(BALANCE.chop.swingImpactDelaySec, cooldown * 0.36);
+    const impactDelay = opts.immediate ? 0 : profile.impactDelaySec;
 
     const swingData = {
       timer: impactDelay,
-      duration: cooldown,
+      duration: profile.totalDuration,
       mode,
+      profile,
       targetKind: target ? target.kind : null,
       targetId: target ? target.id : null,
       yaw: p.yaw,
@@ -1306,8 +1313,9 @@ export class GameController {
     this.events.push({
       type: 'axe_swing_start',
       mode,
-      duration: cooldown,
+      duration: profile.totalDuration,
       impactDelay,
+      profile,
     });
 
     if (impactDelay <= 0) {
@@ -1359,11 +1367,20 @@ export class GameController {
 
     const steelTier = this.state.hearth.stage >= 4 ? 1 : 0;
     const isFever = p.flameAxeFeverTimer > 0;
+    const profile = swing?.profile || getAxeSwingProfile(this.state.upgrades.axe_power);
+    const tierMeta = {
+      axeTier: profile.tier,
+      shockwaveRadius: profile.tierSpec.shockwaveRadius,
+      fireSparks: Boolean(profile.tierSpec.fireSparks || isFever),
+      cameraTraumaMult: profile.tierSpec.cameraTraumaMult,
+      hitstopSec: profile.hitstopSec,
+      glanceHitstopSec: profile.glanceHitstopSec,
+    };
     const baseDamage = getAxePower(this.state.upgrades.axe_power, steelTier, this.state.relics);
     const damage = baseDamage * (isFever ? BALANCE.hearth.feverAxePowerMult : 1.0);
 
     if (!target || target.kind === 'hearth' || target.kind === 'hearth_rebuild' || target.kind === 'forge_station' || target.kind === 'smelt' || target.kind === 'block' || target.kind === 'block_reject' || target.kind === 'woodPiece' || target.kind === 'drop_hint') {
-      this.events.push({ type: 'axe_whiff' });
+      this.events.push({ type: 'axe_whiff', ...tierMeta });
       return { hit: false };
     }
 
@@ -1384,6 +1401,7 @@ export class GameController {
           y: getGroundElevation(tree.x, tree.z) + 0.96,
           z: tree.z,
           isCrit: false,
+          ...tierMeta,
         });
         return { hit: true, felled: false };
       }
@@ -1393,7 +1411,14 @@ export class GameController {
       tree.fallProgress = 0;
       tree.fallDir = tree.hitDir;
       this.state.stats.totalTreesFelled += 1;
-      this.events.push({ type: 'tree_falling', id: tree.id, x: tree.x, z: tree.z, isGolden: tree.isGoldenGiant });
+      this.events.push({
+        type: 'tree_falling',
+        id: tree.id,
+        x: tree.x,
+        z: tree.z,
+        isGolden: tree.isGoldenGiant,
+        ...tierMeta,
+      });
       return { hit: true, felled: true };
     }
 
@@ -1416,6 +1441,7 @@ export class GameController {
           y: tGy + 0.25,
           z: tree.z,
           isCrit: false,
+          ...tierMeta,
         });
         return { hit: true, stumpCleared: false };
       }
@@ -1476,6 +1502,7 @@ export class GameController {
         x: tree.x,
         y: tGy + 0.3,
         z: tree.z,
+        ...tierMeta,
       });
       return { hit: true, stumpCleared: true, dropType: drop.type, amount: drop.type === 'resin' ? drop.amount : drop.count };
     }
@@ -1484,6 +1511,7 @@ export class GameController {
       const trunk = this.state.entities.trunks.find((t) => t.id === target.id);
       if (!trunk) return { hit: false };
       trunk.hp = Math.max(0, trunk.hp - damage);
+      trunk.hitFlash = 0.24;
       const ty = getGroundElevation(trunk.x, trunk.z) + 0.35;
       if (trunk.hp > 0) {
         this.events.push({
@@ -1495,11 +1523,12 @@ export class GameController {
           y: ty,
           z: trunk.z,
           isCrit: false,
+          ...tierMeta,
         });
         return { hit: true, bucked: false };
       }
 
-      // 바닥 원목 현장 토막 내기 완료 -> 원목 위치에 2~4개의 LogRound 생성 (이후 [E]로 모탕에 올림)
+      // 바닥 원목 현장 토막 내기 완료 -> 원목 위치에 2~4개의 LogRound 생성 (탄성 반동으로 좌우로 툭 튀어 굴러떨어짐)
       const idx = this.state.entities.trunks.indexOf(trunk);
       if (idx >= 0) this.state.entities.trunks.splice(idx, 1);
 
@@ -1507,13 +1536,27 @@ export class GameController {
       const roundHp = getRoundMaxHp(trunk.tier, trunk.isGoldenGiant, this.state.world.unlockedZone, trunk.species || 'pine');
       const c = Math.cos(trunk.rotY);
       const s = Math.sin(trunk.rotY);
+      const perpX = -s;
+      const perpZ = c;
 
       for (let i = 0; i < count; i++) {
         const offset = (i - (count - 1) * 0.5) * 0.85;
+        const rx = trunk.x + c * offset + (Math.random() - 0.5) * 0.14;
+        const rz = trunk.z + s * offset + (Math.random() - 0.5) * 0.14;
+        const rGy = getGroundElevation(rx, rz);
+        const side = i % 2 === 0 ? 1 : -1;
+        const latSpeed = BALANCE.chop.roundBuckSpeedMin + Math.random() * (BALANCE.chop.roundBuckSpeedMax - BALANCE.chop.roundBuckSpeedMin);
+        const axialSpread = (i - (count - 1) * 0.5) * 0.65;
         this.state.entities.rounds.push({
           id: this.nextEntityId++,
-          x: trunk.x + c * offset + (Math.random() - 0.5) * 0.18,
-          z: trunk.z + s * offset + (Math.random() - 0.5) * 0.18,
+          x: rx,
+          y: rGy + 0.28,
+          z: rz,
+          vx: perpX * side * latSpeed + c * axialSpread,
+          vy: BALANCE.chop.roundBuckUpVelMin + Math.random() * (BALANCE.chop.roundBuckUpVelMax - BALANCE.chop.roundBuckUpVelMin),
+          vz: perpZ * side * latSpeed + s * axialSpread,
+          rollAngle: 0,
+          rollSpeed: side * (4.2 + Math.random() * 2.8),
           tier: trunk.tier,
           species: trunk.species || 'pine',
           isGoldenGiant: trunk.isGoldenGiant,
@@ -1525,7 +1568,7 @@ export class GameController {
           popAnim: 1.0,
         });
       }
-      this.events.push({ type: 'trunk_bucked', count, x: trunk.x, z: trunk.z, onBlock: false });
+      this.events.push({ type: 'trunk_bucked', count, x: trunk.x, z: trunk.z, onBlock: false, ...tierMeta });
       return { hit: true, bucked: true, count };
     }
 
@@ -1545,6 +1588,7 @@ export class GameController {
           x: round.x,
           y: rGy + 0.35,
           z: round.z,
+          ...tierMeta,
         });
         return { hit: false, blocked: true, reason: 'must_use_block' };
       }
@@ -1568,6 +1612,7 @@ export class GameController {
           x: round.x,
           y: rGy + 0.85,
           z: round.z,
+          ...tierMeta,
         });
         return { hit: true, split: false, isCrit, isGlance, accuracy };
       }
@@ -1575,7 +1620,7 @@ export class GameController {
       const idx = this.state.entities.rounds.indexOf(round);
       if (idx >= 0) this.state.entities.rounds.splice(idx, 1);
 
-      const pieceCount = getSplitPieces(this.getActiveSplitLevel());
+      const pieceCount = getEffectiveSplitPieces(this.getActiveSplitLevel(), this.state.upgrades.axe_power);
       const species = round.species || 'pine';
       const baseFuelPerPiece = getFuelPerPiece(round.tier, isCrit, this.state.upgrades.crit_mastery, true, this.state.relics, species);
       const fuelPerPiece = baseFuelPerPiece * (isFever ? BALANCE.hearth.feverCharcoalFuelMult : 1.0);
@@ -1645,6 +1690,7 @@ export class GameController {
         x: originX,
         y: originY,
         z: originZ,
+        ...tierMeta,
       });
       return { hit: true, split: true, pieceCount, isCrit, isGlance, isCharcoal: isFever, accuracy, resinDrop, onBlock: true };
     }
@@ -1666,6 +1712,7 @@ export class GameController {
             y: pGy + 0.3,
             z: prop.z,
             isCrit: false,
+            ...tierMeta,
           });
           return { hit: true, collected: false };
         }
@@ -1696,7 +1743,7 @@ export class GameController {
             pullStartZ: 0,
           });
         }
-        this.events.push({ type: 'prop_broken', propType: prop.type, amount: prop.amount, x: prop.x, y: pGy + 0.3, z: prop.z });
+        this.events.push({ type: 'prop_broken', propType: prop.type, amount: prop.amount, x: prop.x, y: pGy + 0.3, z: prop.z, ...tierMeta });
         return { hit: true, broken: true, collected: true };
       }
 
@@ -1706,7 +1753,7 @@ export class GameController {
       }
     }
 
-    this.events.push({ type: 'axe_whiff' });
+    this.events.push({ type: 'axe_whiff', ...tierMeta });
     return { hit: false };
   }
 
@@ -1764,7 +1811,7 @@ export class GameController {
     const idx = this.state.entities.rounds.indexOf(targetRound);
     if (idx >= 0) this.state.entities.rounds.splice(idx, 1);
 
-    const pieceCount = getSplitPieces(this.getActiveSplitLevel());
+    const pieceCount = getEffectiveSplitPieces(this.getActiveSplitLevel(), this.state.upgrades.axe_power);
     const species = targetRound.species || 'pine';
     const fuelPerPiece = getFuelPerPiece(targetRound.tier, false, this.state.upgrades.crit_mastery, true, this.state.relics, species);
     this.state.stats.totalLogsSplit += 1;
@@ -1957,7 +2004,7 @@ export class GameController {
     if (isCrit) {
       mg.combo += 1;
       comboMult = getMinigameComboMult(mg.combo);
-      pieceCount = Math.max(4, getSplitPieces(this.getActiveSplitLevel()));
+      pieceCount = Math.max(4, getEffectiveSplitPieces(this.getActiveSplitLevel(), this.state.upgrades.axe_power));
     } else {
       mg.combo = 0;
     }
@@ -2528,7 +2575,11 @@ export class GameController {
       }
     }
 
-    // 2. 서 있는 나무 쓰러짐 애니메이션 및 해빙토 자연 재생 (새싹 성장 포함)
+    for (const trunk of this.state.entities.trunks) {
+      if (trunk.hitFlash > 0) trunk.hitFlash = Math.max(0, trunk.hitFlash - clampedDt);
+    }
+
+    // 2. 서 있는 나무 쓰러짐 애니메이션(도미노 연쇄 충격 포함) 및 해빙토 자연 재생 (새싹 성장 포함)
     const mods = getRelicModifiers(this.state.relics);
     const regrowInterval = Math.max(6, 28 / (1 + 0.14 * this.state.upgrades.tree_regrow + mods.treeRegrowSpeedBonus));
     for (const tree of this.state.entities.trees) {
@@ -2545,24 +2596,98 @@ export class GameController {
           tree.regrowTimer = regrowInterval;
           tree.regrowProgress = 0;
 
-          // 쓰러진 위치에 긴 원목(WholeTrunk) 생성
-          const trunkOffset = 1.65;
-          const tx = tree.x + Math.cos(tree.fallDir) * trunkOffset;
-          const tz = tree.z + Math.sin(tree.fallDir) * trunkOffset;
+          // 쓰러진 위치에 긴 원목(WholeTrunk) 생성 (그루터기와 겹치지 않도록 거리 1.55m 이상 유지하며 접근 가능한 방향으로 회전 보정)
+          const fCos = Math.cos(tree.fallDir);
+          const fSin = Math.sin(tree.fallDir);
+          const snowAtTree = this.snowGrid.getDepthAtWorld(tree.x, tree.z);
+          let chosenAngle = tree.fallDir;
+          let tx = tree.x + fCos * 1.65;
+          let tz = tree.z + fSin * 1.65;
+          if (snowAtTree < SNOW_BARRIER_DEPTH && this.snowGrid.getDepthAtWorld(tx, tz) >= SNOW_BARRIER_DEPTH) {
+            for (const angOff of [0.7, -0.7, 1.3, -1.3, 1.8, -1.8, Math.PI]) {
+              const candAng = tree.fallDir + angOff;
+              const cx = tree.x + Math.cos(candAng) * 1.55;
+              const cz = tree.z + Math.sin(candAng) * 1.55;
+              if (this.snowGrid.getDepthAtWorld(cx, cz) < SNOW_BARRIER_DEPTH) {
+                chosenAngle = candAng;
+                tx = cx;
+                tz = cz;
+                break;
+              }
+            }
+          }
           const tMaxHp = getTrunkMaxHp(tree.tier, tree.isGoldenGiant, this.state.world.unlockedZone, species);
           this.state.entities.trunks.push({
             id: this.nextEntityId++,
             x: tx,
             z: tz,
-            rotY: tree.fallDir,
+            rotY: chosenAngle,
             tier: tree.tier,
             species,
             isGoldenGiant: tree.isGoldenGiant,
             roundsLeft: getRoundsPerTrunk(tree.tier, species),
             hp: tMaxHp,
             maxHp: tMaxHp,
+            hitFlash: 0,
           });
           this.events.push({ type: 'trunk_spawned', x: tx, z: tz });
+
+          // 나무가 지면에 닿는 순간 도미노 충격 판정 & 착지 눈보라 이벤트
+          const impactX = tree.x + fCos * 2.4;
+          const impactZ = tree.z + fSin * 2.4;
+          const dominoDmg = getDominoImpactDamage(tree.tier, tree.isGoldenGiant);
+          let dominoHits = 0;
+          for (const other of this.state.entities.trees) {
+            if (other.id === tree.id || other.state !== 'standing') continue;
+            const dx = other.x - tree.x;
+            const dz = other.z - tree.z;
+            const proj = dx * fCos + dz * fSin;
+            const perp = Math.abs(-dx * fSin + dz * fCos);
+            const inFallCorridor = proj >= 0.5 && proj <= BALANCE.chop.dominoReach && perp <= BALANCE.chop.dominoWidth;
+            const nearImpact = Math.hypot(other.x - impactX, other.z - impactZ) <= BALANCE.chop.dominoImpactRadius;
+            if (!inFallCorridor && !nearImpact) continue;
+
+            dominoHits++;
+            other.hp = Math.max(0, other.hp - dominoDmg);
+            other.hitFlash = 0.42;
+            other.hitDir = tree.fallDir;
+            if (other.hp <= 0) {
+              other.state = 'falling';
+              other.fallProgress = 0;
+              other.fallDir = tree.fallDir + (Math.random() - 0.5) * 0.24;
+              this.state.stats.totalTreesFelled += 1;
+              this.events.push({
+                type: 'tree_falling',
+                id: other.id,
+                x: other.x,
+                z: other.z,
+                isGolden: other.isGoldenGiant,
+                domino: true,
+              });
+            } else {
+              this.events.push({
+                type: 'axe_hit',
+                kind: 'tree',
+                domino: true,
+                hitDir: other.hitDir,
+                damageRatio: 1 - other.hp / Math.max(1, other.maxHp),
+                x: other.x,
+                y: getGroundElevation(other.x, other.z) + 1.0,
+                z: other.z,
+                isCrit: false,
+              });
+            }
+          }
+          this.events.push({
+            type: 'tree_landed',
+            id: tree.id,
+            x: impactX,
+            z: impactZ,
+            fallDir: tree.fallDir,
+            tier: tree.tier,
+            isGolden: tree.isGoldenGiant,
+            dominoHits,
+          });
         }
       } else if (tree.state === 'stump' || tree.state === 'cleared') {
         if (!this.isSafeTreeSpawnPosition(tree.x, tree.z)) {
@@ -2593,6 +2718,30 @@ export class GameController {
     for (const round of this.state.entities.rounds) {
       if (round.popAnim > 0) {
         round.popAnim = Math.max(0, round.popAnim - clampedDt * 3.8);
+      }
+      if (!round.onBlock && ((round.vy || 0) !== 0 || Math.hypot(round.vx || 0, round.vz || 0) > 0.04)) {
+        const groundY = getGroundElevation(round.x, round.z);
+        round.vy = (round.vy || 0) - 13.5 * clampedDt;
+        round.x = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, round.x + (round.vx || 0) * clampedDt));
+        round.z = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, round.z + (round.vz || 0) * clampedDt));
+        round.y = (round.y ?? groundY) + round.vy * clampedDt;
+        round.rollAngle = (round.rollAngle || 0) + (round.rollSpeed || 0) * clampedDt;
+
+        const nextGy = getGroundElevation(round.x, round.z);
+        if (round.y <= nextGy) {
+          round.y = nextGy;
+          if (Math.abs(round.vy) > 0.85) {
+            round.vy = -round.vy * BALANCE.chop.roundBounceRestitution;
+            round.vx = (round.vx || 0) * BALANCE.chop.roundBounceFriction;
+            round.vz = (round.vz || 0) * BALANCE.chop.roundBounceFriction;
+            round.rollSpeed = (round.rollSpeed || 0) * 0.65;
+          } else {
+            round.vy = 0;
+            round.vx = 0;
+            round.vz = 0;
+            round.rollSpeed = 0;
+          }
+        }
       }
     }
 

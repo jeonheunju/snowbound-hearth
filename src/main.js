@@ -3,11 +3,11 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=13';
-import { GameRenderer } from './render.js?v=13';
-import { GameUI } from './ui.js?v=13';
-import { audio } from './audio.js?v=13';
-import { PLAYER } from './config.js?v=13';
+import { GameController } from './game.js?v=14';
+import { GameRenderer } from './render.js?v=14';
+import { GameUI } from './ui.js?v=14';
+import { audio } from './audio.js?v=14';
+import { PLAYER } from './config.js?v=14';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -260,12 +260,16 @@ function animate(now) {
       audio.playMineralStrike(ev.propType, true);
     } else if (ev.type === 'tree_falling') {
       audio.playTreeFall();
+    } else if (ev.type === 'tree_landed') {
+      audio.playTreeLanded();
+    } else if (ev.type === 'trunk_bucked') {
+      audio.playChop(ev.count || 2, ev);
     } else if (ev.type === 'stump_cleared') {
-      if (ev.dropType === 'resin') audio.playCritSplit(4);
-      else audio.playChop(4);
+      if (ev.dropType === 'resin') audio.playCritSplit(4, ev);
+      else audio.playChop(4, ev);
     } else if (ev.type === 'round_split') {
-      if (ev.isCrit) audio.playCritSplit(ev.pieceCount);
-      else audio.playChop(ev.pieceCount);
+      if (ev.isCrit) audio.playCritSplit(ev.pieceCount, ev);
+      else audio.playChop(ev.pieceCount, ev);
     } else if (ev.type === 'pickup') {
       audio.playPickup();
     } else if (ev.type === 'drop') {

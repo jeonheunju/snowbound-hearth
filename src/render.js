@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=13';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=14';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -13,9 +13,10 @@ import {
   getTotalHeatRadius,
   getCritAngleWindowRad,
   getAxeVisualTier,
+  getAxeSwingProfile,
   isCriticalSplit,
   evaluateBlockSwingAccuracy,
-} from './data/balance.js?v=13';
+} from './data/balance.js?v=14';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -105,11 +106,12 @@ export class GameRenderer {
     this.walkBobPhase = 0;
     this.swingAnim = {
       active: false,
-      t: 0,
-      duration: 0.38,
+      elapsed: 0,
+      duration: 0.44,
       hitstopTimer: 0,
       isGlance: false,
       mode: 'overhead_strike',
+      profile: getAxeSwingProfile(0),
     };
     this.pitchKick = 0;
     this.rollKick = 0;
@@ -1033,11 +1035,34 @@ export class GameRenderer {
     this.scene.add(block);
   }
 
+  _buildGlovedArm(side, gloveMat, cuffMat, sleeveMat) {
+    const arm = new THREE.Group();
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.052, 0.24, 7), sleeveMat);
+    sleeve.rotation.x = Math.PI * 0.5;
+    sleeve.position.set(0, -0.02, 0.14);
+
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.05, 7), cuffMat);
+    cuff.rotation.x = Math.PI * 0.5;
+    cuff.position.set(0, -0.01, 0.02);
+
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.072, 0.108), gloveMat);
+    palm.position.set(0, 0, -0.045);
+
+    const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.042, 0.058), gloveMat);
+    thumb.position.set(side * -0.045, 0.026, -0.035);
+    thumb.rotation.z = side * 0.35;
+
+    arm.add(sleeve, cuff, palm, thumb);
+    return arm;
+  }
+
   /**
-   * 1인칭 오른손 도끼 + 어깨 원목 + 왼손 땔감 다발 뷰모델
+   * 1인칭 오른손 도끼 + 로우폴리 장갑 낀 양손 원목/토막 운반 + 왼손 땔감 다발 뷰모델
    */
   _initFirstPersonViewmodels() {
-    const gloveMat = this._matteMat(0x523b2a, { roughness: 0.92 });
+    const gloveMat = this._matteMat(0x704e34, { roughness: 0.90 });
+    const cuffMat = this._matteMat(0xdce4ec, { roughness: 0.94 });
+    const sleeveMat = this._matteMat(0x3f5266, { roughness: 0.92 });
 
     // 1. 우측 하단 도끼 뷰모델 (날이 정면 -Z 타격 방향을 정확히 향하도록 교정)
     this.axeViewGroup = new THREE.Group();
@@ -1072,9 +1097,11 @@ export class GameRenderer {
     this.axeBandMesh.visible = false;
     this.axeViewGroup.add(this.axeBandMesh);
 
-    const axeHand = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.088, 0.078), gloveMat);
+    const axeHand = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.088, 0.082), gloveMat);
     axeHand.position.set(0, 0.02, 0.01);
-    this.axeViewGroup.add(axeHand);
+    const axeCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.045, 7), cuffMat);
+    axeCuff.position.set(0, -0.04, 0.02);
+    this.axeViewGroup.add(axeHand, axeCuff);
 
     // 도끼 머리 몸통 + 정면(-Z)을 향한 얇고 날카로운 날끝
     this.axeHeadMesh = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.105, 0.13), this.axeBladeMat);
@@ -1095,36 +1122,49 @@ export class GameRenderer {
     this.axeWingMesh.visible = false;
     this.axeViewGroup.add(this.axeWingMesh);
 
-    // 2. 원목 어깨/양손 운반 전용 뷰모델 (carry_log — 도끼와 완전 분리)
+    // 2. 장갑 낀 양손 원목 껴안기 전용 뷰모델 (carry_log — 화면 하단 중앙~우측에 가로/비스듬히 안은 포즈)
     this.trunkViewGroup = new THREE.Group();
-    this.trunkViewGroup.position.set(0.46, -0.30, -0.48);
-    this.trunkViewGroup.rotation.set(0.22, -0.16, 0.10);
-    this.trunkViewGroup.scale.setScalar(0.84);
-    const carryTrunkMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.14, 0.16, 1.38, 10),
+    this.trunkCarryBasePos = new THREE.Vector3(0.08, -0.27, -0.58);
+    this.trunkViewGroup.position.copy(this.trunkCarryBasePos);
+    this.trunkViewGroup.rotation.set(0.12, 0.24, -0.14);
+    this.trunkViewGroup.scale.setScalar(0.78);
+    this.carryTrunkMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.14, 0.96, 10),
       [
         this._matteMat(PALETTE.pineBark, { roughness: 0.92 }),
         this._matteMat(PALETTE.woodInner, { roughness: 0.86 }),
         this._matteMat(PALETTE.woodInner, { roughness: 0.86 }),
       ]
     );
-    carryTrunkMesh.rotation.x = Math.PI * 0.5;
+    this.carryTrunkMesh.rotation.z = Math.PI * 0.5;
     const ropeMat = this._matteMat(0x9c7b52, { roughness: 0.92 });
-    const trunkRightHand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.11), gloveMat);
-    trunkRightHand.position.set(-0.08, -0.10, -0.12);
-    const trunkLeftHand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.11), gloveMat);
-    trunkLeftHand.position.set(-0.20, -0.14, -0.30);
-    this.trunkRopeMesh = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.022, 6, 12), ropeMat);
-    this.trunkRopeMesh.position.set(0, 0, -0.18);
+
+    const trunkLeftArm = this._buildGlovedArm(-1, gloveMat, cuffMat, sleeveMat);
+    trunkLeftArm.position.set(-0.27, 0.04, 0.11);
+    trunkLeftArm.rotation.set(0.18, -0.26, 0.22);
+
+    const trunkRightArm = this._buildGlovedArm(1, gloveMat, cuffMat, sleeveMat);
+    trunkRightArm.position.set(0.25, 0.01, 0.10);
+    trunkRightArm.rotation.set(0.14, 0.28, -0.22);
+
+    this.trunkRopeMesh = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.02, 6, 12), ropeMat);
+    this.trunkRopeMesh.rotation.y = Math.PI * 0.5;
     this.trunkRopeMesh.visible = false;
     this.sledRunnerGroup = new THREE.Group();
-    const runnerL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 1.05), this.axeSteelMat);
-    runnerL.position.set(-0.14, -0.17, 0);
+    const runnerL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.82), this.axeSteelMat);
+    runnerL.position.set(-0.18, -0.16, 0);
+    runnerL.rotation.y = Math.PI * 0.5;
     const runnerR = runnerL.clone();
-    runnerR.position.set(0.14, -0.17, 0);
+    runnerR.position.set(0.18, -0.16, 0);
     this.sledRunnerGroup.add(runnerL, runnerR);
     this.sledRunnerGroup.visible = false;
-    this.trunkViewGroup.add(carryTrunkMesh, trunkRightHand, trunkLeftHand, this.trunkRopeMesh, this.sledRunnerGroup);
+    this.trunkViewGroup.add(
+      this.carryTrunkMesh,
+      trunkLeftArm,
+      trunkRightArm,
+      this.trunkRopeMesh,
+      this.sledRunnerGroup
+    );
     this.trunkViewGroup.visible = false;
     this.camera.add(this.trunkViewGroup);
 
@@ -1160,12 +1200,13 @@ export class GameRenderer {
     this.bundleViewGroup.visible = false;
     this.camera.add(this.bundleViewGroup);
 
-    // 4. 양손 토막 감싸 안기 전용 뷰모델 (carry_log — 도끼 숨김 상태에서 양손 포즈)
+    // 4. 로우폴리 겨울 장갑 낀 양손 토막 감싸 안기 전용 뷰모델 (carry_log — 도끼 숨김)
     this.roundViewGroup = new THREE.Group();
-    this.roundViewGroup.position.set(0.0, -0.38, -0.50);
-    this.roundViewGroup.rotation.set(0.18, 0.0, 0.0);
-    this.roundViewGroup.scale.setScalar(0.88);
-    const carryRoundMesh = new THREE.Mesh(
+    this.roundCarryBasePos = new THREE.Vector3(0.0, -0.29, -0.52);
+    this.roundViewGroup.position.copy(this.roundCarryBasePos);
+    this.roundViewGroup.rotation.set(0.16, 0.0, 0.0);
+    this.roundViewGroup.scale.setScalar(0.84);
+    this.carryRoundMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.15, 0.15, 0.25, 10),
       [
         this._matteMat(PALETTE.pineBark, { roughness: 0.92 }),
@@ -1173,16 +1214,18 @@ export class GameRenderer {
         this._matteMat(PALETTE.woodInner, { roughness: 0.86 }),
       ]
     );
-    const roundLeftHand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.09, 0.10), gloveMat);
-    roundLeftHand.position.set(-0.16, -0.02, 0.03);
-    roundLeftHand.rotation.z = 0.25;
-    const roundRightHand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.09, 0.10), gloveMat);
-    roundRightHand.position.set(0.16, -0.02, 0.03);
-    roundRightHand.rotation.z = -0.25;
+    const roundLeftArm = this._buildGlovedArm(-1, gloveMat, cuffMat, sleeveMat);
+    roundLeftArm.position.set(-0.18, 0.02, 0.09);
+    roundLeftArm.rotation.set(0.14, -0.38, 0.20);
+
+    const roundRightArm = this._buildGlovedArm(1, gloveMat, cuffMat, sleeveMat);
+    roundRightArm.position.set(0.18, 0.02, 0.09);
+    roundRightArm.rotation.set(0.14, 0.38, -0.20);
+
     this.roundRopeMesh = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.018, 6, 12), ropeMat);
     this.roundRopeMesh.rotation.x = Math.PI * 0.5;
     this.roundRopeMesh.visible = false;
-    this.roundViewGroup.add(carryRoundMesh, roundLeftHand, roundRightHand, this.roundRopeMesh);
+    this.roundViewGroup.add(this.carryRoundMesh, roundLeftArm, roundRightArm, this.roundRopeMesh);
     this.roundViewGroup.visible = false;
     this.camera.add(this.roundViewGroup);
   }
@@ -1200,6 +1243,14 @@ export class GameRenderer {
 
     // 공유 머티리얼
     this.matBark = this._matteMat(PALETTE.pineBark, { roughness: 0.94 });
+    this.matTrunkVertexColor = this._matteMat(0xffffff, { roughness: 0.94, vertexColors: true });
+    this.matGuideRing = new THREE.MeshBasicMaterial({
+      color: 0xffe066,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+    });
+    this._woodInnerColor = new THREE.Color(PALETTE.woodInner);
     this.matBarkGolden = this._matteMat(0x2e1f16, { roughness: 0.94 });
     this.matBarkBirch = this._matteMat(PALETTE.birchBark, { roughness: 0.88 });
     this.matBirchMark = this._matteMat(PALETTE.birchMarking, { roughness: 0.95 });
@@ -1244,6 +1295,8 @@ export class GameRenderer {
       this.shardScrapGeom,
       this.matNotchCut,
       this.matBark,
+      this.matTrunkVertexColor,
+      this.matGuideRing,
       this.matBarkGolden,
       this.matBarkBirch,
       this.matBirchMark,
@@ -1469,43 +1522,27 @@ export class GameRenderer {
       trunkH = 4.1 * scale;
     }
 
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(trunkTopR, trunkBotR, trunkH, 8),
-      barkMat
-    );
+    const trunkGeom = new THREE.CylinderGeometry(trunkTopR, trunkBotR, trunkH, 12, 14);
+    const trunkPos = trunkGeom.attributes.position;
+    const basePos = new Float32Array(trunkPos.array);
+    const barkColor = barkMat.color;
+    const trunkColors = new Float32Array(trunkPos.count * 3);
+    for (let i = 0; i < trunkPos.count; i++) {
+      trunkColors[i * 3] = barkColor.r;
+      trunkColors[i * 3 + 1] = barkColor.g;
+      trunkColors[i * 3 + 2] = barkColor.b;
+    }
+    trunkGeom.setAttribute('color', new THREE.BufferAttribute(trunkColors, 3));
+    const trunk = new THREE.Mesh(trunkGeom, this.matTrunkVertexColor);
     trunk.position.y = trunkH * 0.5;
     trunk.castShadow = true;
+    trunk.userData.basePos = basePos;
+    trunk.userData.baseBarkRGB = [barkColor.r, barkColor.g, barkColor.b];
+    trunk.userData.trunkH = trunkH;
+    trunk.userData.lastNotchDmg = -1;
+    trunk.userData.lastNotchDir = 0;
     upperPivot.add(trunk);
-
-    // 밑동 V자 쐐기 절단 흠집 (남은 HP 비율에 따라 플레이어 방향으로 점점 깊게 파임)
-    const notchPivot = new THREE.Group();
-    notchPivot.position.y = 0.62;
-    const notchDeepCore = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24 * scale, 0.13, 0.30 * scale),
-      this.matNotchCut
-    );
-    notchDeepCore.position.set(-0.14 * scale, 0, 0);
-    const notchTopFace = new THREE.Mesh(
-      new THREE.BoxGeometry(0.30 * scale, 0.065, 0.34 * scale),
-      this.matWoodInner
-    );
-    notchTopFace.position.set(-0.13 * scale, 0.085, 0);
-    notchTopFace.rotation.z = 0.44;
-    const notchBotFace = new THREE.Mesh(
-      new THREE.BoxGeometry(0.30 * scale, 0.065, 0.34 * scale),
-      this.matWoodInner
-    );
-    notchBotFace.position.set(-0.13 * scale, -0.075, 0);
-    notchBotFace.rotation.z = -0.38;
-    const notchBarkRim = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08 * scale, 0.24, 0.38 * scale),
-      barkMat
-    );
-    notchBarkRim.position.set(-0.22 * scale, 0.0, 0);
-    notchPivot.add(notchDeepCore, notchTopFace, notchBotFace, notchBarkRim);
-    notchPivot.visible = false;
-    upperPivot.add(notchPivot);
-    root.userData.notchPivot = notchPivot;
+    root.userData.trunkMesh = trunk;
 
     // 모든 수종의 잎/수관 하단 높이를 월드 Y >= 3.1m 이상으로 유지해 플레이어 시야 확보 (눈높이 1.68m)
     if (species === 'birch' && !tree.isGoldenGiant) {
@@ -1667,6 +1704,83 @@ export class GameRenderer {
     return root;
   }
 
+  /**
+   * 서 있는 나무 원기둥 버텍스를 타격 방향에서 안쪽으로 V자 쐐기 모양으로 실제 변형하고 속살(#D9A76A)을 노출
+   */
+  _updateTrunkVNotch(trunkMesh, damageRatio, hitDir = 0) {
+    if (!trunkMesh || !trunkMesh.userData.basePos) return;
+    const dmg = Math.max(0, Math.min(0.95, damageRatio || 0));
+    const dir = hitDir || 0;
+    if (
+      Math.abs((trunkMesh.userData.lastNotchDmg ?? -1) - dmg) < 0.015 &&
+      Math.abs((trunkMesh.userData.lastNotchDir ?? 0) - dir) < 0.05
+    ) {
+      return;
+    }
+    trunkMesh.userData.lastNotchDmg = dmg;
+    trunkMesh.userData.lastNotchDir = dir;
+
+    const geom = trunkMesh.geometry;
+    const posAttr = geom.attributes.position;
+    const colAttr = geom.attributes.color;
+    const basePos = trunkMesh.userData.basePos;
+    const [br, bg, bb] = trunkMesh.userData.baseBarkRGB;
+    const trunkH = trunkMesh.userData.trunkH || 4.0;
+    const innerR = this._woodInnerColor.r;
+    const innerG = this._woodInnerColor.g;
+    const innerB = this._woodInnerColor.b;
+
+    if (dmg <= 0.01) {
+      posAttr.array.set(basePos);
+      for (let i = 0; i < posAttr.count; i++) {
+        colAttr.setXYZ(i, br, bg, bb);
+      }
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+      geom.computeVertexNormals();
+      return;
+    }
+
+    const notchCenterY = -trunkH * 0.5 + 0.62;
+    const halfBandY = 0.09 + dmg * 0.26;
+    const faceX = -Math.cos(dir);
+    const faceZ = -Math.sin(dir);
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const bx = basePos[i * 3];
+      const by = basePos[i * 3 + 1];
+      const bz = basePos[i * 3 + 2];
+      const dy = Math.abs(by - notchCenterY);
+      const rad = Math.hypot(bx, bz);
+
+      if (dy < halfBandY && rad > 0.001) {
+        const dot = (bx * faceX + bz * faceZ) / rad;
+        if (dot > -0.15) {
+          const yWeight = 1 - dy / halfBandY;
+          const angWeight = Math.min(1, Math.max(0, (dot + 0.15) / 1.15));
+          const vProfile = Math.pow(yWeight, 0.85) * Math.pow(angWeight, 0.75);
+          const carve = Math.min(0.88, (0.28 + dmg * 0.68) * vProfile);
+          const scaleR = Math.max(0.12, 1 - carve);
+          posAttr.setXYZ(i, bx * scaleR, by, bz * scaleR);
+          const woodMix = Math.min(1, vProfile * (0.65 + dmg * 0.6));
+          colAttr.setXYZ(
+            i,
+            br + (innerR - br) * woodMix,
+            bg + (innerG - bg) * woodMix,
+            bb + (innerB - bb) * woodMix
+          );
+          continue;
+        }
+      }
+      posAttr.setXYZ(i, bx, by, bz);
+      colAttr.setXYZ(i, br, bg, bb);
+    }
+
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    geom.computeVertexNormals();
+  }
+
   _createTrunkMesh(trunk) {
     const grp = new THREE.Group();
     const scale = 1 + (trunk.tier - 1) * 0.16;
@@ -1684,6 +1798,39 @@ export class GameRenderer {
     cyl.castShadow = true;
     cyl.receiveShadow = true;
     grp.add(cyl);
+
+    // 토막낼 절단 가이드 링 (1~3곳) & V자 절단 홈 연출
+    const roundsCnt = Math.max(1, trunk.roundsLeft || 2);
+    const cutCount = Math.min(3, Math.max(1, roundsCnt - 1));
+    const cutOffsets = cutCount === 1
+      ? [0]
+      : (cutCount === 2 ? [-0.42, 0.42] : [-0.62, 0, 0.62]);
+
+    const cutNotches = [];
+    for (const cx of cutOffsets) {
+      const guideRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.288 * scale, 0.017, 6, 14),
+        this.matGuideRing
+      );
+      guideRing.rotation.y = Math.PI * 0.5;
+      guideRing.position.set(cx, 0.26 * scale, 0);
+      grp.add(guideRing);
+
+      const notchGrp = new THREE.Group();
+      notchGrp.position.set(cx, 0.44 * scale, 0);
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14 * scale, 0.52 * scale), this.matNotchCut);
+      const leftSlope = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14 * scale, 0.54 * scale), this.matWoodInner);
+      leftSlope.position.set(-0.045, 0.03, 0);
+      leftSlope.rotation.z = 0.42;
+      const rightSlope = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14 * scale, 0.54 * scale), this.matWoodInner);
+      rightSlope.position.set(0.045, 0.03, 0);
+      rightSlope.rotation.z = -0.42;
+      notchGrp.add(seam, leftSlope, rightSlope);
+      notchGrp.visible = false;
+      grp.add(notchGrp);
+      cutNotches.push(notchGrp);
+    }
+    grp.userData.cutNotches = cutNotches;
 
     if (trunk.isGoldenGiant) {
       for (const xOff of [-0.52, 0.48]) {
@@ -1906,6 +2053,14 @@ export class GameRenderer {
     return grp;
   }
 
+  _getSnowSurfaceY(x, z) {
+    const gy = getGroundElevation(x, z);
+    const d = Math.max(0, this.game.snowGrid.getDepthAtWorld(x, z));
+    if (d <= 0.01) return gy;
+    const wallScale = d >= SNOW_BARRIER_DEPTH ? 1.42 : 1.0;
+    return gy + d * wallScale;
+  }
+
   _syncDynamicEntities() {
     const ents = this.game.state.entities;
     const p = this.game.state.player;
@@ -1922,7 +2077,7 @@ export class GameRenderer {
 
       const pivot = mesh.userData.upperPivot;
       const sapling = mesh.userData.saplingPivot;
-      const notchPivot = mesh.userData.notchPivot;
+      const trunkMesh = mesh.userData.trunkMesh;
       const stumpMesh = mesh.userData.stumpMesh;
       if (stumpMesh) {
         stumpMesh.visible = tree.state !== 'cleared';
@@ -1945,26 +2100,20 @@ export class GameRenderer {
         } else {
           pivot.rotation.set(0, 0, 0);
         }
-        if (notchPivot) {
+        if (trunkMesh) {
           const treeDmg = Math.min(1, Math.max(0, 1 - tree.hp / Math.max(1, tree.maxHp)));
-          notchPivot.visible = treeDmg > 0.02;
-          if (notchPivot.visible) {
-            notchPivot.rotation.y = -(tree.hitDir || 0);
-            const sx = 0.38 + treeDmg * 1.05;
-            const sy = 0.36 + treeDmg * 1.28;
-            const sz = 0.62 + treeDmg * 0.62;
-            notchPivot.scale.set(sx, sy, sz);
-          }
+          this._updateTrunkVNotch(trunkMesh, treeDmg, tree.hitDir || 0);
         }
       } else if (tree.state === 'falling') {
         pivot.visible = true;
         if (sapling) sapling.visible = false;
-        if (notchPivot) notchPivot.visible = false;
         const ease = Math.min(1, tree.fallProgress * tree.fallProgress);
         pivot.rotation.set(0, -tree.fallDir, -ease * Math.PI * 0.48);
       } else {
         pivot.visible = false;
-        if (notchPivot) notchPivot.visible = false;
+        if (trunkMesh) {
+          this._updateTrunkVNotch(trunkMesh, 0, 0);
+        }
         if (sapling) {
           const prog = tree.regrowProgress || 0;
           sapling.visible = prog > 0.22;
@@ -1985,9 +2134,23 @@ export class GameRenderer {
         mesh = this._createTrunkMesh(trunk);
         this.trunkMeshMap.set(trunk.id, mesh);
       }
-      const gy = getGroundElevation(trunk.x, trunk.z);
-      mesh.position.set(trunk.x, gy, trunk.z);
+      const surfY = this._getSnowSurfaceY(trunk.x, trunk.z);
+      const flashShake = (trunk.hitFlash || 0) > 0
+        ? Math.sin((trunk.hitFlash / 0.24) * Math.PI * 3) * 0.035
+        : 0;
+      mesh.position.set(trunk.x, surfY + Math.abs(flashShake), trunk.z);
       mesh.rotation.y = -trunk.rotY;
+      mesh.rotation.z = flashShake * 0.8;
+
+      if (mesh.userData.cutNotches) {
+        const trunkDmg = Math.min(1, Math.max(0, 1 - trunk.hp / Math.max(1, trunk.maxHp)));
+        for (const nGrp of mesh.userData.cutNotches) {
+          nGrp.visible = trunkDmg > 0.02;
+          if (nGrp.visible) {
+            nGrp.scale.set(0.45 + trunkDmg * 1.15, 0.38 + trunkDmg * 1.1, 1.0);
+          }
+        }
+      }
     }
     for (const [id, mesh] of this.trunkMeshMap) {
       if (!activeTrunkIds.has(id)) {
@@ -2008,8 +2171,11 @@ export class GameRenderer {
       const rx = round.onBlock ? WORLD.blockPos.x : round.x;
       const rz = round.onBlock ? WORLD.blockPos.z : round.z;
       const gy = getGroundElevation(rx, rz);
-      const hopY = round.popAnim > 0 ? Math.sin(Math.min(1, round.popAnim) * Math.PI) * 0.24 : 0;
-      mesh.position.set(rx, gy + (round.onBlock ? 0.62 : 0.02) + hopY, rz);
+      const bounceOffset = round.y !== undefined ? Math.max(0, round.y - gy) : 0;
+      const baseY = round.onBlock ? gy + 0.62 : this._getSnowSurfaceY(rx, rz) + bounceOffset + 0.02;
+      const hopY = round.popAnim > 0 && round.onBlock ? Math.sin(Math.min(1, round.popAnim) * Math.PI) * 0.24 : 0;
+      mesh.position.set(rx, baseY + hopY, rz);
+      mesh.rotation.z = round.onBlock ? 0 : (round.rollAngle || 0);
 
       const dmgRatio = Math.min(1, Math.max(0, 1 - round.hp / Math.max(1, round.maxHp)));
       const { halfA, halfB, crackGroup } = mesh.userData;
@@ -2171,28 +2337,149 @@ export class GameRenderer {
     }
   }
 
+  _spawnWoodImpactParticles(x, y, z, opts = {}) {
+    const outX = opts.outX || 0;
+    const outZ = opts.outZ || 0;
+    const scaleBoost = opts.isCrit ? 1.25 : 1.0;
+
+    // 1) 중력으로 묵직하게 튀어 오르는 굵은 나무 조각
+    const chunkCount = opts.chunkCount ?? 9;
+    for (let i = 0; i < chunkCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (1.6 + Math.random() * 2.8) * scaleBoost;
+      this.spawnParticle({
+        x: x + (Math.random() - 0.5) * 0.16,
+        y,
+        z: z + (Math.random() - 0.5) * 0.16,
+        vx: outX + Math.cos(ang) * spd,
+        vy: (2.2 + Math.random() * 2.4) * scaleBoost,
+        vz: outZ + Math.sin(ang) * spd,
+        gravity: -14.5,
+        scale: 0.92 + Math.random() * 0.42,
+        maxLife: 0.52,
+        color: i % 3 === 0 ? PALETTE.pineBark : (i % 2 === 0 ? PALETTE.woodRing : PALETTE.woodInner),
+      });
+    }
+
+    // 2) 공기 중으로 천천히 흩날리는 자잘한 톱밥
+    const sawdustCount = opts.sawdustCount ?? 12;
+    for (let i = 0; i < sawdustCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.2 + Math.random() * 2.6;
+      this.spawnParticle({
+        x: x + (Math.random() - 0.5) * 0.22,
+        y: y + (Math.random() - 0.5) * 0.14,
+        z: z + (Math.random() - 0.5) * 0.22,
+        vx: outX * 0.6 + Math.cos(ang) * spd,
+        vy: 0.9 + Math.random() * 1.9,
+        vz: outZ * 0.6 + Math.sin(ang) * spd,
+        gravity: -2.6,
+        scale: 0.30 + Math.random() * 0.18,
+        maxLife: 0.68,
+        color: i % 2 === 0 ? 0xf2d3a2 : PALETTE.woodInner,
+      });
+    }
+
+    // 3) 타격 충격으로 눈/바닥 표면에서 튀어 오르는 눈발
+    const snowSurfY = this._getSnowSurfaceY(x, z);
+    const snowCount = opts.snowCount ?? 10;
+    for (let i = 0; i < snowCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.6 + Math.random() * 2.4;
+      const sx = x + Math.cos(ang) * (0.28 + Math.random() * 0.42);
+      const sz = z + Math.sin(ang) * (0.28 + Math.random() * 0.42);
+      this.spawnParticle({
+        x: sx,
+        y: Math.max(snowSurfY, this._getSnowSurfaceY(sx, sz)) + 0.14,
+        z: sz,
+        vx: Math.cos(ang) * spd,
+        vy: 1.7 + Math.random() * 2.1,
+        vz: Math.sin(ang) * spd,
+        gravity: -7.5,
+        scale: 0.62 + Math.random() * 0.34,
+        maxLife: 0.54,
+        color: i % 2 === 0 ? PALETTE.snowSun : 0xf4f9ff,
+      });
+    }
+
+    // 도끼 Tier 1+ (철/양손 도끼 이상): 주변 바닥 눈발 충격파 추가 분출
+    if ((opts.shockwaveRadius || 0) > 0) {
+      const ringCount = 14;
+      const rad = opts.shockwaveRadius * 0.55;
+      for (let i = 0; i < ringCount; i++) {
+        const ang = (i / ringCount) * Math.PI * 2 + Math.random() * 0.2;
+        const spd = 2.4 + Math.random() * 2.4;
+        const rx = x + Math.cos(ang) * rad * 0.55;
+        const rz = z + Math.sin(ang) * rad * 0.55;
+        this.spawnParticle({
+          x: rx,
+          y: this._getSnowSurfaceY(rx, rz) + 0.16,
+          z: rz,
+          vx: Math.cos(ang) * spd,
+          vy: 1.9 + Math.random() * 2.0,
+          vz: Math.sin(ang) * spd,
+          gravity: -6.8,
+          scale: 0.72 + Math.random() * 0.3,
+          maxLife: 0.58,
+          color: 0xeef6ff,
+        });
+      }
+    }
+
+    // 도끼 Tier 2+ (강철/화염 도끼 또는 화염 피버): 붉은 불티·연기 폭발
+    if (opts.fireSparks) {
+      for (let i = 0; i < 12; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 1.8 + Math.random() * 3.4;
+        const isSmoke = i >= 8;
+        this.spawnParticle({
+          x,
+          y,
+          z,
+          vx: outX * 0.5 + Math.cos(ang) * spd,
+          vy: isSmoke ? 1.4 + Math.random() * 1.2 : 1.9 + Math.random() * 2.6,
+          vz: outZ * 0.5 + Math.sin(ang) * spd,
+          gravity: isSmoke ? 0.5 : -6.2,
+          scale: isSmoke ? 0.85 : 0.62,
+          maxLife: isSmoke ? 0.68 : 0.48,
+          color: isSmoke ? 0x565e68 : (i % 2 === 0 ? PALETTE.fireCore : PALETTE.fireMid),
+        });
+      }
+    }
+  }
+
   handleGameEvent(ev) {
     if (ev.type === 'axe_swing_start') {
+      const prof = ev.profile || getAxeSwingProfile(this.game.state.upgrades.axe_power);
       this.swingAnim.active = true;
-      this.swingAnim.t = 0;
+      this.swingAnim.elapsed = 0;
+      this.swingAnim.duration = Math.max(0.24, ev.duration || prof.totalDuration);
+      this.swingAnim.profile = prof;
       this.swingAnim.mode = ev.mode || 'overhead_strike';
-      this.swingAnim.duration = Math.max(0.28, ev.duration || 0.42);
       this.swingAnim.hitstopTimer = 0;
       this.swingAnim.isGlance = false;
-    } else if (ev.type === 'axe_whiff' || ev.type === 'axe_hit' || ev.type === 'axe_bounce' || ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'round_split' || ev.type === 'prop_broken') {
+    } else if (ev.type === 'axe_whiff' || ev.type === 'axe_hit' || ev.type === 'axe_bounce' || ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'round_split' || ev.type === 'prop_broken' || ev.type === 'stump_cleared') {
+      const prof = this.swingAnim.profile || getAxeSwingProfile(this.game.state.upgrades.axe_power);
       if (!this.swingAnim.active) {
         this.swingAnim.active = true;
-        this.swingAnim.t = 0;
+        this.swingAnim.profile = prof;
+        this.swingAnim.duration = prof.totalDuration;
         this.swingAnim.mode = ev.kind === 'tree' || ev.type === 'tree_falling' ? 'horizontal_chop' : 'overhead_strike';
       }
+      // 정확히 도끼 날이 꽂히는 Strike 종료 프레임으로 스냅 후 0.04초 히트스톱 고정
+      this.swingAnim.elapsed = prof.impactDelaySec;
       this.swingAnim.isGlance = Boolean(ev.isGlance || ev.type === 'axe_bounce');
-      if (ev.type === 'axe_hit' || ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'round_split' || ev.type === 'prop_broken') {
-        this.swingAnim.hitstopTimer = ev.isGlance ? 0.02 : 0.04;
-        this.pitchKick = ev.isCrit ? -0.055 : (ev.isGlance ? -0.018 : -0.036);
+      const traumaMult = ev.cameraTraumaMult || 1.0;
+
+      if (ev.type === 'axe_hit' || ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'round_split' || ev.type === 'prop_broken' || ev.type === 'stump_cleared') {
+        this.swingAnim.hitstopTimer = ev.isGlance
+          ? (ev.glanceHitstopSec || prof.glanceHitstopSec || 0.02)
+          : (ev.hitstopSec || prof.hitstopSec || 0.04);
+        this.pitchKick = (ev.isCrit ? -0.055 : (ev.isGlance ? -0.018 : -0.036)) * Math.min(1.35, traumaMult);
         this.rollKick = (ev.isCrit ? 1 : -1) * (ev.isCrit ? 0.022 : 0.012);
-        const traumaAmt = ev.isCrit
+        const traumaAmt = (ev.isCrit
           ? 0.34
-          : (ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'prop_broken' ? 0.28 : (ev.isGlance ? 0.1 : 0.18));
+          : (ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'prop_broken' ? 0.28 : (ev.isGlance ? 0.1 : 0.18))) * traumaMult;
         this.addCameraTrauma(traumaAmt);
         if (ev.isCrit || ev.type === 'tree_falling' || ev.type === 'prop_broken') {
           this.fovPunch = Math.max(this.fovPunch, ev.isCrit ? 2.8 : 2.0);
@@ -2206,53 +2493,102 @@ export class GameRenderer {
     }
 
     if (ev.type === 'axe_hit') {
-      const isWoodSplit = ev.kind === 'round' || ev.kind === 'trunk';
       const isMineral = ev.kind === 'stone' || ev.kind === 'scrap';
-      const count = isMineral ? 12 : (isWoodSplit ? 14 : (ev.kind === 'tree' ? 16 : 10));
-      for (let i = 0; i < count; i++) {
-        let col = PALETTE.woodInner;
-        let gravity = -12;
-        if (isMineral) {
-          col = i % 2 === 0 ? 0xffd166 : (ev.kind === 'scrap' ? PALETTE.scrapRust : PALETTE.graniteStone);
-        } else if (isWoodSplit || ev.kind === 'tree') {
-          col = i % 3 === 0 ? PALETTE.pineBark : (i % 2 === 0 ? PALETTE.woodRing : PALETTE.woodInner);
+      if (isMineral) {
+        for (let i = 0; i < 12; i++) {
+          const sparkBoost = i % 2 === 0 ? 1.35 : 1.0;
+          this.spawnParticle({
+            x: ev.x,
+            y: ev.y,
+            z: ev.z,
+            vx: (Math.random() - 0.5) * 4.4 * sparkBoost,
+            vy: 2.2 + Math.random() * 2.5,
+            vz: (Math.random() - 0.5) * 4.4 * sparkBoost,
+            gravity: -12,
+            scale: 0.74,
+            maxLife: 0.48,
+            color: i % 2 === 0 ? 0xffd166 : (ev.kind === 'scrap' ? PALETTE.scrapRust : PALETTE.graniteStone),
+          });
         }
-        const sparkBoost = isMineral && i % 2 === 0 ? 1.35 : 1.0;
-        const treeOutX = ev.kind === 'tree' ? -Math.cos(ev.hitDir || 0) * 1.7 : 0;
-        const treeOutZ = ev.kind === 'tree' ? -Math.sin(ev.hitDir || 0) * 1.7 : 0;
-        this.spawnParticle({
-          x: ev.x + (isWoodSplit ? (Math.random() - 0.5) * 0.16 : 0),
-          y: ev.y,
-          z: ev.z + (isWoodSplit ? (Math.random() - 0.5) * 0.16 : 0),
-          vx: treeOutX + (Math.random() - 0.5) * (isWoodSplit || isMineral ? 4.4 : 3.8) * sparkBoost,
-          vy: (isWoodSplit || isMineral ? 2.2 : 1.7) + Math.random() * 2.5,
-          vz: treeOutZ + (Math.random() - 0.5) * (isWoodSplit || isMineral ? 4.4 : 3.8) * sparkBoost,
-          gravity,
-          scale: isWoodSplit && i % 3 === 0 ? 0.56 : 0.74,
-          maxLife: 0.48,
-          color: col,
+      } else {
+        const isWoodSplit = ev.kind === 'round' || ev.kind === 'trunk';
+        const outX = ev.kind === 'tree' ? -Math.cos(ev.hitDir || 0) * 1.5 : 0;
+        const outZ = ev.kind === 'tree' ? -Math.sin(ev.hitDir || 0) * 1.5 : 0;
+        this._spawnWoodImpactParticles(ev.x, ev.y, ev.z, {
+          outX,
+          outZ,
+          isCrit: Boolean(ev.isCrit),
+          chunkCount: isWoodSplit ? 9 : (ev.kind === 'tree' ? 10 : 6),
+          sawdustCount: isWoodSplit ? 14 : 11,
+          snowCount: ev.domino ? 14 : 7,
+          shockwaveRadius: ev.shockwaveRadius || 0,
+          fireSparks: Boolean(ev.fireSparks),
         });
       }
-    } else if (ev.type === 'stump_cleared') {
-      this.swingAnim.hitstopTimer = 0.03;
-      this.pitchKick = -0.04;
-      this.addCameraTrauma(0.22);
-      const isResin = ev.dropType === 'resin';
-      for (let i = 0; i < 16; i++) {
+    } else if (ev.type === 'tree_landed') {
+      // 나무 쓰러짐 착지 순간: 묵직한 카메라 진동 + 궤적을 따른 대규모 바닥 눈발·먼지 폭발
+      this.pitchKick = -0.058;
+      this.addCameraTrauma(0.54);
+      this.fovPunch = Math.max(this.fovPunch, 2.4);
+      const fCos = Math.cos(ev.fallDir || 0);
+      const fSin = Math.sin(ev.fallDir || 0);
+      for (let i = 0; i < 36; i++) {
+        const along = (Math.random() - 0.35) * 3.8;
+        const px = ev.x + fCos * along + (Math.random() - 0.5) * 1.6;
+        const pz = ev.z + fSin * along + (Math.random() - 0.5) * 1.6;
         const ang = Math.random() * Math.PI * 2;
-        const spd = 1.6 + Math.random() * 3.0;
+        const spd = 2.0 + Math.random() * 4.2;
+        const isDust = i >= 26;
         this.spawnParticle({
-          x: ev.x,
-          y: ev.y,
-          z: ev.z,
+          x: px,
+          y: this._getSnowSurfaceY(px, pz) + 0.16,
+          z: pz,
           vx: Math.cos(ang) * spd,
-          vy: 2.2 + Math.random() * 2.4,
+          vy: isDust ? 1.2 + Math.random() * 1.6 : 2.1 + Math.random() * 2.8,
           vz: Math.sin(ang) * spd,
-          gravity: isResin && i % 2 === 0 ? -7.5 : -13,
-          scale: isResin && i % 2 === 0 ? 0.88 : 0.65,
-          maxLife: 0.56,
-          color: isResin && i % 2 === 0 ? PALETTE.goldenResin : (i % 3 === 0 ? PALETTE.pineBark : PALETTE.woodInner),
+          gravity: isDust ? -1.8 : -7.5,
+          scale: isDust ? 1.05 + Math.random() * 0.45 : 0.72 + Math.random() * 0.45,
+          maxLife: isDust ? 0.92 : 0.68,
+          color: isDust ? 0x9aa3ad : (i % 2 === 0 ? PALETTE.snowSun : 0xf4f9ff),
         });
+      }
+    } else if (ev.type === 'trunk_bucked') {
+      const tGy = getGroundElevation(ev.x, ev.z);
+      this._spawnWoodImpactParticles(ev.x, tGy + 0.35, ev.z, {
+        isCrit: false,
+        chunkCount: 12,
+        sawdustCount: 16,
+        snowCount: 10,
+        shockwaveRadius: ev.shockwaveRadius || 0,
+        fireSparks: Boolean(ev.fireSparks),
+      });
+    } else if (ev.type === 'stump_cleared') {
+      const isResin = ev.dropType === 'resin';
+      this._spawnWoodImpactParticles(ev.x, ev.y, ev.z, {
+        isCrit: isResin,
+        chunkCount: 10,
+        sawdustCount: 10,
+        snowCount: 8,
+        shockwaveRadius: ev.shockwaveRadius || 0,
+        fireSparks: Boolean(ev.fireSparks),
+      });
+      if (isResin) {
+        for (let i = 0; i < 10; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 1.6 + Math.random() * 2.6;
+          this.spawnParticle({
+            x: ev.x,
+            y: ev.y,
+            z: ev.z,
+            vx: Math.cos(ang) * spd,
+            vy: 2.4 + Math.random() * 2.2,
+            vz: Math.sin(ang) * spd,
+            gravity: -7.5,
+            scale: 0.88,
+            maxLife: 0.62,
+            color: PALETTE.goldenResin,
+          });
+        }
       }
     } else if (ev.type === 'prop_broken') {
       const isScrap = ev.propType === 'scrap';
@@ -2590,9 +2926,8 @@ export class GameRenderer {
       this.camera.rotation.z = fpsRotZ;
     }
 
-    // 도끼 2종 스윙 모션:
-    // - horizontal_chop (서 있는 나무): 우측 옆구리에서 대각선 가로 후려치기
-    // - overhead_strike (바닥 원목/모탕/채굴): 위에서 아래로 내려찍기
+    // 도끼 4구간 비선형 가속 스윙 곡선:
+    // 1) 묵직한 Wind-up (느린 Ease-out) -> 2) 정점 Apex Hold (0.04초) -> 3) 급가속 Strike (강한 Ease-in) -> 4) 박힘 반동(Recoil) & 뽑아내기(Recovery)
     let swingRotX = 0;
     let swingRotY = 0;
     let swingRotZ = 0;
@@ -2601,90 +2936,130 @@ export class GameRenderer {
     let swingPosZ = 0;
 
     const easeOutCubic = (u) => 1 - Math.pow(1 - u, 3);
-    const easeInCubic = (u) => u * u * u;
+    const easeInQuart = (u) => u * u * u * u;
     const easeInOutCubic = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
 
     const isHoriz = this.swingAnim.mode === 'horizontal_chop';
+    const prof = this.swingAnim.profile || getAxeSwingProfile(this.game.state.upgrades.axe_power);
+    const windupMul = prof.tierSpec ? prof.tierSpec.windupScale : 1.0;
 
     if (this.swingAnim.active) {
       if (this.swingAnim.hitstopTimer > 0) {
         this.swingAnim.hitstopTimer -= dt;
         const glanceScale = this.swingAnim.isGlance ? 0.65 : 1.0;
+        const microShake = Math.sin(this.game.state.elapsedSec * 140) * 0.014 * glanceScale;
         if (isHoriz) {
-          swingRotX = -0.34 * glanceScale;
+          swingRotX = -0.34 * glanceScale + microShake;
           swingRotY = 0.72 * glanceScale;
-          swingRotZ = 1.05 * glanceScale;
+          swingRotZ = 1.05 * glanceScale + microShake;
           swingPosX = -0.28 * glanceScale;
           swingPosY = -0.02 * glanceScale;
           swingPosZ = -0.18 * glanceScale;
         } else {
-          swingRotX = -1.16 * glanceScale;
+          swingRotX = -1.18 * glanceScale + microShake;
           swingRotZ = 0.34 * glanceScale;
           swingPosX = -0.14 * glanceScale;
-          swingPosY = -0.09 * glanceScale;
+          swingPosY = -0.10 * glanceScale + microShake * 0.5;
           swingPosZ = -0.18 * glanceScale;
         }
       } else {
-        this.swingAnim.t += dt / this.swingAnim.duration;
-        if (this.swingAnim.t >= 1) {
+        this.swingAnim.elapsed += dt;
+        const e = this.swingAnim.elapsed;
+        const totalDur = Math.max(0.24, this.swingAnim.duration || prof.totalDuration);
+        const tWindEnd = prof.windupSec;
+        const tHoldEnd = tWindEnd + prof.apexHoldSec;
+        const tStrikeEnd = tHoldEnd + prof.strikeSec;
+        const tRecoilEnd = tStrikeEnd + prof.recoilSec;
+
+        if (e >= totalDur) {
           this.swingAnim.active = false;
-          this.swingAnim.t = 0;
-        } else {
-          const t = this.swingAnim.t;
+          this.swingAnim.elapsed = 0;
+        } else if (e < tWindEnd) {
+          // 1) Wind-up (묵직한 들어 올림, 느린 Ease-out)
+          const u = easeOutCubic(Math.max(0, Math.min(1, e / Math.max(0.01, prof.windupSec))));
           if (isHoriz) {
-            if (t < 0.28) {
-              // 1) Wind-up: 오른쪽 옆구리 바깥쪽으로 도끼를 가로로 눕혀 젖힘
-              const u = easeOutCubic(t / 0.28);
-              swingRotX = -u * 0.14;
-              swingRotY = -u * 0.62;
-              swingRotZ = -u * 1.05;
-              swingPosX = u * 0.16;
-              swingPosY = -u * 0.04;
-              swingPosZ = u * 0.05;
-            } else if (t < 0.48) {
-              // 2) Horizontal/Diagonal Strike: 우 -> 좌 대각선 가로 후려치기
-              const u = easeInCubic((t - 0.28) / 0.20);
-              swingRotX = -0.14 - u * 0.20;
-              swingRotY = -0.62 + u * 1.34;
-              swingRotZ = -1.05 + u * 2.10;
-              swingPosX = 0.16 - u * 0.44;
-              swingPosY = -0.04 + u * 0.02;
-              swingPosZ = 0.05 - u * 0.23;
-            } else {
-              // 3) Recovery
-              const u = easeInOutCubic((t - 0.48) / 0.52);
-              const k = 1 - u;
-              swingRotX = -0.34 * k;
-              swingRotY = 0.72 * k;
-              swingRotZ = 1.05 * k;
-              swingPosX = -0.28 * k;
-              swingPosY = -0.02 * k;
-              swingPosZ = -0.18 * k;
-            }
-          } else if (t < 0.28) {
-            // 1) Wind-up: 수직 상단으로 들어 올림
-            const u = easeOutCubic(t / 0.28);
-            swingRotX = u * 0.58;
-            swingRotZ = -u * 0.20;
-            swingPosX = u * 0.07;
-            swingPosY = u * 0.13;
-            swingPosZ = u * 0.04;
-          } else if (t < 0.46) {
-            // 2) Overhead Strike: 정면 아래로 강하게 찍어 내림
-            const u = easeInCubic((t - 0.28) / 0.18);
-            swingRotX = 0.58 - u * 1.74;
-            swingRotZ = -0.20 + u * 0.54;
-            swingPosX = 0.07 - u * 0.21;
-            swingPosY = 0.13 - u * 0.22;
-            swingPosZ = 0.04 - u * 0.22;
+            swingRotX = -u * 0.16 * windupMul;
+            swingRotY = -u * 0.68 * windupMul;
+            swingRotZ = -u * 1.12 * windupMul;
+            swingPosX = u * 0.18 * windupMul;
+            swingPosY = -u * 0.04;
+            swingPosZ = u * 0.06;
           } else {
-            // 3) Recovery
-            const u = easeInOutCubic((t - 0.46) / 0.54);
-            const k = 1 - u;
-            swingRotX = -1.16 * k;
+            swingRotX = u * 0.64 * windupMul;
+            swingRotZ = -u * 0.22 * windupMul;
+            swingPosX = u * 0.08;
+            swingPosY = u * 0.15 * windupMul;
+            swingPosZ = u * 0.05;
+          }
+        } else if (e < tHoldEnd) {
+          // 2) Apex Hold (정점 0.04초 미세 멈칫 + 긴장 떨림)
+          const micro = Math.sin((e - tWindEnd) * 110) * 0.008;
+          if (isHoriz) {
+            swingRotX = -0.16 * windupMul;
+            swingRotY = -0.68 * windupMul;
+            swingRotZ = -1.12 * windupMul + micro;
+            swingPosX = 0.18 * windupMul;
+            swingPosY = -0.04;
+            swingPosZ = 0.06;
+          } else {
+            swingRotX = 0.64 * windupMul + micro;
+            swingRotZ = -0.22 * windupMul;
+            swingPosX = 0.08;
+            swingPosY = 0.15 * windupMul;
+            swingPosZ = 0.05;
+          }
+        } else if (e < tStrikeEnd) {
+          // 3) Strike (번개 같은 급가속 내려찍기/횡베기, 강한 Ease-in Quart)
+          const u = easeInQuart(Math.max(0, Math.min(1, (e - tHoldEnd) / Math.max(0.01, prof.strikeSec))));
+          if (isHoriz) {
+            swingRotX = -0.16 * windupMul + u * (0.16 * windupMul - 0.34);
+            swingRotY = -0.68 * windupMul + u * (0.68 * windupMul + 0.72);
+            swingRotZ = -1.12 * windupMul + u * (1.12 * windupMul + 1.05);
+            swingPosX = 0.18 * windupMul - u * (0.18 * windupMul + 0.28);
+            swingPosY = -0.04 + u * 0.02;
+            swingPosZ = 0.06 - u * 0.24;
+          } else {
+            swingRotX = 0.64 * windupMul - u * (0.64 * windupMul + 1.18);
+            swingRotZ = -0.22 * windupMul + u * (0.22 * windupMul + 0.34);
+            swingPosX = 0.08 - u * 0.22;
+            swingPosY = 0.15 * windupMul - u * (0.15 * windupMul + 0.10);
+            swingPosZ = 0.05 - u * 0.23;
+          }
+        } else if (e < tRecoilEnd) {
+          // 4-a) Recoil (임팩트 순간 박힘 + 미세 떨림/반동 튕김)
+          const u = Math.max(0, Math.min(1, (e - tStrikeEnd) / Math.max(0.01, prof.recoilSec)));
+          const bounce = Math.sin(u * Math.PI);
+          const jitter = Math.sin(u * 28) * 0.024 * (1 - u);
+          if (isHoriz) {
+            swingRotX = -0.34 + bounce * 0.08 + jitter;
+            swingRotY = 0.72 - bounce * 0.14;
+            swingRotZ = 1.05 - bounce * 0.18;
+            swingPosX = -0.28 + bounce * 0.05;
+            swingPosY = -0.02 + bounce * 0.02;
+            swingPosZ = -0.18 + bounce * 0.06;
+          } else {
+            swingRotX = -1.18 + bounce * 0.22 + jitter;
+            swingRotZ = 0.34 - bounce * 0.06;
+            swingPosX = -0.14 + bounce * 0.03;
+            swingPosY = -0.10 + bounce * 0.04;
+            swingPosZ = -0.18 + bounce * 0.06;
+          }
+        } else {
+          // 4-b) Recovery (박힌 도끼를 뽑아 원래 대기 자세로 복귀)
+          const u = easeInOutCubic(Math.max(0, Math.min(1, (e - tRecoilEnd) / Math.max(0.01, totalDur - tRecoilEnd))));
+          const k = 1 - u;
+          if (isHoriz) {
+            swingRotX = -0.34 * k;
+            swingRotY = 0.72 * k;
+            swingRotZ = 1.05 * k;
+            swingPosX = -0.28 * k;
+            swingPosY = -0.02 * k;
+            swingPosZ = -0.18 * k;
+          } else {
+            swingRotX = -1.18 * k;
             swingRotZ = 0.34 * k;
             swingPosX = -0.14 * k;
-            swingPosY = -0.09 * k;
+            swingPosY = -0.10 * k;
             swingPosZ = -0.18 * k;
           }
         }
@@ -2760,20 +3135,40 @@ export class GameRenderer {
       }
     }
 
-    // 원목/토막 운반 전용 포즈 + haul_capacity 밧줄·썰매 진화
+    // 원목/토막 장갑 낀 양손 껴안기 전용 포즈 + 보행 호흡 흔들림 + haul_capacity 밧줄·썰매 진화
     const haulLv = st.upgrades.haul_capacity || 0;
     const carryTrunk = !hideForTopView && vmState === 'carry_log' && p.carryTrunks.length > 0;
     const carryRound = !hideForTopView && vmState === 'carry_log' && !carryTrunk && (p.carryRounds?.length || 0) > 0;
+    const breathY = Math.sin(st.elapsedSec * 2.4) * 0.008;
+    const breathRot = Math.cos(st.elapsedSec * 1.8) * 0.015;
     this.trunkViewGroup.visible = carryTrunk;
     if (carryTrunk) {
-      this.trunkViewGroup.position.set(0.46 + bobX * 0.9, -0.30 + bobY * 1.1, -0.48);
+      const topTrunk = p.carryTrunks[p.carryTrunks.length - 1];
+      if (this.carryTrunkMesh && Array.isArray(this.carryTrunkMesh.material)) {
+        this.carryTrunkMesh.material[0] = this._getBarkMaterial(topTrunk);
+      }
+      this.trunkViewGroup.position.set(
+        this.trunkCarryBasePos.x + bobX * 0.85,
+        this.trunkCarryBasePos.y + bobY * 1.15 + breathY,
+        this.trunkCarryBasePos.z
+      );
+      this.trunkViewGroup.rotation.set(0.14 + breathRot, 0.22 + bobX * 0.6, -0.16 + bobX * 0.45);
       if (this.trunkRopeMesh) this.trunkRopeMesh.visible = haulLv >= 2;
       if (this.sledRunnerGroup) this.sledRunnerGroup.visible = haulLv >= 4;
     }
     if (this.roundViewGroup) {
       this.roundViewGroup.visible = carryRound;
       if (carryRound) {
-        this.roundViewGroup.position.set(bobX * 0.65, -0.38 + bobY * 0.85, -0.50);
+        const topRound = p.carryRounds[p.carryRounds.length - 1];
+        if (this.carryRoundMesh && Array.isArray(this.carryRoundMesh.material)) {
+          this.carryRoundMesh.material[0] = this._getBarkMaterial(topRound);
+        }
+        this.roundViewGroup.position.set(
+          this.roundCarryBasePos.x + bobX * 0.7,
+          this.roundCarryBasePos.y + bobY * 0.95 + breathY,
+          this.roundCarryBasePos.z
+        );
+        this.roundViewGroup.rotation.set(0.18 + breathRot, bobX * 0.4, bobX * 0.3);
         if (this.roundRopeMesh) this.roundRopeMesh.visible = haulLv >= 2;
       }
     }

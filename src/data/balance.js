@@ -89,6 +89,32 @@ export const BALANCE = Object.freeze({
     minigameMinSpeedRadPerSec: 1.45,
     minigameComboStepBonus: 0.15,
     minigameMaxComboMult: 2.2,
+    swing: {
+      windupFrac: 0.30,
+      apexHoldSec: 0.04,
+      strikeFrac: 0.16,
+      recoilFrac: 0.14,
+      recoveryFrac: 0.40,
+      hitstopSec: 0.04,
+      glanceHitstopSec: 0.02,
+    },
+    axeTierProfiles: {
+      0: { tier: 0, name: '손도끼', weightDurationMult: 0.92, windupScale: 0.95, shockwaveRadius: 0, fireSparks: false, minSplitPieces: 2, cameraTraumaMult: 0.95 },
+      1: { tier: 1, name: '철 양손 도끼', weightDurationMult: 1.12, windupScale: 1.12, shockwaveRadius: 2.2, fireSparks: false, minSplitPieces: 2, cameraTraumaMult: 1.22 },
+      2: { tier: 2, name: '강철 도끼', weightDurationMult: 1.18, windupScale: 1.18, shockwaveRadius: 2.8, fireSparks: true, minSplitPieces: 4, cameraTraumaMult: 1.35 },
+      3: { tier: 3, name: '화염 도끼', weightDurationMult: 1.22, windupScale: 1.22, shockwaveRadius: 3.4, fireSparks: true, minSplitPieces: 4, cameraTraumaMult: 1.48 },
+    },
+    dominoBaseDamage: 60,
+    dominoTierGrowth: 1.45,
+    dominoReach: 5.6,
+    dominoWidth: 2.1,
+    dominoImpactRadius: 2.6,
+    roundBuckSpeedMin: 1.15,
+    roundBuckSpeedMax: 1.85,
+    roundBuckUpVelMin: 2.4,
+    roundBuckUpVelMax: 3.2,
+    roundBounceRestitution: 0.42,
+    roundBounceFriction: 0.58,
   },
 
   treeSpecies: {
@@ -544,6 +570,58 @@ export function getAxeVisualTier(axeLevel = 0) {
   if (lv >= 8) return 2;
   if (lv >= 3) return 1;
   return 0;
+}
+
+/**
+ * 도끼 티어별 4구간 스윙(Wind-up -> Apex Hold 0.04s -> Strike -> Recoil -> Recovery) 프로파일
+ */
+export function getAxeSwingProfile(axeLevel = 0) {
+  const tier = getAxeVisualTier(axeLevel);
+  const tierSpec = BALANCE.chop.axeTierProfiles[tier] || BALANCE.chop.axeTierProfiles[0];
+  const totalDuration = Math.max(
+    BALANCE.chop.minSwingCooldownSec + 0.06,
+    getSwingCooldownSec(axeLevel) * tierSpec.weightDurationMult
+  );
+  const apexHoldSec = BALANCE.chop.swing.apexHoldSec;
+  const activeMotionSec = Math.max(0.18, totalDuration - apexHoldSec);
+  const windupSec = activeMotionSec * BALANCE.chop.swing.windupFrac;
+  const strikeSec = activeMotionSec * BALANCE.chop.swing.strikeFrac;
+  const recoilSec = activeMotionSec * BALANCE.chop.swing.recoilFrac;
+  const recoverySec = activeMotionSec * BALANCE.chop.swing.recoveryFrac;
+  const impactDelaySec = windupSec + apexHoldSec + strikeSec;
+  return {
+    tier,
+    tierSpec,
+    totalDuration,
+    windupSec,
+    apexHoldSec,
+    strikeSec,
+    recoilSec,
+    recoverySec,
+    impactDelaySec,
+    hitstopSec: BALANCE.chop.swing.hitstopSec,
+    glanceHitstopSec: BALANCE.chop.swing.glanceHitstopSec,
+  };
+}
+
+/**
+ * 분할 조각 수 (Tier 2+ 강철/화염 도끼는 최소 4조각 이상 강타)
+ */
+export function getEffectiveSplitPieces(splitLevel = 0, axeLevel = 0) {
+  const tier = getAxeVisualTier(axeLevel);
+  const minPieces = (BALANCE.chop.axeTierProfiles[tier] || BALANCE.chop.axeTierProfiles[0]).minSplitPieces;
+  return Math.max(minPieces, getSplitPieces(splitLevel));
+}
+
+/**
+ * 쓰러지는 나무 도미노 연쇄 충격 데미지
+ */
+export function getDominoImpactDamage(fallingTier = 1, isGoldenGiant = false) {
+  return Math.round(
+    BALANCE.chop.dominoBaseDamage *
+      Math.pow(BALANCE.chop.dominoTierGrowth, Math.max(1, fallingTier) - 1) *
+      (isGoldenGiant ? 1.5 : 1.0)
+  );
 }
 
 export function getCritMultiplier(critLevel = 0, relicIds = []) {
