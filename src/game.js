@@ -15,6 +15,9 @@ import {
   getMaxCarryFirewood,
   getPickupRadius,
   getTreeSpeciesSpec,
+  getTreeRareDrop,
+  getKindlingModifiers,
+  getTrunkCutMotion,
   getTreeMaxHp,
   getRoundsPerTrunk,
   getTrunkMaxHp,
@@ -55,9 +58,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=17';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=17';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=17';
+} from './data/balance.js?v=18';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=18';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=18';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -155,6 +158,7 @@ export function createInitialState() {
       scrap: 0,
       steel: 0,
     },
+    rareItems: Object.fromEntries(Object.keys(BALANCE.rareItems).map((id) => [id, 0])),
 
     // 1인칭 플레이어 상태
     player: {
@@ -195,6 +199,8 @@ export function createInitialState() {
       bellowsTimer: 0,
       bellowsCooldown: 0,
       bellowsAnimTimer: 0,
+      igniteTimer: 0,        // 자작나무 껍질 점화 부스트
+      tinderTimer: 0,        // 마른 불쏘시개 연소 효율 부스트
       yardStonesCollected: 0,
       radiusClearedRatio: 0,
       beacons: [],
@@ -215,10 +221,10 @@ export function createInitialState() {
     // 월드 실물 엔티티
     entities: {
       trees: [],         // { id, x, z, tier, isGoldenGiant, hp, maxHp, state: 'standing'|'falling'|'stump', fallProgress, fallDir, regrowTimer, hitFlash, hitDir }
-      trunks: [],        // { id, x, z, rotY, tier, isGoldenGiant, roundsLeft, length, cutDamage[], maxHp }
+      trunks: [],        // { id, x, z, rotY, tier, isGoldenGiant, roundsLeft, length, cutDamage[], cutHits[], maxHp }
       rounds: [],        // { id, x, z, tier, isGoldenGiant, hp, maxHp, grainAngle, onBlock }
       woodPieces: [],    // { id, x, y, z, vx, vy, vz, rotX, rotY, rotZ, pieceCount, tier, fuel, isCrit, isGolden, age, state: 'ground'|'tossed', tossStart, tossT }
-      mineralShards: [], // { id, propType: 'stone'|'scrap', x, y, z, vx, vy, vz, rotX, rotY, amount, age, state: 'ground'|'pulling', pullT, pullStartX, pullStartY, pullStartZ }
+      mineralShards: [], // { id, propType: 'stone'|'scrap'|'rare', itemId, x, y, z, vx, vy, vz, rotX, rotY, amount, age, state: 'ground'|'pulling', pullT, pullStartX, pullStartY, pullStartZ }
       props: [],         // { id, type: 'stone'|'scrap'|'canister'|'crate', x, z, hp, maxHp, amount, revealDepth, revealed, collected, hitFlash }
     },
 
@@ -528,7 +534,7 @@ function isSafeTreeSpawnPosition(x, z) {
 function createInitialEntities(unlockedZone = 1) {
   let nextId = 1;
 
-  // Zone 1 ~ Zone 4 4종 수종(pine / birch / oak / deadwood) 배치:
+  // Zone 1 ~ Zone 4 일반 4종(pine / birch / oak / deadwood) + 희귀 2종(charred / ironwood) 배치:
   // - 앞마당 안전 반경(R = 9.5m) 밖 및 주요 시설(열원/모탕/강화소/산장) 3.5m 이격
   // - 모든 나무 간 최소 간격 >= 4.0m 확보
   const candidateTrees = [
@@ -573,6 +579,11 @@ function createInitialEntities(unlockedZone = 1) {
     { x: 0.4, z: -21.8, tier: 4, species: 'pine', golden: true },
     // Zone 4 산문 협곡 앞 최후의 거목 (T=4 황금 고목 1그루)
     { x: -5.6, z: -30.5, tier: 4, species: 'pine', golden: true },
+    // [희귀] 외곽 능선의 벼락 맞은 탄화목 3그루 & 가장 깊은 눈 구역의 서리 철목 1그루
+    { x: 18.6, z: -9.8, tier: 2, species: 'charred' },
+    { x: -18.8, z: -15.6, tier: 2, species: 'charred' },
+    { x: 18.8, z: -29.0, tier: 3, species: 'charred' },
+    { x: -17.8, z: -29.8, tier: 3, species: 'ironwood' },
   ];
 
   const treeDefs = [];
@@ -1101,7 +1112,7 @@ export class GameController {
           kind: 'hearth',
           id: 'hearth',
           dist: tHearth,
-          prompt: `[E] ${stageSpec.name}에 장작 넣기 (보유 ${p.carryFirewood.length}개)`,
+          prompt: `[E] ${stageSpec.name}에 장작 넣기 (보유 ${p.carryFirewood.length}개)${this._getReadyKindling().map((id) => ` + ${BALANCE.rareItems[id].name}`).join('')}`,
         };
       } else if (rebuildCheck.can) {
         bestTarget = {
@@ -1277,7 +1288,7 @@ export class GameController {
           const spec = getTreeSpeciesSpec(tree.species || 'pine');
           const label = tree.isGoldenGiant
             ? '거대 황금 고목'
-            : ((tree.species || 'pine') === 'pine' && tree.tier >= 2 ? spec.tier2Name : spec.name);
+            : `${spec.rare ? '[희귀] ' : ''}${(tree.tier >= 2 && spec.tier2Name) || spec.name}`;
           bestTarget = {
             kind: 'tree',
             id: tree.id,
@@ -1395,6 +1406,7 @@ export class GameController {
     // 홀수 타격은 사선 내려베기, 짝수 타격은 수평 횡베기
     const aimedTree = mode === 'horizontal_chop' ? this.state.entities.trees.find((t) => t.id === target.id) : null;
     const hitIndex = (aimedTree?.hitCount || 0) + 1;
+    const cut = target?.kind === 'trunk' ? this._planTrunkCut(target) : null;
 
     const swingData = {
       timer: impactDelay,
@@ -1403,6 +1415,7 @@ export class GameController {
       profile,
       targetKind: target ? target.kind : null,
       targetId: target ? target.id : null,
+      cut,
       yaw: p.yaw,
     };
 
@@ -1414,6 +1427,7 @@ export class GameController {
       profile,
       treeId: aimedTree?.id ?? null,
       cutStyle: hitIndex % 2 === 1 ? 'diagonal' : 'flat',
+      cut,
     });
 
     if (impactDelay <= 0) {
@@ -1422,6 +1436,38 @@ export class GameController {
 
     p.pendingSwing = swingData;
     return { started: true, pending: true, mode, impactDelay };
+  }
+
+  _getAxeDamage() {
+    const steelTier = this.state.hearth.stage >= 4 ? 1 : 0;
+    const isFever = this.state.player.flameAxeFeverTimer > 0;
+    return getAxePower(this.state.upgrades.axe_power, steelTier, this.state.relics)
+      * (isFever ? BALANCE.hearth.feverAxePowerMult : 1.0);
+  }
+
+  /** 스윙 직전에 조준한 절단선과 모션을 정해, 휘두르는 중 시선이 흔들려도 같은 곳을 치게 함 */
+  _planTrunkCut({ id, cutIndex }) {
+    const trunk = this.state.entities.trunks.find((t) => t.id === id);
+    const { offsets, cutHp } = getTrunkCuts(trunk);
+    const axisX = Math.cos(trunk.rotY);
+    const axisZ = Math.sin(trunk.rotY);
+    const { yaw } = this.state.player;
+    const done = trunk.cutDamage?.[cutIndex] || 0;
+    return {
+      ...getTrunkCutMotion({
+        damage: this._getAxeDamage(),
+        remainingHp: cutHp - done,
+        absDot: Math.abs(Math.sin(yaw) * axisX + Math.cos(yaw) * axisZ),
+        cutHitIndex: trunk.cutHits?.[cutIndex] || 0,
+      }),
+      cutIndex,
+      trunkId: id,
+      logYaw: trunk.rotY,
+      damageRatio: done / cutHp,
+      x: trunk.x + axisX * offsets[cutIndex],
+      y: this._getTrunkSurfaceY(trunk) + 0.5,
+      z: trunk.z + axisZ * offsets[cutIndex],
+    };
   }
 
   /** 나무 HP를 깎고, 이번 피해로 전조 구간에 들어서면 tree_creak 이벤트 발생 */
@@ -1498,7 +1544,6 @@ export class GameController {
       }
     }
 
-    const steelTier = this.state.hearth.stage >= 4 ? 1 : 0;
     const isFever = p.flameAxeFeverTimer > 0;
     const profile = swing?.profile || getAxeSwingProfile(this.state.upgrades.axe_power);
     const tierMeta = {
@@ -1509,8 +1554,7 @@ export class GameController {
       hitstopSec: profile.hitstopSec,
       glanceHitstopSec: profile.glanceHitstopSec,
     };
-    const baseDamage = getAxePower(this.state.upgrades.axe_power, steelTier, this.state.relics);
-    const damage = baseDamage * (isFever ? BALANCE.hearth.feverAxePowerMult : 1.0);
+    const damage = this._getAxeDamage();
 
     if (!target || target.kind === 'hearth' || target.kind === 'hearth_rebuild' || target.kind === 'forge_station' || target.kind === 'smelt' || target.kind === 'block' || target.kind === 'block_reject' || target.kind === 'woodPiece' || target.kind === 'drop_hint') {
       this.events.push({ type: 'axe_whiff', ...tierMeta });
@@ -1536,7 +1580,7 @@ export class GameController {
         if (p.stickCooldownHits > 0) {
           p.stickCooldownHits -= 1;
         } else {
-          const hardness = getTreeHardness(tree.tier, tree.species || 'pine', tree.isGoldenGiant);
+          const hardness = getTreeHardness(tree.species || 'pine', tree.isGoldenGiant);
           stuck = Math.random() < getAxeStickChance(profile.tier, hardness);
         }
         if (stuck) {
@@ -1553,6 +1597,7 @@ export class GameController {
         this.events.push({
           type: 'axe_hit',
           kind: 'tree',
+          species: tree.species,
           hitDir: tree.hitDir,
           stuck,
           damageRatio: 1 - tree.hp / Math.max(1, tree.maxHp),
@@ -1574,6 +1619,7 @@ export class GameController {
       this.events.push({
         type: 'tree_falling',
         id: tree.id,
+        species: tree.species,
         hitDir: tree.hitDir,
         x: tree.x,
         y: treeGy + getTreeNotchY(tree),
@@ -1599,6 +1645,7 @@ export class GameController {
         this.events.push({
           type: 'axe_hit',
           kind: 'stump',
+          species,
           damageRatio: 1 - tree.stumpHp / Math.max(1, maxStumpHp),
           x: tree.x,
           y: tGy + getTreeNotchY(tree),
@@ -1674,25 +1721,27 @@ export class GameController {
       const trunk = this.state.entities.trunks.find((t) => t.id === target.id);
       if (!trunk) return { hit: false };
       const { segments, length, offsets, cutHp } = getTrunkCuts(trunk);
-      const cutIndex = this._getAimedCutIndex(trunk);
+      const cut = swing?.cut?.trunkId === trunk.id
+        ? swing.cut
+        : this._planTrunkCut({ id: trunk.id, cutIndex: this._getAimedCutIndex(trunk) });
+      const { cutIndex } = cut;
       const cutDamage = offsets.map((_, i) => trunk.cutDamage?.[i] || 0);
+      const cutHits = offsets.map((_, i) => trunk.cutHits?.[i] || 0);
       cutDamage[cutIndex] += damage;
+      cutHits[cutIndex] += 1;
       trunk.cutDamage = cutDamage;
+      trunk.cutHits = cutHits;
       trunk.hitFlash = 0.24;
       const c = Math.cos(trunk.rotY);
       const s = Math.sin(trunk.rotY);
-      const cutPoint = {
-        x: trunk.x + c * offsets[cutIndex],
-        y: this._getTrunkSurfaceY(trunk) + 0.5,
-        z: trunk.z + s * offsets[cutIndex],
-      };
+      const impact = { x: cut.x, y: cut.y, z: cut.z, cut, species: trunk.species || 'pine' };
       if (cutDamage[cutIndex] < cutHp) {
         this.events.push({
           type: 'axe_hit',
           kind: 'trunk',
           onBlock: false,
           damageRatio: cutDamage[cutIndex] / cutHp,
-          ...cutPoint,
+          ...impact,
           isCrit: false,
           ...tierMeta,
         });
@@ -1729,9 +1778,10 @@ export class GameController {
           length: segLen * part.count,
           maxHp: cutHp * (part.count - 1),
           cutDamage: cutDamage.slice(part.start, part.start + part.count - 1),
+          cutHits: cutHits.slice(part.start, part.start + part.count - 1),
         });
       }
-      this.events.push({ type: 'trunk_bucked', count, remaining: segments - count, ...cutPoint, onBlock: false, ...tierMeta });
+      this.events.push({ type: 'trunk_bucked', count, remaining: segments - count, ...impact, onBlock: false, ...tierMeta });
       return { hit: true, bucked: true, count };
     }
 
@@ -1941,7 +1991,34 @@ export class GameController {
     }
   }
 
-  /** 원목에서 끊어진 토막 하나를 절단면 바깥쪽으로 튕겨냄 (누운 채 떠올라 세워지며 착지) */
+  /** 빛나는 전용 전리품이 그루터기에서 쓰러진 반대쪽으로 튀어나옴 */
+  _dropRareLoot(tree, itemId) {
+    const ang = tree.fallDir + Math.PI + (Math.random() - 0.5) * 1.6;
+    const y = this._getTrunkSurfaceY(tree) + getTreeNotchY(tree);
+    this.state.entities.mineralShards.push({
+      id: this.nextEntityId++,
+      propType: 'rare',
+      itemId,
+      amount: 1,
+      x: tree.x,
+      y,
+      z: tree.z,
+      vx: Math.cos(ang) * 1.5,
+      vy: 4.2,
+      vz: Math.sin(ang) * 1.5,
+      rotX: 0,
+      rotY: 0,
+      age: 0,
+      state: 'ground',
+      pullT: 0,
+      pullStartX: 0,
+      pullStartY: 0,
+      pullStartZ: 0,
+    });
+    this.events.push({ type: 'rare_dropped', itemId, x: tree.x, y, z: tree.z });
+  }
+
+  /** 원목에서 끊어진 토막 하나를 절단면 바깥쪽으로 튕겨냄 (누운 채 튀어 올라 빙글 돌며 세워져 착지) */
   _launchLogRound(trunk, x, z, dir) {
     const species = trunk.species || 'pine';
     const c = Math.cos(trunk.rotY);
@@ -1951,7 +2028,7 @@ export class GameController {
     const side = (p.x - trunk.x) * -s + (p.z - trunk.z) * c > 0 ? -1 : 1;
     const { roundBuckSpeedMin, roundBuckSpeedMax, roundBuckUpVelMin, roundBuckUpVelMax } = BALANCE.chop;
     const lateral = side * (roundBuckSpeedMin + Math.random() * (roundBuckSpeedMax - roundBuckSpeedMin));
-    const axial = dir * 0.9;
+    const axial = dir * BALANCE.chop.roundBuckAxialSpeed;
     const roundHp = getRoundMaxHp(trunk.tier, trunk.isGoldenGiant, this.state.world.unlockedZone, species);
     this.state.entities.rounds.push({
       id: this.nextEntityId++,
@@ -1961,8 +2038,8 @@ export class GameController {
       vx: -s * lateral + c * axial,
       vy: roundBuckUpVelMin + Math.random() * (roundBuckUpVelMax - roundBuckUpVelMin),
       vz: c * lateral + s * axial,
-      layYaw: trunk.rotY,
-      rollAngle: Math.PI * 0.5,
+      layYaw: trunk.rotY + (dir < 0 ? Math.PI : 0), // 날아가는 쪽으로 구르도록
+      rollAngle: BALANCE.chop.bucking.roundSpinRad,
       rollSpeed: 0,
       tier: trunk.tier,
       species,
@@ -2440,6 +2517,7 @@ export class GameController {
         totalThrowDur
       );
       this.state.hearth.fireboxWasOpen = true;
+      this._useKindling();
 
       batch.forEach((piece, idx) => {
         const delayFactor = (idx * BALANCE.hearth.tossIntervalSec) / 0.28;
@@ -2673,6 +2751,26 @@ export class GameController {
     }
 
     return null;
+  }
+
+  /** 지금 장작을 넣으면 함께 들어갈 특수 아이템 (같은 효과가 이미 타는 중이면 아껴둠) */
+  _getReadyKindling() {
+    return Object.keys(BALANCE.rareItems).filter((id) => {
+      const { kindling } = BALANCE.rareItems[id];
+      return kindling && this.state.rareItems[id] > 0 && this.state.hearth[kindling.timer] <= 0;
+    });
+  }
+
+  _useKindling() {
+    const { hearth, rareItems } = this.state;
+    const { maxFuel } = getHearthStageSpec(hearth.stage);
+    for (const itemId of this._getReadyKindling()) {
+      const { kindling } = BALANCE.rareItems[itemId];
+      rareItems[itemId] -= 1;
+      hearth[kindling.timer] = kindling.durationSec;
+      hearth.currentFuel = Math.min(maxFuel, hearth.currentFuel + maxFuel * kindling.fuelRatio);
+      this.events.push({ type: 'kindling_used', itemId });
+    }
   }
 
   _stokePieceIntoHearth(piece) {
@@ -3057,6 +3155,8 @@ export class GameController {
             hitFlash: 0,
           });
           this.events.push({ type: 'trunk_spawned', x: tx, z: tz });
+          const rareDrop = getTreeRareDrop(tree);
+          if (rareDrop) this._dropRareLoot(tree, rareDrop);
 
           // 나무가 지면에 닿는 순간 도미노 충격 판정 & 착지 눈보라 이벤트
           const impactX = tree.x + fCos * 2.4;
@@ -3095,6 +3195,7 @@ export class GameController {
               this.events.push({
                 type: 'axe_hit',
                 kind: 'tree',
+                species: other.species,
                 domino: true,
                 hitDir: other.hitDir,
                 damageRatio: 1 - other.hp / Math.max(1, other.maxHp),
@@ -3124,8 +3225,9 @@ export class GameController {
         }
         const snowAtTree = this.snowGrid.getDepthAtWorld(tree.x, tree.z);
         if (snowAtTree < 0.55) {
-          tree.regrowProgress = Math.min(1, (tree.regrowProgress || 0) + clampedDt / regrowInterval);
-          tree.regrowTimer = Math.max(0, regrowInterval * (1 - tree.regrowProgress));
+          const regrowSec = regrowInterval * (getTreeSpeciesSpec(tree.species).regrowTimeMult || 1);
+          tree.regrowProgress = Math.min(1, (tree.regrowProgress || 0) + clampedDt / regrowSec);
+          tree.regrowTimer = Math.max(0, regrowSec * (1 - tree.regrowProgress));
           if (tree.regrowProgress >= 1) {
             const species = tree.species || 'pine';
             const maxStumpHp = getStumpMaxHp(tree.tier, tree.isGoldenGiant, species);
@@ -3155,7 +3257,7 @@ export class GameController {
         round.z = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, round.z + (round.vz || 0) * clampedDt));
         round.y = (round.y ?? groundY) + round.vy * clampedDt;
         round.rollAngle = round.layYaw != null
-          ? Math.max(0, round.rollAngle - clampedDt * 3.6)
+          ? Math.max(0, round.rollAngle - clampedDt * BALANCE.chop.bucking.roundSpinRadPerSec)
           : (round.rollAngle || 0) + (round.rollSpeed || 0) * clampedDt;
 
         const nextGy = getGroundElevation(round.x, round.z);
@@ -3172,6 +3274,7 @@ export class GameController {
             round.vx = 0;
             round.vz = 0;
             round.rollSpeed = 0;
+            if (round.layYaw != null) round.rollAngle = 0;
           }
         }
       }
@@ -3297,7 +3400,10 @@ export class GameController {
         sh.pullT += clampedDt / BALANCE.chop.autoCollectPullDurationSec;
         if (sh.pullT >= 1) {
           shards.splice(i, 1);
-          if (sh.amount > 0) {
+          if (sh.propType === 'rare') {
+            this.state.rareItems[sh.itemId] += sh.amount;
+            this.events.push({ type: 'rare_collected', itemId: sh.itemId, amount: sh.amount });
+          } else if (sh.amount > 0) {
             if (sh.propType === 'stone') {
               this.state.hearth.yardStonesCollected += sh.amount;
             } else if (sh.propType === 'scrap') {
@@ -3318,7 +3424,8 @@ export class GameController {
       }
 
       sh.age += clampedDt;
-      const groundY = getGroundElevation(sh.x, sh.z) + 0.12;
+      const isRare = sh.propType === 'rare';
+      const groundY = isRare ? this._getTrunkSurfaceY(sh) + 0.2 : getGroundElevation(sh.x, sh.z) + 0.12;
       if (sh.y > groundY || Math.abs(sh.vy) > 0.05) {
         sh.vy -= 14.0 * clampedDt;
         sh.x += sh.vx * clampedDt;
@@ -3340,7 +3447,7 @@ export class GameController {
         }
       }
 
-      if (sh.age >= BALANCE.chop.pickupDelaySec) {
+      if (sh.age >= (isRare ? BALANCE.rareLootHoldSec : BALANCE.chop.pickupDelaySec)) {
         const dPlayer = Math.hypot(sh.x - p.x, sh.z - p.z);
         if (dPlayer <= shardPullRadius) {
           sh.state = 'pulling';
@@ -3362,7 +3469,10 @@ export class GameController {
       }
     }
     const stageSpec = getHearthStageSpec(hearth.stage);
-    hearth.currentFuel = Math.max(0, hearth.currentFuel - getFuelBurnRate(hearth.stage) * clampedDt);
+    const kindlingMods = getKindlingModifiers(hearth);
+    hearth.currentFuel = Math.max(0, hearth.currentFuel - getFuelBurnRate(hearth.stage) * kindlingMods.burnMult * clampedDt);
+    hearth.igniteTimer = Math.max(0, hearth.igniteTimer - clampedDt);
+    hearth.tinderTimer = Math.max(0, hearth.tinderTimer - clampedDt);
 
     const isWaveActive = hearth.heatWaveTimer > 0;
     if (isWaveActive) {
@@ -3416,7 +3526,7 @@ export class GameController {
       hearth.stokePulseTimer
     );
     const waveMult = isWaveActive ? stageSpec.waveMult : 1.0;
-    const bellowsMult = getBellowsMeltMultiplier(hearth.bellowsTimer);
+    const bellowsMult = getBellowsMeltMultiplier(hearth.bellowsTimer) * kindlingMods.meltMult;
 
     this.snowGrid.applyHeatMelt(
       clampedDt,
@@ -3578,6 +3688,7 @@ export class GameController {
         ...fresh,
         ...parsed.state,
         resources: { ...fresh.resources, ...parsed.state.resources },
+        rareItems: { ...fresh.rareItems, ...parsed.state.rareItems },
         player: { ...fresh.player, ...parsed.state.player },
         hearth: { ...fresh.hearth, ...parsed.state.hearth },
         entities: { ...fresh.entities, ...parsed.state.entities },
@@ -3602,7 +3713,16 @@ export class GameController {
           pr.maxHp = BALANCE.chop.stoneNodeHp;
         }
       }
+      // 불러온 엔티티와 새로 생기는 엔티티의 id가 겹치지 않게 함
+      const savedIds = Object.values(this.state.entities).flat().map((e) => e.id || 0);
+      this.nextEntityId = Math.max(this.nextEntityId, ...savedIds.map((id) => id + 1));
       const templateTrees = createInitialEntities(this.state.world.unlockedZone).trees;
+      // 희귀 수종이 없던 시절의 세이브에는 희귀 나무를 새로 심음
+      for (const tpl of templateTrees) {
+        if (!getTreeSpeciesSpec(tpl.species).rare) continue;
+        if (this.state.entities.trees.some((t) => Math.hypot(t.x - tpl.x, t.z - tpl.z) <= 0.6)) continue;
+        this.state.entities.trees.push({ ...tpl, id: this.nextEntityId++ });
+      }
       const fallbackSpeciesPool = ['pine', 'birch', 'oak', 'deadwood'];
       this.state.entities.trees.forEach((tree, idx) => {
         if (!tree.species) {

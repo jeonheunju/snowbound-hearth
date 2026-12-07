@@ -101,7 +101,6 @@ export const BALANCE = Object.freeze({
         baseChance: 0.22,       // P_base
         immuneTier: 3,          // T_immune (이 티어부터 박히지 않음)
         maxChance: 0.55,        // P_max
-        hardnessPerTier: 0.15,
         goldenHardnessMult: 1.2,
         cooldownHits: 2,        // 한 번 박힌 뒤 다시 박히지 않는 타격 수
         baseReleaseSec: 0.75,   // D_base
@@ -146,48 +145,65 @@ export const BALANCE = Object.freeze({
     dominoReach: 5.6,
     dominoWidth: 2.1,
     dominoImpactRadius: 2.6,
-    roundBuckSpeedMin: 1.15,
-    roundBuckSpeedMax: 1.85,
-    roundBuckUpVelMin: 2.4,
-    roundBuckUpVelMax: 3.2,
-    roundBounceRestitution: 0.42,
+    bucking: {
+      sideAngleDeg: 45,   // 시선과 원목 축의 각도가 이 값 이상이면 측면 접근 (사선 V-컷)
+      cutTiltDeg: 45,     // 사선 V-컷 날 기울기
+      roundSpinRad: Math.PI * 1.5, // 잘린 토막이 세워지며 착지할 때까지 도는 각도
+      roundSpinRadPerSec: 8.4,
+    },
+    roundBuckSpeedMin: 0.8, // 플레이어 반대쪽(옆)으로 밀리는 속도
+    roundBuckSpeedMax: 1.2,
+    roundBuckAxialSpeed: 1.7, // 절단면 바깥쪽으로 튕기는 속도
+    roundBuckUpVelMin: 2.9,
+    roundBuckUpVelMax: 3.6,
+    roundBounceRestitution: 0.46,
     roundBounceFriction: 0.58,
   },
 
+  // hardness = H_tree (도끼 박힘 수식), recoilMult = 타격 반동, dustMult = 톱밥 양
+  // sound: rate = 녹음음 재생 속도, gain = 음량, bodyHz/bodySec/bodyGain = 저음 울림, layer = 수종 고유 소리
   treeSpecies: {
     pine: {
       id: 'pine',
       name: '소나무',
       tier2Name: '설산 침엽수',
       hpMult: 1.0,
+      hardness: 1.0,
       trunkHpMult: 1.0,
       roundHpMult: 1.0,
       baseRounds: 2,
-      roundTierGrowth: 0.5,
-      maxRounds: 4,
+      roundTierGrowth: 0,
+      maxRounds: 4, // 티어 4 = 거대 황금 고목 전용
       fuelMult: 1.0,
       splitEfficiency: 1.0,
       stumpHpMult: 1.0,
+      recoilMult: 1.0,
+      dustMult: 1.0,
+      sound: { rate: 1.0, gain: 1.0, bodyHz: 116, bodySec: 0.076, bodyGain: 0.24, layer: null },
     },
     birch: {
       id: 'birch',
       name: '자작나무',
-      tier2Name: '자작나무',
       hpMult: 0.65,
+      hardness: 0.5,
       trunkHpMult: 0.75,
       roundHpMult: 0.85,
       baseRounds: 1,
       roundTierGrowth: 1.0,
       maxRounds: 2,
-      fuelMult: 0.95,
+      fuelMult: 0.8,
       splitEfficiency: 1.15,
       stumpHpMult: 0.75,
+      recoilMult: 0.8,
+      dustMult: 0.8,
+      sound: { rate: 1.28, gain: 0.8, bodyHz: 165, bodySec: 0.05, bodyGain: 0.12, layer: 'rustle' },
+      drop: { item: 'birch_bark', chance: 0.35 },
     },
     oak: {
       id: 'oak',
       name: '굵은 참나무',
-      tier2Name: '굵은 참나무',
-      hpMult: 1.78,
+      hpMult: 1.8,
+      hardness: 1.6,
       trunkHpMult: 1.35,
       roundHpMult: 1.25,
       baseRounds: 3,
@@ -196,22 +212,88 @@ export const BALANCE = Object.freeze({
       fuelMult: 1.45,
       splitEfficiency: 0.9,
       stumpHpMult: 1.1,
+      recoilMult: 1.5,
+      dustMult: 0.9,
+      sound: { rate: 0.76, gain: 1.05, bodyHz: 84, bodySec: 0.17, bodyGain: 0.3, layer: 'boom' },
     },
     deadwood: {
       id: 'deadwood',
       name: '고사목',
-      tier2Name: '고사목',
       hpMult: 0.55,
+      hardness: 0.4,
       trunkHpMult: 0.65,
       roundHpMult: 0.6,
+      baseRounds: 1,
+      roundTierGrowth: 0,
+      maxRounds: 1,
+      fuelMult: 1.9,
+      splitEfficiency: 1.5,
+      stumpHpMult: 0.55,
+      recoilMult: 0.85,
+      dustMult: 2.6,
+      sound: { rate: 1.18, gain: 0.8, bodyHz: 140, bodySec: 0.05, bodyGain: 0.12, layer: 'crack' },
+      drop: { item: 'dry_tinder', chance: 0.35 },
+    },
+    charred: {
+      id: 'charred',
+      name: '벼락 맞은 탄화목',
+      rare: true,
+      hpMult: 1.5,
+      hardness: 1.3,
+      trunkHpMult: 1.2,
+      roundHpMult: 1.0,
       baseRounds: 2,
       roundTierGrowth: 0.5,
       maxRounds: 3,
-      fuelMult: 1.35,
-      splitEfficiency: 1.5,
-      stumpHpMult: 0.55,
+      fuelMult: 2.1,
+      splitEfficiency: 1.1,
+      stumpHpMult: 1.0,
+      regrowTimeMult: 6, // 일반 나무보다 다시 자라는 시간이 몇 배 긴지
+      recoilMult: 1.15,
+      dustMult: 0.6,
+      sound: { rate: 0.9, gain: 0.85, bodyHz: 104, bodySec: 0.09, bodyGain: 0.24, layer: 'ember' },
+      drop: { item: 'charred_core', chance: 1 },
+    },
+    ironwood: {
+      id: 'ironwood',
+      name: '서리 철목',
+      rare: true,
+      hpMult: 2.8,
+      hardness: 2.4,
+      trunkHpMult: 1.8,
+      roundHpMult: 1.6,
+      baseRounds: 2,
+      roundTierGrowth: 0.5,
+      maxRounds: 3,
+      fuelMult: 1.7,
+      splitEfficiency: 0.85,
+      stumpHpMult: 1.5,
+      regrowTimeMult: 12,
+      recoilMult: 1.7,
+      dustMult: 0.4,
+      sound: { rate: 0.85, gain: 0.5, bodyHz: 96, bodySec: 0.08, bodyGain: 0.2, layer: 'metal' },
+      drop: { item: 'ironwood_core', chance: 1 },
     },
   },
+
+  // 나무에서 떨어지는 특수·한정 아이템. kindling이 있으면 [E]로 장작을 넣을 때 한 개씩 함께 투입됨
+  rareItems: {
+    birch_bark: {
+      name: '자작나무 껍질',
+      color: '#f3e3c3',
+      desc: '장작과 함께 넣으면 불이 확 붙어 연료 +15%, 6초간 해빙 1.6배',
+      kindling: { timer: 'igniteTimer', durationSec: 6, fuelRatio: 0.15, meltMult: 1.6, burnMult: 1 },
+    },
+    dry_tinder: {
+      name: '마른 불쏘시개',
+      color: '#ffb35c',
+      desc: '장작과 함께 넣으면 30초간 연료 소모 절반',
+      kindling: { timer: 'tinderTimer', durationSec: 30, fuelRatio: 0, meltMult: 1, burnMult: 0.5 },
+    },
+    charred_core: { name: '천연 탄화 심재', color: '#ff5a36', desc: '벼락 맞은 탄화목의 한정 재료 (사용처 준비 중)' },
+    ironwood_core: { name: '철목 심재', color: '#8fd4ff', desc: '서리 철목의 한정 재료 (사용처 준비 중)' },
+  },
+  rareLootHoldSec: 1.1, // 바닥에서 빛나다가 끌려오기 시작할 때까지
 
   hearth: {
     minResidualRatio: 0.35,
@@ -641,12 +723,38 @@ export function getTreeNotchY(tree) {
   return tree.notchY ?? BALANCE.chop.treeNotchHeight;
 }
 
-/** H_tree: 단단한(HP 배율이 높은) 수종·높은 티어일수록 도끼가 잘 박힘 */
-export function getTreeHardness(tier = 1, species = 'pine', isGoldenGiant = false) {
-  const { hardnessPerTier, goldenHardnessMult } = BALANCE.chop.felling.stick;
-  return Math.sqrt(getTreeSpeciesSpec(species).hpMult)
-    * (1 + hardnessPerTier * (tier - 1))
-    * (isGoldenGiant ? goldenHardnessMult : 1);
+/** H_tree: 수종별 경도 (거대 황금 고목은 추가 배율) */
+export function getTreeHardness(species = 'pine', isGoldenGiant = false) {
+  return getTreeSpeciesSpec(species).hardness * (isGoldenGiant ? BALANCE.chop.felling.stick.goldenHardnessMult : 1);
+}
+
+/** 나무를 쓰러뜨렸을 때 떨어지는 특수 아이템 id (없으면 null) */
+export function getTreeRareDrop(tree, roll = Math.random()) {
+  const drop = tree.isGoldenGiant ? null : getTreeSpeciesSpec(tree.species).drop;
+  return drop && roll < drop.chance ? drop.item : null;
+}
+
+/** 화로에 투입된 껍질·불쏘시개가 타는 동안의 해빙/연료 소모 배율 */
+export function getKindlingModifiers(hearth) {
+  let meltMult = 1;
+  let burnMult = 1;
+  for (const { kindling } of Object.values(BALANCE.rareItems)) {
+    if (!kindling || !(hearth[kindling.timer] > 0)) continue;
+    meltMult *= kindling.meltMult;
+    burnMult *= kindling.burnMult;
+  }
+  return { meltMult, burnMult };
+}
+
+/**
+ * 원목 토막내기 모션 3분기.
+ * cleave: 이번 타격으로 끊어짐 -> 수직 일도양단 / straight: 원목과 나란히 접근 -> 중앙 수직 내려찍기
+ * vcut: 측면 접근 -> 사선 교차 (side 1 = 좌상단에서 우하단, -1 = 우상단에서 좌하단)
+ */
+export function getTrunkCutMotion({ damage, remainingHp, absDot, cutHitIndex = 0 }) {
+  if (damage >= remainingHp) return { motion: 'cleave', side: 0 };
+  if (absDot > Math.cos((BALANCE.chop.bucking.sideAngleDeg * Math.PI) / 180) + 1e-9) return { motion: 'straight', side: 0 };
+  return { motion: 'vcut', side: cutHitIndex % 2 === 0 ? 1 : -1 };
 }
 
 /** clamp(P_base * max(0, 1 - axeTier / T_immune) * H_tree, 0, P_max) */

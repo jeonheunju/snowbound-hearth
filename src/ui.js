@@ -20,15 +20,25 @@ import {
   getAutoWedgePeriod,
   getMinigameComboMult,
   getBellowsMeltMultiplier,
-} from './data/balance.js?v=17';
+} from './data/balance.js?v=18';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=17';
-import { audio } from './audio.js?v=17';
+} from './data/upgrades.js?v=18';
+import { audio } from './audio.js?v=18';
+
+// 특수 아이템 아이콘 (viewBox 20x20)
+const RARE_ITEM_ICONS = {
+  birch_bark: 'M4 3c4 2 8 2 12 0v14c-4-2-8-2-12 0V3zm3 4v1.4h4V7H7zm3 4v1.4h4V11h-4z',
+  dry_tinder: 'M3 15L15 3l2 1.6L5 17l-2-2zm1-9l1.8-1.6L16 15l-1.6 1.8L4 6zm5-4h2v16H9V2z',
+  charred_core: 'M10 1l6 5 1 8-7 5-7-5 1-8 6-5zm1 4l-4 6h3l-1 4 4-6h-3l1-4z',
+  ironwood_core: 'M10 1l8 5v8l-8 5-8-5V6l8-5zm0 4L6 7.5v5L10 15l4-2.5v-5L10 5z',
+};
+const rareItemIcon = (id) =>
+  `<svg viewBox="0 0 20 20" width="18" height="18" fill="${BALANCE.rareItems[id].color}" fill-rule="evenodd" aria-hidden="true"><path d="${RARE_ITEM_ICONS[id]}"/></svg>`;
 
 const UPGRADE_ICONS = Object.freeze({
   axe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-4 4-6-6 4-4z"/><path d="M10 10L4 20"/><path d="M14 4l2-2"/></svg>',
@@ -100,6 +110,8 @@ export class GameUI {
     this.elTabList = document.getElementById('drawer-tabs');
     this.elRebuildCard = document.getElementById('drawer-rebuild-card');
     this.elSmeltCard = document.getElementById('drawer-smelt-card');
+    this.elDrawerRareStrip = document.getElementById('drawer-rare-strip');
+    this.elRareItems = document.getElementById('hud-rare-items');
     this.elDrawerRelicStrip = document.getElementById('drawer-relic-strip');
     this.elUpgradeList = document.getElementById('drawer-upgrade-list');
 
@@ -406,6 +418,11 @@ export class GameUI {
         this.spawnBanner(`보급 보너스 · 황금 송진 +${ev.amount} / 강철 +10`, true);
       }
       if (this.drawerOpen) this.renderDrawer();
+    } else if (ev.type === 'rare_collected') {
+      this.spawnBanner(`${BALANCE.rareItems[ev.itemId].name} +${ev.amount}`, true);
+      if (this.drawerOpen) this.renderDrawer();
+    } else if (ev.type === 'kindling_used') {
+      this.spawnBanner(ev.itemId === 'birch_bark' ? '자작나무 껍질 점화! 불길이 확 치솟습니다' : '마른 불쏘시개 투입! 연료가 천천히 탑니다', true);
     } else if (ev.type === 'steel_smelted') {
       this.spawnBanner(`강철 주괴 +${ev.count} 제련 완료!`, true);
       if (this.drawerOpen) this.renderDrawer();
@@ -648,6 +665,19 @@ export class GameUI {
       }
     }
 
+    if (this.elDrawerRareStrip) {
+      this.elDrawerRareStrip.innerHTML = Object.entries(BALANCE.rareItems)
+        .map(([id, item]) => {
+          const count = state.rareItems[id];
+          return `<div class="rare-slot${count > 0 ? ' is-owned' : ''}" style="--item-color: ${item.color}" title="${item.desc}">
+            ${rareItemIcon(id)}
+            <div><strong>${item.name}</strong><small>${item.desc}</small></div>
+            <b>${count}</b>
+          </div>`;
+        })
+        .join('');
+    }
+
     if (this.elDrawerRelicStrip) {
       const owned = state.relics || [];
       if (owned.length > 0) {
@@ -747,6 +777,14 @@ export class GameUI {
         : `${scrap}`;
     }
     if (this.elResin) this.elResin.textContent = Math.floor(state.resources.resin).toLocaleString();
+    const rareKey = Object.values(state.rareItems).join();
+    if (this.elRareItems && rareKey !== this._lastRareKey) {
+      this._lastRareKey = rareKey;
+      this.elRareItems.innerHTML = Object.entries(state.rareItems)
+        .filter(([, count]) => count > 0)
+        .map(([id, count]) => `<span class="rare-chip" title="${BALANCE.rareItems[id].name}">${rareItemIcon(id)}${count}</span>`)
+        .join('');
+    }
 
     // 2. 중앙 크로스헤어 & 컨텍스트 프롬프트 + 탑뷰 미니게임 가이드 + 깊은 눈벽 차단 힌트
     const target = p.targetInfo;
@@ -858,7 +896,9 @@ export class GameUI {
     }
     if (this.elHearthStats) {
       const overburnTag = isOverburn ? ` · 백열 ${bellowsTimer.toFixed(1)}s (2.0x)` : '';
-      this.elHearthStats.textContent = `반경 ${rTotal.toFixed(1)}m · 화력 ${pTotal.toFixed(1)}${overburnTag}`;
+      const igniteTag = state.hearth.igniteTimer > 0 ? ` · 점화 ${Math.ceil(state.hearth.igniteTimer)}s` : '';
+      const tinderTag = state.hearth.tinderTimer > 0 ? ` · 연료 절약 ${Math.ceil(state.hearth.tinderTimer)}s` : '';
+      this.elHearthStats.textContent = `반경 ${rTotal.toFixed(1)}m · 화력 ${pTotal.toFixed(1)}${overburnTag}${igniteTag}${tinderTag}`;
     }
     if (this.elFuelFill) {
       const fRatio = Math.min(100, (state.hearth.currentFuel / stageSpec.maxFuel) * 100);

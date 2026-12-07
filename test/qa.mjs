@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=16';
+import { GameController } from '../src/game.js?v=18';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -19,6 +19,10 @@ import {
   getSnowMeltRateAtDistance,
   getBellowsMeltMultiplier,
   getHearthStageSpec,
+  getTrunkCutMotion,
+  getTreeHardness,
+  getTreeRareDrop,
+  getKindlingModifiers,
   getSmeltRecipe,
   getTreeMaxHp,
   getRoundsPerTrunk,
@@ -32,9 +36,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=16';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=16';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=16';
+} from '../src/data/balance.js?v=18';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=18';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=18';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -344,7 +348,7 @@ function runQA() {
   // ==================== MILESTONE 2 v2 CHECKS ====================
 
   // 8. Zone 1~4 월드 엔티티 밀도 · 안전 반경(9.5m) · 나무 간격(4.0m) · Zone 1~3 고철 20+ 검증
-  assert.equal(st.entities.trees.length, 36, '36 trees across Zones 1-4');
+  assert.equal(st.entities.trees.length, 40, '36 common + 4 rare trees across Zones 1-4');
   for (const t of st.entities.trees) {
     const dist = Math.hypot(t.x - WORLD.hearthPos.x, t.z - WORLD.hearthPos.z);
     assert.ok(dist >= WORLD.yardSafeRadius, `Tree #${t.id} outside yard safe radius >= ${WORLD.yardSafeRadius}m (got ${dist.toFixed(2)}m)`);
@@ -536,7 +540,7 @@ function runQA() {
   // 18. M2.6/M2.7 수식/물리/프롬프트/펄스 검증
   // 18-a. 4종 수종 나무 체력 대폭 상향 & 거대 황금 고목 Zone 연동 체력 수식 검증
   assert.equal(getTreeMaxHp(1, false, 1, 'pine'), 90, 'T=1 pine tree HP is 90 (9 hits)');
-  assert.equal(getTreeMaxHp(1, false, 1, 'oak'), 160, 'T=1 oak tree HP is 160 (16 hits)');
+  assert.equal(getTreeMaxHp(1, false, 1, 'oak'), 162, 'T=1 oak tree HP is 162 (17 hits)');
   assert.equal(getTreeMaxHp(1, false, 1, 'birch'), 59, 'T=1 birch tree HP is 59 (6 hits)');
   assert.equal(getTreeMaxHp(1, false, 1, 'deadwood'), 50, 'T=1 deadwood tree HP is 50 (5 hits)');
   const goldenZ1TreeHp = getTreeMaxHp(4, true, 1, 'pine');
@@ -1035,6 +1039,76 @@ function runQA() {
     swingAndImpact(game);
   }
   assert.equal(game.state.entities.rounds.length, 4, 'Cutting every line yields all 4 rounds');
+
+  // 23-d2. M2.8 Step 2: 원목 모션 3분기, 특수 드랍·투입, 희귀 나무 세이브 호환
+  const sideDot = Math.cos(Math.PI / 4);
+  assert.equal(getTrunkCutMotion({ damage: 10, remainingHp: 10, absDot: 0 }).motion, 'cleave', 'One-shot cleaves from any position');
+  assert.equal(getTrunkCutMotion({ damage: 10, remainingHp: 11, absDot: 1 }).motion, 'straight');
+  assert.equal(getTrunkCutMotion({ damage: 10, remainingHp: 11, absDot: sideDot }).motion, 'vcut', '45 degrees counts as side approach');
+  assert.deepEqual([0, 1, 2].map((i) => getTrunkCutMotion({ damage: 1, remainingHp: 9, absDot: 0, cutHitIndex: i }).side), [1, -1, 1]);
+  assert.deepEqual(
+    ['birch', 'pine', 'deadwood', 'oak', 'charred', 'ironwood'].map((sp) => getTreeHardness(sp)),
+    [0.5, 1, 0.4, 1.6, 1.3, 2.4],
+    'Species hardness'
+  );
+  assert.equal(getTreeRareDrop({ species: 'birch' }, 0.34), 'birch_bark');
+  assert.equal(getTreeRareDrop({ species: 'birch' }, 0.36), null);
+  assert.equal(getTreeRareDrop({ species: 'ironwood' }, 0.999), 'ironwood_core', 'Rare species always drop');
+  assert.equal(getTreeRareDrop({ species: 'pine' }, 0), null);
+
+  game.resetStorage();
+  const bp = game.state.player;
+  const bx = WORLD.blockPos.x - 2.0;
+  const bz = WORLD.blockPos.z + 2.4;
+  game.state.entities.trunks = [
+    { id: game.nextEntityId++, x: bx, z: bz, rotY: 0, tier: 1, species: 'pine', isGoldenGiant: false, roundsLeft: 2, length: 2.35, cutDamage: [], maxHp: 25 },
+  ];
+  const motions = [];
+  for (let i = 0; i < 3; i++) {
+    bp.x = bx;
+    bp.z = bz + 1.4;
+    lookAt(game, bx, bz, surfaceY(game, bx, bz) + 0.4);
+    bp.swingCooldown = 0;
+    game.consumeEvents();
+    assert.ok(game.performPrimarySwing()?.pending);
+    motions.push(game.consumeEvents().find((e) => e.type === 'axe_swing_start').cut);
+    let guard = 0;
+    while (bp.pendingSwing && guard++ < 60) stepSim(game, 1 / 60);
+  }
+  assert.deepEqual(motions.map((m) => `${m.motion}${m.side}`), ['vcut1', 'vcut-1', 'cleave0'], 'Side approach alternates then cleaves');
+  assert.equal(game.state.entities.trunks.length, 0);
+  assert.equal(bp.axeStuck, null, 'Bucking never sticks');
+
+  const rareTree = game.state.entities.trees.find((t) => t.species === 'charred');
+  bp.x = rareTree.x + 1.6;
+  bp.z = rareTree.z;
+  Object.assign(rareTree, { state: 'falling', fallProgress: 0.99, fallHoldSec: 0, fallDir: Math.PI });
+  stepSim(game, 0.5);
+  assert.equal(game.state.entities.mineralShards.filter((s) => s.itemId === 'charred_core').length, 1, 'Core pops out as ground loot');
+  assert.equal(game.state.rareItems.charred_core, 0);
+  stepSim(game, 1.5);
+  assert.equal(game.state.rareItems.charred_core, 1, 'Core collected into rareItems');
+
+  game.state.rareItems.birch_bark = 2;
+  game.state.rareItems.dry_tinder = 1;
+  game.state.hearth.currentFuel = 20;
+  game._useKindling();
+  game._useKindling();
+  assert.deepEqual([game.state.rareItems.birch_bark, game.state.rareItems.dry_tinder], [1, 0], 'Active boost is not wasted');
+  assert.ok(Math.abs(game.state.hearth.currentFuel - (20 + getHearthStageSpec(1).maxFuel * 0.15)) < 1e-9, 'Bark ignites instantly');
+  assert.deepEqual(getKindlingModifiers(game.state.hearth), { meltMult: 1.6, burnMult: 0.5 });
+
+  game.saveToStorage();
+  const oldSave = JSON.parse(globalThis.localStorage.getItem('snowbound_hearth_save_v2'));
+  delete oldSave.state.rareItems;
+  oldSave.state.entities.trees = oldSave.state.entities.trees.filter((t) => t.species !== 'charred' && t.species !== 'ironwood');
+  globalThis.localStorage.setItem('snowbound_hearth_save_v2', JSON.stringify(oldSave));
+  const upgraded = new GameController();
+  assert.equal(upgraded.loadFromStorage(), true);
+  assert.equal(upgraded.state.entities.trees.length, 40, 'Rare trees planted into older saves');
+  assert.equal(upgraded.state.rareItems.ironwood_core, 0);
+  const allIds = Object.values(upgraded.state.entities).flat().map((e) => e.id);
+  assert.ok(!allIds.includes(upgraded.nextEntityId) && upgraded.nextEntityId > Math.max(...allIds), 'New ids never collide with saved ids');
 
   // 23-e. M2.8 Step 1: 벌목 박힘 수식·안전장치·비틀어 뽑기·교차 베기·전조
   const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} vs ${b}`);

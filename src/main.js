@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=17';
-import { GameRenderer } from './render.js?v=17';
-import { GameUI } from './ui.js?v=17';
-import { audio } from './audio.js?v=17';
-import { PLAYER } from './config.js?v=17';
-import { getImpactHitstopSec } from './data/balance.js?v=17';
+import { GameController } from './game.js?v=18';
+import { GameRenderer } from './render.js?v=18';
+import { GameUI } from './ui.js?v=18';
+import { audio } from './audio.js?v=18';
+import { PLAYER } from './config.js?v=18';
+import { getImpactHitstopSec } from './data/balance.js?v=18';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -278,7 +278,7 @@ function animate(now) {
     } else if (ev.type === 'prop_broken') {
       audio.playMineralStrike(ev.propType, true);
     } else if (ev.type === 'tree_falling') {
-      audio.playThud({ kind: 'tree', damageRatio: 1, axeTier: ev.axeTier });
+      audio.playThud({ kind: 'tree', species: ev.species, damageRatio: 1, axeTier: ev.axeTier });
       if (ev.fibersSnapped) audio.playFiberSnap();
     } else if (ev.type === 'tree_creak') {
       audio.playTreeCreak();
@@ -302,6 +302,10 @@ function animate(now) {
     } else if (ev.type === 'wood_landed') {
       const p = game.state.player;
       audio.playWoodLanded({ speed: ev.speed, heavy: ev.heavy, distance: Math.hypot(ev.x - p.x, ev.z - p.z) });
+    } else if (ev.type === 'rare_collected') {
+      audio.playRarePickup();
+    } else if (ev.type === 'kindling_used') {
+      audio.playStokeFire(true);
     } else if (ev.type === 'pickup') {
       audio.playPickup();
     } else if (ev.type === 'drop') {

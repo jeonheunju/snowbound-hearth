@@ -3,6 +3,8 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 4)
  */
 
+import { getTreeSpeciesSpec } from './data/balance.js?v=18';
+
 // 실제 녹음 효과음 (assets/sfx/<이름><번호>.wav). 로드 전이거나 실패하면 기존 합성음으로 재생
 const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, clatter: 4, thump: 3 };
 
@@ -548,21 +550,27 @@ class SoundEngine {
     const now = this.ctx.currentTime;
     const { pitch: jitter } = this._nextVariation('thud', 0.16);
     const tierBoost = 1 + Math.min(3, opts.axeTier || 0) * 0.09;
-    const sampled = this._playSample(opts.kind === 'tree' ? 'tree' : 'log', opts.kind === 'tree' ? 1 : 0.8);
+    const sound = getTreeSpeciesSpec(opts.species).sound;
+    const sampled = this._playSample(
+      opts.kind === 'tree' ? 'tree' : 'log',
+      (opts.kind === 'tree' ? 1 : 0.8) * sound.gain,
+      sound.rate
+    );
+    this._playSpeciesLayer(sound.layer);
     if (sampled && opts.kind === 'tree' && opts.damageRatio >= 1) this._playSample('break', 0.7);
 
     // [레이어 1] 묵직한 저음 ('쿵')
     const osc = this.ctx.createOscillator();
     const oGain = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(116 * jitter, now);
-    osc.frequency.exponentialRampToValueAtTime(44, now + 0.068);
-    oGain.gain.setValueAtTime(0.24 * tierBoost, now);
-    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.076);
+    osc.frequency.setValueAtTime(sound.bodyHz * jitter, now);
+    osc.frequency.exponentialRampToValueAtTime(sound.bodyHz * 0.38, now + sound.bodySec * 0.9);
+    oGain.gain.setValueAtTime(sound.bodyGain * tierBoost, now);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + sound.bodySec);
     osc.connect(oGain);
     oGain.connect(this.sfxBus || this.masterGain);
     osc.start(now);
-    osc.stop(now + 0.082);
+    osc.stop(now + sound.bodySec + 0.006);
     if (sampled) return;
 
     if (this.brownNoiseBuffer) {
@@ -867,6 +875,67 @@ class SoundEngine {
     bp.connect(gain);
     gain.connect(this.sfxBus);
     src.start(at, Math.random() * 0.5, dur + 0.01);
+  }
+
+  /** 기본 타격음 위에 얹는 수종 고유 소리 */
+  _playSpeciesLayer(layer) {
+    if (!layer || !this.whiteNoiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const j = 0.94 + Math.random() * 0.12;
+    if (layer === 'rustle') {
+      // 자작나무: 가벼운 '탁' + 얇은 껍질 바스락
+      this._noiseBurst({ at: now, dur: 0.028, vol: 0.2, from: 2900 * j, q: 2.4 });
+      for (const delay of [0.03, 0.062, 0.1]) {
+        this._noiseBurst({ at: now + delay, dur: 0.035, vol: 0.075, from: 6200 * j, to: 4400, q: 1 });
+      }
+    } else if (layer === 'crack') {
+      // 고사목: 마른 고역 파열 '쩌적!'
+      [0, 0.022, 0.05, 0.066].forEach((delay, i) => {
+        this._noiseBurst({ at: now + delay, dur: 0.03, vol: 0.34 - i * 0.05, from: (2600 + i * 620) * j, q: 3.4 });
+      });
+    } else if (layer === 'boom') {
+      // 참나무: 속이 꽉 찬 '텅-'
+      this._playSample('thump', 0.42, 0.7);
+    } else if (layer === 'ember') {
+      // 탄화목: 숯이 바스러지는 '퍼석' + 불티 튀는 소리
+      this._noiseBurst({ at: now, dur: 0.13, vol: 0.3, from: 1500 * j, to: 420, q: 0.8 });
+      for (const delay of [0.05, 0.09, 0.16]) {
+        this._noiseBurst({ at: now + delay, dur: 0.012, vol: 0.2, from: 4800 * j, q: 4 });
+      }
+    } else if (layer === 'metal') {
+      // 철목: 쇠를 때린 듯 길게 우는 '깡-'
+      [[1, 0.13, 0.62], [1.58, 0.1, 0.45], [2.41, 0.08, 0.3], [3.63, 0.05, 0.16]].forEach(([ratio, vol, dur]) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.frequency.value = 1080 * ratio * j;
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(gain);
+        gain.connect(this.sfxBus);
+        osc.start(now);
+        osc.stop(now + dur);
+      });
+      this._noiseBurst({ at: now, dur: 0.02, vol: 0.3, from: 5200, q: 1.2 });
+    }
+  }
+
+  /** 특수 아이템 회수: 맑은 두 음 */
+  playRarePickup() {
+    this.init();
+    if (!this.ctx || this.muted) return;
+    [784, 1175].forEach((freq, i) => {
+      const at = this.ctx.currentTime + i * 0.09;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.16, at);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.4);
+      osc.connect(gain);
+      gain.connect(this.sfxBus);
+      osc.start(at);
+      osc.stop(at + 0.4);
+    });
   }
 
   /** 도끼가 깊이 박혀 멈추는 둔탁한 '억-!' */

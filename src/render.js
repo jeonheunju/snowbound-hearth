@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=17';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=18';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -18,10 +18,11 @@ import {
   getImpactHitstopSec,
   getTrunkCuts,
   getTreeNotchY,
+  getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
   evaluateBlockSwingAccuracy,
-} from './data/balance.js?v=17';
+} from './data/balance.js?v=18';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -77,6 +78,16 @@ export function createWedgeGeometry(pieceCount, radius = 0.42, height = 0.52) {
   geom.computeVertexNormals();
   return geom;
 }
+
+// 수종별 파편 색: 껍질 / 속살 / 톱밥
+const SPECIES_CHIPS = {
+  pine: [PALETTE.pineBark, PALETTE.woodInner, 0xf2d3a2],
+  birch: [PALETTE.birchBark, 0xe8cf9f, 0xf6e8cc],
+  oak: [PALETTE.oakBark, 0xb98350, 0xd9b07a],
+  deadwood: [PALETTE.deadwoodBark, 0xcdb894, 0xe6d8bb],
+  charred: [PALETTE.charredBark, 0x2c241e, 0x3d342d],
+  ironwood: [PALETTE.ironwoodBark, 0x8ba3b8, PALETTE.frostCrystal],
+};
 
 export class GameRenderer {
   constructor(canvas, game) {
@@ -1364,6 +1375,20 @@ export class GameRenderer {
     this.matBirchMark = this._matteMat(PALETTE.birchMarking, { roughness: 0.95 });
     this.matBarkOak = this._matteMat(PALETTE.oakBark, { roughness: 0.95 });
     this.matBarkDeadwood = this._matteMat(PALETTE.deadwoodBark, { roughness: 0.96 });
+    this.matBarkCharred = this._matteMat(PALETTE.charredBark, { roughness: 0.98 });
+    this.matCharredVein = new THREE.MeshBasicMaterial({ color: PALETTE.charredVein });
+    const metalBark = { roughness: 0.34, metalness: 0.45, emissive: 0x16222e, emissiveIntensity: 0.6 };
+    this.matBarkIronwood = this._matteMat(PALETTE.ironwoodBark, metalBark);
+    this.matTrunkMetal = this._matteMat(0xffffff, { ...metalBark, vertexColors: true, flatShading: true });
+    this.matIronwoodNeedles = this._matteMat(PALETTE.ironwoodNeedles, { roughness: 0.6, emissive: 0x14222c });
+    this.matFrost = this._matteMat(PALETTE.frostCrystal, {
+      roughness: 0.2,
+      emissive: PALETTE.frostCrystal,
+      emissiveIntensity: 0.35,
+      flatShading: true,
+    });
+    this.rareLootGeom = new THREE.OctahedronGeometry(0.15, 0);
+    this.rareBeamGeom = new THREE.CylinderGeometry(0.035, 0.09, 1.5, 8, 1, true).translate(0, 0.75, 0);
     this.matGoldenResinGlow = this._matteMat(PALETTE.goldenResin, {
       roughness: 0.35,
       emissive: PALETTE.goldenResin,
@@ -1410,6 +1435,13 @@ export class GameRenderer {
       this.matBirchMark,
       this.matBarkOak,
       this.matBarkDeadwood,
+      this.matBarkCharred,
+      this.matCharredVein,
+      this.matBarkIronwood,
+      this.matTrunkMetal,
+      this.matIronwoodNeedles,
+      this.matFrost,
+      this.matGuideRingAimed,
       this.matGoldenResinGlow,
       this.matPine,
       this.matPineAncient,
@@ -1437,6 +1469,8 @@ export class GameRenderer {
     if (sp === 'birch') return this.matBarkBirch;
     if (sp === 'oak') return this.matBarkOak;
     if (sp === 'deadwood') return this.matBarkDeadwood;
+    if (sp === 'charred') return this.matBarkCharred;
+    if (sp === 'ironwood') return this.matBarkIronwood;
     return this.matBark;
   }
 
@@ -1630,6 +1664,13 @@ export class GameRenderer {
       trunkTopR = 0.11 * scale;
       trunkBotR = 0.22 * scale;
       trunkH = 4.1 * scale;
+    } else if (species === 'charred') {
+      trunkTopR = 0.1 * scale;
+      trunkBotR = 0.26 * scale;
+      trunkH = 3.5 * scale;
+    } else if (species === 'ironwood') {
+      trunkTopR = 0.17 * scale;
+      trunkBotR = 0.28 * scale;
     }
 
     const trunkGeom = new THREE.CylinderGeometry(trunkTopR, trunkBotR, trunkH, 16, 14);
@@ -1657,7 +1698,7 @@ export class GameRenderer {
       trunkColors[i * 3 + 2] = barkColor.b;
     }
     trunkGeom.setAttribute('color', new THREE.BufferAttribute(trunkColors, 3));
-    const trunk = new THREE.Mesh(trunkGeom, this.matTrunkVertexColor);
+    const trunk = new THREE.Mesh(trunkGeom, species === 'ironwood' ? this.matTrunkMetal : this.matTrunkVertexColor);
     trunk.position.y = trunkH * 0.5;
     trunk.castShadow = true;
     trunk.userData.basePos = basePos;
@@ -1758,9 +1799,13 @@ export class GameRenderer {
         branch.castShadow = true;
         upperPivot.add(branch);
       }
+    } else if (species === 'charred') {
+      this._decorateCharredTree(root, upperPivot, { scale, trunkTopR, trunkBotR, trunkH });
     } else {
-      // Pine & 거대 황금 고목: 첫 침엽 콘 바닥이 항상 Y >= 3.1m 이상에 위치
-      const needleMat = tree.isGoldenGiant ? this.matPineAncient : this.matPine;
+      // Pine & 서리 철목 & 거대 황금 고목: 첫 침엽 콘 바닥이 항상 Y >= 3.1m 이상에 위치
+      const isIronwood = species === 'ironwood';
+      const needleMat = isIronwood ? this.matIronwoodNeedles : (tree.isGoldenGiant ? this.matPineAncient : this.matPine);
+      if (isIronwood) this._decorateIronwood(root, upperPivot, { trunkTopR, trunkBotR, trunkH });
       const tierLayers = tree.isGoldenGiant ? 4 : 3;
       const canopyBaseLocalY = Math.max(2.75, 2.48 * scale);
       for (let t = 0; t < tierLayers; t++) {
@@ -1772,7 +1817,7 @@ export class GameRenderer {
         cone.castShadow = true;
         upperPivot.add(cone);
 
-        const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.82, h * 0.42, 7), this.matSnowCap);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.82, h * 0.42, 7), isIronwood ? this.matFrost : this.matSnowCap);
         cap.position.y = coneY + h * 0.3;
         upperPivot.add(cap);
       }
@@ -1816,10 +1861,11 @@ export class GameRenderer {
     const sapStem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.45, 5), barkMat);
     sapStem.position.y = 0.22;
     const sapLeafMat = species === 'birch' ? this.matLeavesBirch : (species === 'oak' ? this.matLeavesOak : this.matPine);
-    const sapLeaves = species === 'deadwood'
+    const isBare = species === 'deadwood' || species === 'charred';
+    const sapLeaves = isBare
       ? new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.045, 0.35, 5), barkMat)
       : new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.75, 6), sapLeafMat);
-    sapLeaves.position.y = species === 'deadwood' ? 0.45 : 0.62;
+    sapLeaves.position.y = isBare ? 0.45 : 0.62;
     saplingPivot.add(sapStem, sapLeaves);
     saplingPivot.visible = false;
     root.add(saplingPivot);
@@ -1827,6 +1873,69 @@ export class GameRenderer {
 
     this.scene.add(root);
     return root;
+  }
+
+  /** 벼락 맞은 탄화목: 부러진 우듬지·짧은 가지와 붉게 달아오른 숯맥 */
+  _decorateCharredTree(root, upperPivot, { scale, trunkTopR, trunkBotR, trunkH }) {
+    for (let i = 0; i < 3; i++) {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(trunkTopR * 0.6, (0.9 - i * 0.22) * scale, 4), this.matBarkCharred);
+      const ang = i * 2.1;
+      spike.position.set(Math.cos(ang) * trunkTopR * 0.45, trunkH + (0.4 - i * 0.1) * scale, Math.sin(ang) * trunkTopR * 0.45);
+      spike.rotation.z = -Math.cos(ang) * 0.14;
+      spike.castShadow = true;
+      upperPivot.add(spike);
+    }
+    for (let i = 0; i < 4; i++) {
+      const ang = i * 1.7 + 0.5;
+      const len = (0.6 + (i % 2) * 0.35) * scale;
+      const limb = new THREE.Mesh(new THREE.ConeGeometry(0.075 * scale, len, 5), this.matBarkCharred);
+      limb.position.set(Math.cos(ang) * len * 0.4, (2.0 + i * 0.32) * scale, Math.sin(ang) * len * 0.4);
+      limb.rotation.set(Math.sin(ang) * 0.95, 0, -Math.cos(ang) * 0.95);
+      limb.castShadow = true;
+      upperPivot.add(limb);
+    }
+    // 줄기를 타고 지그재그로 갈라진 숯맥. 도끼 홈 아래쪽은 첫 타격에 떨어져 나감
+    const lowVeins = new THREE.Group();
+    upperPivot.add(lowVeins);
+    root.userData.lowDecor = lowVeins;
+    const at = (ang, y) => {
+      const r = (trunkBotR + (trunkTopR - trunkBotR) * (y / trunkH)) * 0.985;
+      return new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r);
+    };
+    for (let v = 0; v < 5; v++) {
+      let ang = (v / 5) * Math.PI * 2 + 0.3;
+      let y = 0.15 + (v % 2) * 0.25;
+      for (let k = 0; k < 11 && y < trunkH * 0.92; k++) {
+        const from = at(ang, y);
+        ang += (k % 2 ? 1 : -1) * (0.16 + ((v * 7 + k * 3) % 5) * 0.05);
+        y += 0.2 + ((v * 3 + k * 5) % 4) * 0.07;
+        const span = at(ang, y).sub(from);
+        const vein = new THREE.Mesh(new THREE.BoxGeometry(0.02 + (k % 3) * 0.008, span.length() * 1.04, 0.03), this.matCharredVein);
+        vein.position.copy(from).addScaledVector(span, 0.5);
+        vein.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, span.normalize());
+        (from.y < 1.45 ? lowVeins : upperPivot).add(vein);
+      }
+    }
+  }
+
+  /** 서리 철목: 줄기와 밑동에 돋은 서리 결정 */
+  _decorateIronwood(root, upperPivot, { trunkTopR, trunkBotR, trunkH }) {
+    const low = new THREE.Group();
+    upperPivot.add(low);
+    root.userData.lowDecor = low;
+    for (let i = 0; i < 20; i++) {
+      const ang = i * 2.4;
+      const y = 0.1 + i * 0.15;
+      const size = 0.05 + ((i * 7) % 5) * 0.014;
+      const crystal = new THREE.Mesh(new THREE.ConeGeometry(size, size * 4.2, 5), this.matFrost);
+      const r = trunkBotR + (trunkTopR - trunkBotR) * (y / trunkH);
+      crystal.position.set(Math.cos(ang) * (r + size), y, Math.sin(ang) * (r + size));
+      crystal.quaternion.setFromUnitVectors(
+        THREE.Object3D.DEFAULT_UP,
+        new THREE.Vector3(Math.cos(ang), 0.9, Math.sin(ang)).normalize()
+      );
+      (y < 1.45 ? low : upperPivot).add(crystal);
+    }
   }
 
   /**
@@ -2048,22 +2157,27 @@ export class GameRenderer {
     const scale = 1 + (trunk.tier - 1) * 0.16;
     const barkMat = this._getBarkMaterial(trunk);
     const { length, offsets: cutOffsets } = getTrunkCuts(trunk);
-    const cyl = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.26 * scale, 0.29 * scale, length, 10),
-      [
-        barkMat,
-        this.matWoodInner,
-        this.matWoodInner,
-      ]
-    );
+    // 절단선마다 고리 7줄을 몰아넣어 _carveLogCuts에서 V자로 파냄
+    const rows = [
+      { x: -length * 0.5 },
+      ...cutOffsets.flatMap((x, cut) => [-1, -0.94, -0.5, 0, 0.5, 0.94, 1].map((frac) => ({ x, cut, frac }))),
+      { x: length * 0.5 },
+    ];
+    const geom = new THREE.CylinderGeometry(0.26 * scale, 0.29 * scale, length, 20, rows.length - 1);
+    geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geom.attributes.position.count * 3).fill(1), 3));
+    const cyl = new THREE.Mesh(geom, [
+      trunk.species === 'ironwood' ? this.matTrunkMetal : this.matTrunkVertexColor,
+      this.matWoodInner,
+      this.matWoodInner,
+    ]);
     cyl.rotation.z = Math.PI * 0.5;
     cyl.position.y = 0.26 * scale;
     cyl.castShadow = true;
     cyl.receiveShadow = true;
     grp.add(cyl);
+    grp.userData.log = { geom, rows, length, scale, barkColor: barkMat.color, carved: null };
 
-    // 토막낼 절단 가이드 링 & V자 절단 홈 연출
-    const cutNotches = [];
+    // 토막낼 절단 가이드 링
     const cutRings = [];
     for (const cx of cutOffsets) {
       const guideRing = new THREE.Mesh(
@@ -2074,22 +2188,7 @@ export class GameRenderer {
       guideRing.position.set(cx, 0.26 * scale, 0);
       grp.add(guideRing);
       cutRings.push(guideRing);
-
-      const notchGrp = new THREE.Group();
-      notchGrp.position.set(cx, 0.44 * scale, 0);
-      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14 * scale, 0.52 * scale), this.matNotchCut);
-      const leftSlope = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14 * scale, 0.54 * scale), this.matWoodInner);
-      leftSlope.position.set(-0.045, 0.03, 0);
-      leftSlope.rotation.z = 0.42;
-      const rightSlope = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14 * scale, 0.54 * scale), this.matWoodInner);
-      rightSlope.position.set(0.045, 0.03, 0);
-      rightSlope.rotation.z = -0.42;
-      notchGrp.add(seam, leftSlope, rightSlope);
-      notchGrp.visible = false;
-      grp.add(notchGrp);
-      cutNotches.push(notchGrp);
     }
-    grp.userData.cutNotches = cutNotches;
     grp.userData.cutRings = cutRings;
 
     if (trunk.isGoldenGiant) {
@@ -2110,6 +2209,34 @@ export class GameRenderer {
     grp.rotation.y = -trunk.rotY;
     this.scene.add(grp);
     return grp;
+  }
+
+  /** 절단선별 피해량만큼 원목 윗면을 축과 수직인 V자로 파내고 속살을 드러냄 */
+  _carveLogCuts(log, damageRatios) {
+    const key = damageRatios.map((d) => d.toFixed(2)).join();
+    if (log.carved === key) return;
+    log.carved = key;
+    const { position, color } = log.geom.attributes;
+    log.rows.forEach((row, ri) => {
+      const dmg = row.cut == null ? 0 : damageRatios[row.cut];
+      const x = row.x + (row.frac || 0) * (0.07 + 0.12 * dmg);
+      const radius = (0.26 + 0.03 * (x / log.length + 0.5)) * log.scale;
+      const depth = dmg > 0.02 ? radius * (0.35 + 1.4 * dmg) * (1 - Math.abs(row.frac || 0)) : 0;
+      for (let col = 0; col <= 20; col++) {
+        const ang = (col / 20) * Math.PI * 2;
+        const up = Math.sin(ang) * radius;
+        const floor = radius - depth;
+        const cutAway = depth > 0 && up > floor;
+        const vi = ri * 21 + col;
+        // 원기둥은 눕혀져 있어 로컬 +X가 위, 로컬 -Y가 원목 축 방향
+        position.setXYZ(vi, cutAway ? floor : up, -x, Math.cos(ang) * radius);
+        const c = cutAway ? this._woodInnerColor : log.barkColor;
+        const shade = cutAway && row.frac === 0 ? 0.55 : 1; // 홈 바닥은 그늘지게
+        color.setXYZ(vi, c.r * shade, c.g * shade, c.b * shade);
+      }
+    });
+    position.needsUpdate = true;
+    color.needsUpdate = true;
   }
 
   _createRoundMesh(round) {
@@ -2378,6 +2505,8 @@ export class GameRenderer {
       const sapling = mesh.userData.saplingPivot;
       const trunkMesh = mesh.userData.trunkMesh;
       const stumpMesh = mesh.userData.stumpMesh;
+      if (mesh.userData.lowDecor) mesh.userData.lowDecor.visible = tree.state === 'standing' && tree.hp >= tree.maxHp;
+      if (tree.species === 'charred' && tree.state === 'standing') this._emitCharredSmoke(tree, mesh);
       if (stumpMesh) {
         stumpMesh.visible = tree.state !== 'cleared';
         // 서 있는 동안은 줄기에 가려진 밑동, 부러지면 홈 높이까지 남는 그루터기
@@ -2458,18 +2587,16 @@ export class GameRenderer {
       mesh.rotation.y = -trunk.rotY;
       mesh.rotation.z = flashShake * 0.8;
 
-      if (mesh.userData.cutNotches) {
+      if (mesh.userData.cutRings) {
         const { cutHp } = getTrunkCuts(trunk);
         const aimed = this.game.aimedCut;
-        mesh.userData.cutNotches.forEach((nGrp, i) => {
-          const cutDmg = Math.min(1, (trunk.cutDamage?.[i] || 0) / cutHp);
-          nGrp.visible = cutDmg > 0.02;
-          if (nGrp.visible) nGrp.scale.set(0.45 + cutDmg * 1.15, 0.38 + cutDmg * 1.1, 1.0);
+        this._carveLogCuts(mesh.userData.log, mesh.userData.cutRings.map((_, i) => Math.min(1, (trunk.cutDamage?.[i] || 0) / cutHp)));
+        mesh.userData.cutRings.forEach((ring, i) => {
           // 지금 치면 잘릴 절단선만 밝고 굵게
-          const ring = mesh.userData.cutRings[i];
           const isAimed = aimed?.trunkId === trunk.id && aimed.cutIndex === i;
           ring.material = isAimed ? this.matGuideRingAimed : this.matGuideRing;
-          ring.scale.set(isAimed ? 1.06 : 1, isAimed ? 1.06 : 1, isAimed ? 2.2 : 1);
+          // 홈이 파인 뒤에는 V자가 가려지지 않게 얇게
+          ring.scale.set(isAimed ? 1.06 : 1, isAimed ? 1.06 : 1, isAimed && !trunk.cutDamage?.[i] ? 2.2 : 0.8);
         });
       }
     }
@@ -2501,7 +2628,7 @@ export class GameRenderer {
       mesh.rotation.y = round.onBlock ? 0 : -(round.layYaw || 0);
       mesh.rotation.z = round.onBlock ? 0 : (round.rollAngle || 0);
       // 누워 있는 동안 옆면이 땅에 파묻히지 않게 들어 올림
-      if (round.layYaw != null && !round.onBlock) mesh.position.y += Math.sin(round.rollAngle) * 0.3;
+      if (round.layYaw != null && !round.onBlock) mesh.position.y += Math.abs(Math.sin(round.rollAngle)) * 0.3;
       // 앞 토막이 벌어지는 동안 다음 토막이 겹쳐 보이지 않게 함
       mesh.visible = !(round.onBlock && (this.splittingRounds.length > 0 || round.popAnim > 1));
 
@@ -2617,6 +2744,26 @@ export class GameRenderer {
     for (const sh of shards) {
       activeShardIds.add(sh.id);
       let mesh = this.shardMeshMap.get(sh.id);
+      if (!mesh && sh.propType === 'rare') {
+        const color = BALANCE.rareItems[sh.itemId].color;
+        mesh = new THREE.Group();
+        mesh.userData.gem = new THREE.Mesh(this.rareLootGeom, new THREE.MeshBasicMaterial({ color }));
+        const glow = { color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
+        mesh.userData.halo = new THREE.Mesh(this.rareLootGeom, new THREE.MeshBasicMaterial({ ...glow, opacity: 0.3 }));
+        mesh.userData.beam = new THREE.Mesh(this.rareBeamGeom, new THREE.MeshBasicMaterial({ ...glow, opacity: 0.4, side: THREE.DoubleSide }));
+        mesh.add(mesh.userData.gem, mesh.userData.halo, mesh.userData.beam);
+        this.scene.add(mesh);
+        this.shardMeshMap.set(sh.id, mesh);
+      }
+      if (mesh?.userData.gem) {
+        const { gem, halo, beam } = mesh.userData;
+        const t = this.game.state.elapsedSec;
+        mesh.position.set(sh.x, sh.y + (sh.state === 'ground' ? 0.06 * Math.sin(t * 4) : 0), sh.z);
+        gem.rotation.y = halo.rotation.y = t * 3;
+        halo.scale.setScalar(1.7 + 0.25 * Math.sin(t * 6));
+        beam.visible = sh.state === 'ground';
+        continue;
+      }
       if (!mesh) {
         const geom = sh.propType === 'scrap' ? this.shardScrapGeom : this.shardStoneGeom;
         const mat = sh.propType === 'scrap' ? this.matScrap : this.matStone;
@@ -2630,6 +2777,7 @@ export class GameRenderer {
     }
     for (const [id, mesh] of this.shardMeshMap) {
       if (!activeShardIds.has(id)) {
+        if (mesh.userData.gem) mesh.children.forEach((child) => child.material.dispose());
         this.scene.remove(mesh);
         this.shardMeshMap.delete(id);
       }
@@ -2665,6 +2813,83 @@ export class GameRenderer {
     }
   }
 
+  /** 탄화목에서 은은하게 피어오르는 연기와 가끔 튀는 불티 */
+  _emitCharredSmoke(tree, mesh) {
+    const p = this.game.state.player;
+    if (Math.hypot(tree.x - p.x, tree.z - p.z) > 32) return;
+    mesh.userData.smokeAccum = (mesh.userData.smokeAccum || 0) + (this._worldDt || 0) * 4;
+    if (mesh.userData.smokeAccum < 1) return;
+    mesh.userData.smokeAccum = 0;
+    const isEmber = Math.random() < 0.25;
+    const ang = Math.random() * Math.PI * 2;
+    this.spawnParticle({
+      x: tree.x + Math.cos(ang) * 0.26,
+      y: mesh.position.y + 1.4 + Math.random() * 3.2,
+      z: tree.z + Math.sin(ang) * 0.26,
+      vx: 0.12 + Math.random() * 0.1,
+      vy: 0.5 + Math.random() * 0.35,
+      vz: (Math.random() - 0.5) * 0.15,
+      gravity: 0.1,
+      scale: isEmber ? 0.22 : 0.7 + Math.random() * 0.5,
+      maxLife: isEmber ? 0.9 : 2.2,
+      color: isEmber ? PALETTE.fireMid : 0x6a6f76,
+    });
+  }
+
+  /** 희귀 수종 타격: 탄화목은 숯가루 폭발, 철목은 서리 파편과 불꽃 */
+  _spawnRareWoodBurst(species, x, y, z, outX, outZ, power = 1) {
+    if (species !== 'charred' && species !== 'ironwood') return;
+    const isCharred = species === 'charred';
+    for (let i = 0; i < 36 * power; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const isSpark = i % 4 === 0;
+      const isDust = isCharred && !isSpark;
+      const spd = (isDust ? 0.6 : 1.8) + Math.random() * (isDust ? 1.8 : 3);
+      this.spawnParticle({
+        x,
+        y: y + (Math.random() - 0.5) * 0.2,
+        z,
+        vx: outX * 0.7 + Math.cos(ang) * spd,
+        vy: (isDust ? 0.4 : 1.6) + Math.random() * 2,
+        vz: outZ * 0.7 + Math.sin(ang) * spd,
+        gravity: isDust ? -0.8 : -9,
+        scale: isSpark ? 0.28 : (isDust ? 0.25 + Math.random() * 0.5 : 0.35 + Math.random() * 0.5),
+        maxLife: isDust ? 0.8 + Math.random() * 0.35 : 0.5,
+        color: isCharred
+          ? (isSpark ? PALETTE.fireMid : (i % 3 ? 0x1c1815 : 0x332d29))
+          : (isSpark ? 0xffe9a8 : (i % 2 ? PALETTE.frostCrystal : 0xf2fbff)),
+      });
+    }
+  }
+
+  /** 절단선에서 튕겨 나가는 굵은 쐐기 조각 (dirX, dirZ = 날아가는 방향) */
+  _spawnWedgeChip(x, y, z, dirX, dirZ, mat) {
+    const strip = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.2 + Math.random() * 0.1, 3), mat);
+    strip.scale.set(1, 1, 0.6);
+    strip.position.set(x + dirX * 0.1, y + 0.08, z + dirZ * 0.1);
+    strip.rotation.set(Math.PI * 0.5, Math.random() * 3, 0);
+    const speed = 1.9 + Math.random() * 0.9;
+    this.scene.add(strip);
+    this.flyingFibers.push({
+      strip,
+      life: 0.85,
+      vel: new THREE.Vector3(dirX * speed + (Math.random() - 0.5) * 0.6, 2.7 + Math.random() * 0.8, dirZ * speed + (Math.random() - 0.5) * 0.6),
+      spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(26),
+    });
+  }
+
+  /** 원목 절단 타격 파편: 사선 베기는 날이 움직인 반대쪽으로, 수직 베기는 양쪽으로 */
+  _spawnCutWedges(ev) {
+    const { logYaw, side } = ev.cut;
+    const { yaw } = this.game.state.player;
+    const ax = Math.cos(logYaw);
+    const az = Math.sin(logYaw);
+    const right = -Math.cos(yaw) * ax + Math.sin(yaw) * az >= 0 ? 1 : -1; // 화면 오른쪽에 해당하는 원목 축 방향
+    const mat = ev.species === 'charred' ? this.matBarkCharred : (ev.species === 'ironwood' ? this.matBarkIronwood : this.matWoodInner);
+    const dirs = side ? [-side, -side] : [1, -1];
+    for (const d of dirs) this._spawnWedgeChip(ev.x, ev.y, ev.z, ax * right * d, az * right * d, mat);
+  }
+
   /** 타격 진동으로 가지 위 눈이 후두둑 떨어짐 */
   _spawnBranchSnow(x, z, count) {
     const gy = getGroundElevation(x, z);
@@ -2691,6 +2916,7 @@ export class GameRenderer {
     const outZ = opts.outZ || 0;
     const scaleBoost = opts.isCrit ? 1.25 : 1.0;
     const sizeMul = opts.sizeMul ?? 1.0;
+    const [barkColor, woodColor, dustColor] = SPECIES_CHIPS[opts.species] || SPECIES_CHIPS.pine;
 
     // 1) 중력으로 묵직하게 튀어 오르는 굵은 나무 조각
     const chunkCount = opts.chunkCount ?? 9;
@@ -2707,12 +2933,12 @@ export class GameRenderer {
         gravity: -14.5,
         scale: (0.92 + Math.random() * 0.42) * sizeMul,
         maxLife: 0.52,
-        color: i % 3 === 0 ? PALETTE.pineBark : (i % 2 === 0 ? PALETTE.woodRing : PALETTE.woodInner),
+        color: i % 3 === 0 ? barkColor : woodColor,
       });
     }
 
     // 2) 공기 중으로 천천히 흩날리는 자잘한 톱밥
-    const sawdustCount = opts.sawdustCount ?? 12;
+    const sawdustCount = (opts.sawdustCount ?? 12) * getTreeSpeciesSpec(opts.species).dustMult;
     for (let i = 0; i < sawdustCount; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 1.2 + Math.random() * 2.6;
@@ -2726,7 +2952,7 @@ export class GameRenderer {
         gravity: -2.6,
         scale: (0.30 + Math.random() * 0.18) * sizeMul,
         maxLife: 0.68,
-        color: i % 2 === 0 ? 0xf2d3a2 : PALETTE.woodInner,
+        color: i % 2 === 0 ? dustColor : woodColor,
       });
     }
 
@@ -2807,7 +3033,8 @@ export class GameRenderer {
       this.swingAnim.profile = prof;
       this.swingAnim.mode = ev.mode || 'overhead_strike';
       this.fellAxe = {
-        phase: this.swingAnim.mode === 'horizontal_chop' ? 'swing' : null,
+        phase: this.swingAnim.mode === 'horizontal_chop' || ev.cut ? 'swing' : null,
+        cut: ev.cut || null,
         t: 0,
         treeId: ev.treeId ?? null,
         cutDeg: ev.cutStyle === 'diagonal' ? BALANCE.chop.felling.diagonalCutDeg : 0,
@@ -2843,7 +3070,10 @@ export class GameRenderer {
           this.fellAxe.phase = 'stuck';
           this.fellAxe.t = 0;
         }
-        const traumaAmt = (ev.isCrit
+        const recoil = getTreeSpeciesSpec(ev.species).recoilMult;
+        this.pitchKick *= recoil;
+        if (ev.cut?.side) this.rollKick = -ev.cut.side * 0.016;
+        const traumaAmt = recoil * (ev.isCrit
           ? 0.34
           : (ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'prop_broken' ? 0.28 : (ev.isGlance ? 0.1 : 0.18))) * traumaMult;
         this.addCameraTrauma(traumaAmt);
@@ -2917,10 +3147,13 @@ export class GameRenderer {
           isCrit: Boolean(ev.isCrit),
           chunkCount: isWoodSplit ? 9 : (ev.kind === 'tree' ? 10 : 6),
           sawdustCount: isWoodSplit ? 14 : 11,
+          species: ev.species,
           snowCount: ev.domino ? 14 : 7,
           shockwaveRadius: ev.shockwaveRadius || 0,
           fireSparks: Boolean(ev.fireSparks),
         });
+        this._spawnRareWoodBurst(ev.species, ev.x - Math.cos(ev.hitDir || 0) * faceOff, ev.y, ev.z - Math.sin(ev.hitDir || 0) * faceOff, outX, outZ);
+        if (ev.cut) this._spawnCutWedges(ev);
       }
     } else if (ev.type === 'tree_falling' && ev.hitstopSec != null) {
       const dirX = Math.cos(ev.hitDir || 0);
@@ -2931,10 +3164,12 @@ export class GameRenderer {
         outZ: -dirZ * 1.8,
         chunkCount: 16,
         sawdustCount: 18,
+        species: ev.species,
         snowCount: 8,
         shockwaveRadius: ev.shockwaveRadius || 0,
         fireSparks: Boolean(ev.fireSparks),
       });
+      this._spawnRareWoodBurst(ev.species, ev.x - dirX * 0.3, ev.y, ev.z - dirZ * 0.3, -dirX * 1.8, -dirZ * 1.8, 1.5);
     } else if (ev.type === 'tree_landed') {
       // 나무 쓰러짐 착지 순간: 묵직한 카메라 진동 + 궤적을 따른 대규모 바닥 눈발·먼지 폭발
       this.pitchKick = -0.058;
@@ -2967,10 +3202,36 @@ export class GameRenderer {
         isCrit: false,
         chunkCount: 12,
         sawdustCount: 16,
+        species: ev.species,
         snowCount: 10,
         shockwaveRadius: ev.shockwaveRadius || 0,
         fireSparks: Boolean(ev.fireSparks),
       });
+      this._spawnRareWoodBurst(ev.species, ev.x, ev.y, ev.z, 0, 0);
+      this._spawnCutWedges(ev);
+      if (ev.cut.motion === 'cleave') {
+        this.pitchKick = -0.07;
+        this.fovPunch = -3;
+      }
+    } else if (ev.type === 'rare_dropped') {
+      const color = new THREE.Color(BALANCE.rareItems[ev.itemId].color).getHex();
+      for (let i = 0; i < 18; i++) {
+        const ang = (i / 18) * Math.PI * 2;
+        this.spawnParticle({
+          x: ev.x,
+          y: ev.y,
+          z: ev.z,
+          vx: Math.cos(ang) * 1.8,
+          vy: 2.4 + Math.random() * 1.6,
+          vz: Math.sin(ang) * 1.8,
+          gravity: -5,
+          scale: 0.4,
+          maxLife: 0.8,
+          color,
+        });
+      }
+    } else if (ev.type === 'kindling_used') {
+      this.hearthFlareTimer = BALANCE.hearth.flareDurationSec;
     } else if (ev.type === 'stump_cleared') {
       const isResin = ev.dropType === 'resin';
       this._spawnWoodImpactParticles(ev.x, ev.y, ev.z, {
@@ -3353,11 +3614,7 @@ export class GameRenderer {
     const fell = this.fellAxe;
     const stick = BALANCE.chop.felling.stick;
     const toRad = Math.PI / 180;
-    const rest = {
-      pos: this.axeBasePos.clone().add(new THREE.Vector3(bobX, bobY, 0)),
-      quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.1, -0.14, 0.14)),
-      scale: this.axeBaseScale,
-    };
+    const rest = this._axeRestPose(bobX, bobY);
 
     // 홈 앞면의 카메라 좌표 (나무가 없거나 시야 밖이면 화면 중앙 좌측)
     const tip = new THREE.Vector3(-0.06, -0.2, -0.95);
@@ -3388,11 +3645,7 @@ export class GameRenderer {
       travel.multiplyScalar(0.55).add(tip.clone().normalize()),
       this.axeBaseScale * reachScale
     );
-    const set = (a, b, u) => {
-      this.axeViewGroup.position.lerpVectors(a.pos, b.pos, u);
-      this.axeViewGroup.quaternion.slerpQuaternions(a.quat, b.quat, u);
-      this.axeViewGroup.scale.setScalar(a.scale + (b.scale - a.scale) * u);
-    };
+    const set = (a, b, u) => this._blendAxePose(a, b, u);
     const smooth = (u) => u * u * (3 - 2 * u);
     fell.t += dt;
 
@@ -3418,34 +3671,99 @@ export class GameRenderer {
       return;
     }
 
-    const { active, elapsed, hitstopTimer, profile, duration } = this.swingAnim;
-    if (!active) {
-      fell.phase = null;
-      set(rest, rest, 0);
-      return;
-    }
     // 예비 동작: 사선 베기는 오른쪽 어깨 위, 수평 베기는 오른쪽 옆
     const windup = this._axePose(
       new THREE.Vector3(0.62, -0.12 + lift * 0.8, -0.72),
       new THREE.Vector3(0.75, 0.22 + lift * 1.3, -0.35),
       new THREE.Vector3(-0.45, -lift * 0.8, -0.9)
     );
+    this._playAxeSwing(rest, windup, impact);
+  }
+
+  /**
+   * 원목 토막내기 자세: 날끝을 실제 절단선에 꽂고, 날은 항상 절단 링과 같은 면(원목 축과 수직)에 맞춤.
+   * cleave·straight는 수직으로, vcut은 좌우 45도로 기울여 교차
+   */
+  _poseBuckingAxe(bobX, bobY) {
+    const { cut } = this.fellAxe;
+    const rest = this._axeRestPose(bobX, bobY);
+    this.camera.updateMatrixWorld();
+    const toCam = this.camera.quaternion.clone().invert();
+    const down = new THREE.Vector3(0, -1, 0).applyQuaternion(toCam);
+    const axis = new THREE.Vector3(Math.cos(cut.logYaw), 0, Math.sin(cut.logYaw)).applyQuaternion(toCam);
+    if (axis.x < 0) axis.negate();
+
+    const bite = cut.motion === 'cleave' ? 0.24 : 0.06 + cut.damageRatio * 0.2;
+    const tip = this.camera.worldToLocal(new THREE.Vector3(cut.x, cut.y - bite, cut.z));
+    if (tip.z > -0.35) tip.set(0, -0.3, -1);
+    tip.clampLength(0, 2.4);
+
+    // 자루: 옆에서 치면 몸 쪽으로, 원목과 나란히 서면 오른손 쪽으로
+    const handle = new THREE.Vector3(-Math.sin(cut.logYaw), 0, Math.cos(cut.logYaw)).applyQuaternion(toCam);
+    const isBeside = Math.abs(handle.z) > 0.45;
+    if (isBeside ? handle.z > 0 : handle.x > 0) handle.negate();
+    handle.addScaledVector(tip.clone().normalize(), isBeside ? 0.35 : 1.1);
+    if (isBeside) handle.addScaledVector(down, 0.1).addScaledVector(axis, -0.35);
+    else handle.y += 0.5; // 손은 화면 오른쪽 아래로
+    const tilt = Math.tan((BALANCE.chop.bucking.cutTiltDeg * Math.PI) / 180) * cut.side;
+    const impact = this._axePose(
+      tip,
+      handle,
+      down.clone().addScaledVector(axis, tilt),
+      this.axeBaseScale * Math.max(1, tip.length() / 0.85)
+    );
+    const windup = cut.side
+      ? this._axePose(
+          new THREE.Vector3(-cut.side * 0.5, 0.3, -0.78),
+          new THREE.Vector3(-cut.side * 0.55, 0.8, -0.1),
+          new THREE.Vector3(cut.side * 0.5, -0.1, -1)
+        )
+      : this._axePose(
+          new THREE.Vector3(0.06, cut.motion === 'cleave' ? 0.52 : 0.4, -0.72),
+          new THREE.Vector3(0.04, 1, cut.motion === 'cleave' ? 0.35 : 0.1),
+          new THREE.Vector3(0, 0.1, -1)
+        );
+    this._playAxeSwing(rest, windup, impact);
+  }
+
+  _axeRestPose(bobX, bobY) {
+    return {
+      pos: this.axeBasePos.clone().add(new THREE.Vector3(bobX, bobY, 0)),
+      quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.1, -0.14, 0.14)),
+      scale: this.axeBaseScale,
+    };
+  }
+
+  _blendAxePose(a, b, u) {
+    this.axeViewGroup.position.lerpVectors(a.pos, b.pos, u);
+    this.axeViewGroup.quaternion.slerpQuaternions(a.quat, b.quat, u);
+    this.axeViewGroup.scale.setScalar(a.scale + (b.scale - a.scale) * u);
+  }
+
+  /** 대기 -> 예비 동작 -> 임팩트 -> 잠깐 박힘 -> 복귀 */
+  _playAxeSwing(rest, windup, impact) {
+    const { active, elapsed, hitstopTimer, profile, duration } = this.swingAnim;
+    if (!active) {
+      this.fellAxe.phase = null;
+      this._blendAxePose(rest, rest, 0);
+      return;
+    }
     const strikeStart = profile.windupSec + profile.apexHoldSec;
     const strikeEnd = strikeStart + profile.strikeSec;
     const recoilEnd = strikeEnd + profile.recoilSec;
     if (hitstopTimer > 0) {
       impact.pos.x += Math.sin(hitstopTimer * 140) * 0.006;
-      set(impact, rest, 0);
+      this._blendAxePose(impact, rest, 0);
     } else if (elapsed < strikeStart) {
       const u = Math.min(1, elapsed / Math.max(0.01, profile.windupSec));
-      set(rest, windup, 1 - Math.pow(1 - u, 3));
+      this._blendAxePose(rest, windup, 1 - Math.pow(1 - u, 3));
     } else if (elapsed < strikeEnd) {
       const u = (elapsed - strikeStart) / Math.max(0.01, profile.strikeSec);
-      set(windup, impact, u * u);
+      this._blendAxePose(windup, impact, u * u);
     } else {
       // 잠깐 박힌 채 버틴 뒤 뽑아서 복귀
-      const u = Math.max(0, (elapsed - recoilEnd) / Math.max(0.01, duration - recoilEnd));
-      set(impact, rest, smooth(Math.min(1, u)));
+      const u = Math.min(1, Math.max(0, (elapsed - recoilEnd) / Math.max(0.01, duration - recoilEnd)));
+      this._blendAxePose(impact, rest, u * u * (3 - 2 * u));
     }
   }
 
@@ -3654,7 +3972,10 @@ export class GameRenderer {
         swingRotZ + 0.14 - tb * 0.08
       );
       this.axeViewGroup.scale.setScalar(this.axeBaseScale);
-      if (this.fellAxe.phase && tb < 0.01) this._poseFellingAxe(dt, bobX * 0.7, bobY * 0.8);
+      if (this.fellAxe.phase && tb < 0.01) {
+        if (this.fellAxe.cut) this._poseBuckingAxe(bobX * 0.7, bobY * 0.8);
+        else this._poseFellingAxe(dt, bobX * 0.7, bobY * 0.8);
+      }
     }
 
     // 강화 단계별 도끼 4단계 외형 진화 + 8초 화염 도끼 피버
