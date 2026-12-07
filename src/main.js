@@ -3,17 +3,25 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=19';
-import { GameRenderer } from './render.js?v=19';
-import { GameUI } from './ui.js?v=19';
-import { audio } from './audio.js?v=19';
-import { PLAYER } from './config.js?v=19';
-import { getImpactHitstopSec } from './data/balance.js?v=19';
+import { GameController } from './game.js?v=20';
+import { GameRenderer } from './render.js?v=20';
+import { GameUI } from './ui.js?v=20';
+import { audio } from './audio.js?v=20';
+import { PLAYER } from './config.js?v=20';
+import { getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=20';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
 
 game.loadFromStorage();
+
+const previewStageRaw = new URLSearchParams(window.location.search).get('previewStage');
+const isStagePreview = previewStageRaw !== null;
+if (isStagePreview) {
+  const ps = Math.min(5, Math.max(1, Math.floor(Number(previewStageRaw) || 1)));
+  game.state.hearth.stage = ps;
+  game.state.hearth.currentFuel = getHearthStageSpec(ps).maxFuel * 0.8;
+}
 
 const renderer = new GameRenderer(canvas, game);
 const ui = new GameUI(game, {
@@ -235,7 +243,9 @@ window.addEventListener('resize', () => {
 });
 
 window.addEventListener('beforeunload', () => {
-  game.saveToStorage();
+  if (!isStagePreview) {
+    game.saveToStorage();
+  }
 });
 
 let lastTime = performance.now();
@@ -366,7 +376,9 @@ function animate(now) {
   saveAccumSec += dt;
   if (saveAccumSec >= 10) {
     saveAccumSec = 0;
-    game.saveToStorage();
+    if (!isStagePreview) {
+      game.saveToStorage();
+    }
   }
 
   requestAnimationFrame(animate);
