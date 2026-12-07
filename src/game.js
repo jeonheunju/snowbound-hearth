@@ -19,6 +19,12 @@ import {
   getRoundsPerTrunk,
   getTrunkMaxHp,
   getTrunkCuts,
+  getFellingNotchY,
+  getTreeNotchY,
+  getTreeHardness,
+  getAxeStickChance,
+  getAxeStickReleaseSec,
+  isTreeCreaking,
   TRUNK_LENGTH,
   getRoundMaxHp,
   getStumpMaxHp,
@@ -49,9 +55,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=16';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=16';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=16';
+} from './data/balance.js?v=17';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=17';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=17';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -166,6 +172,8 @@ export function createInitialState() {
       carryFirewood: [],     // [{ tier, fuel, isCrit, isGolden }]
       swingCooldown: 0,
       pendingSwing: null,    // { timer, duration, mode, targetKind, targetId, yaw }
+      axeStuck: null,        // 벌목 중 도끼 박힘 { treeId, elapsed, releaseSec, shakeRad, shakeDir, reversed }
+      stickCooldownHits: 0,
       viewmodelState: 'axe', // 'axe' | 'carry_log' | 'carry_wood'
       flameAxeFeverTimer: 0,
       targetInfo: null,      // 크로스헤어가 조준 중인 대상 정보
@@ -727,6 +735,15 @@ export class GameController {
   rotateLook(deltaYaw, deltaPitch) {
     const p = this.state.player;
     p.yaw += deltaYaw;
+    const stuck = p.axeStuck;
+    const stick = BALANCE.chop.felling.stick;
+    if (stuck && stuck.elapsed >= stick.inputGraceSec && deltaYaw !== 0) {
+      const dir = Math.sign(deltaYaw);
+      if (stuck.shakeDir && dir !== stuck.shakeDir) stuck.reversed = true;
+      stuck.shakeDir = dir;
+      stuck.shakeRad += Math.abs(deltaYaw);
+      if (stuck.reversed && stuck.shakeRad >= (stick.shakeYawDeg * Math.PI) / 180) this._releaseStuckAxe(true);
+    }
     p.pitch = Math.max(-1.42, Math.min(1.42, p.pitch + deltaPitch));
   }
 
@@ -1270,7 +1287,7 @@ export class GameController {
         }
       } else if (tree.state === 'stump') {
         const tGy = getGroundElevation(tree.x, tree.z);
-        const t = raySphereHit(ox, oy, oz, dx, dy, dz, tree.x, tGy + BALANCE.chop.treeNotchHeight * 0.5, tree.z, 0.46, reach);
+        const t = raySphereHit(ox, oy, oz, dx, dy, dz, tree.x, tGy + getTreeNotchY(tree) * 0.5, tree.z, 0.46, reach);
         if (t < bestScore) {
           bestScore = t;
           const spec = getTreeSpeciesSpec(tree.species || 'pine');
@@ -1363,6 +1380,11 @@ export class GameController {
       });
       return { hit: false, blocked: true, reason: 'carrying_log' };
     }
+    if (p.axeStuck) {
+      // 새로 누른 클릭만 비틀어 뽑기로 인정 (홀드·선입력 자동 스윙과 박힌 직후 연타는 무시)
+      if (opts.auto || p.axeStuck.elapsed < BALANCE.chop.felling.stick.inputGraceSec) return null;
+      return this._releaseStuckAxe(true);
+    }
     if (p.swingCooldown > 0 || p.pendingSwing) return null;
 
     const profile = getAxeSwingProfile(this.state.upgrades.axe_power);
@@ -1370,6 +1392,9 @@ export class GameController {
     const target = this.updateTargetRaycast();
     const mode = target && target.kind === 'tree' ? 'horizontal_chop' : 'overhead_strike';
     const impactDelay = opts.immediate ? 0 : profile.impactDelaySec;
+    // 홀수 타격은 사선 내려베기, 짝수 타격은 수평 횡베기
+    const aimedTree = mode === 'horizontal_chop' ? this.state.entities.trees.find((t) => t.id === target.id) : null;
+    const hitIndex = (aimedTree?.hitCount || 0) + 1;
 
     const swingData = {
       timer: impactDelay,
@@ -1387,6 +1412,8 @@ export class GameController {
       duration: profile.totalDuration,
       impactDelay,
       profile,
+      treeId: aimedTree?.id ?? null,
+      cutStyle: hitIndex % 2 === 1 ? 'diagonal' : 'flat',
     });
 
     if (impactDelay <= 0) {
@@ -1395,6 +1422,41 @@ export class GameController {
 
     p.pendingSwing = swingData;
     return { started: true, pending: true, mode, impactDelay };
+  }
+
+  /** 나무 HP를 깎고, 이번 피해로 전조 구간에 들어서면 tree_creak 이벤트 발생 */
+  _damageStandingTree(tree, damage) {
+    const wasCreaking = isTreeCreaking(tree);
+    tree.hp = Math.max(0, tree.hp - damage);
+    if (!wasCreaking && isTreeCreaking(tree)) {
+      this.events.push({ type: 'tree_creak', id: tree.id, x: tree.x, z: tree.z });
+    }
+  }
+
+  /** 박힌 도끼를 뽑음. twisted=true면 비틀어 뽑기(추가 피해), false면 힘없이 빠짐 */
+  _releaseStuckAxe(twisted) {
+    const p = this.state.player;
+    const stick = BALANCE.chop.felling.stick;
+    const tree = this.state.entities.trees.find((t) => t.id === p.axeStuck.treeId);
+    p.axeStuck = null;
+    p.swingCooldown = twisted ? stick.pullSec : stick.slowReleaseSec;
+    if (!twisted || tree?.state !== 'standing') {
+      this.events.push({ type: 'axe_released' });
+      return { released: true };
+    }
+    const steelTier = this.state.hearth.stage >= 4 ? 1 : 0;
+    const damage = getAxePower(this.state.upgrades.axe_power, steelTier, this.state.relics) * stick.pullDamageMult;
+    // 쓰러뜨리는 건 항상 다음 도끼질의 몫으로 남김
+    this._damageStandingTree(tree, Math.min(damage, Math.max(0, tree.hp - 1)));
+    tree.hitFlash = 0.24;
+    this.events.push({
+      type: 'axe_pulled',
+      hitDir: tree.hitDir,
+      x: tree.x,
+      y: getGroundElevation(tree.x, tree.z) + getTreeNotchY(tree),
+      z: tree.z,
+    });
+    return { pulled: true };
   }
 
   /**
@@ -1458,18 +1520,44 @@ export class GameController {
     if (target.kind === 'tree') {
       const tree = this.state.entities.trees.find((t) => t.id === target.id && t.state === 'standing');
       if (!tree) return { hit: false };
-      tree.hp = Math.max(0, tree.hp - damage);
+      const treeGy = getGroundElevation(tree.x, tree.z);
+      if (tree.notchY == null) {
+        const aimY = PLAYER.eyeHeight + Math.tan(p.pitch) * Math.hypot(tree.x - p.x, tree.z - p.z);
+        tree.notchY = getFellingNotchY(aimY, p.y - treeGy);
+      }
+      const wasCreaking = isTreeCreaking(tree);
+      this._damageStandingTree(tree, damage);
+      tree.hitCount = (tree.hitCount || 0) + 1;
       tree.hitFlash = 0.36;
       tree.hitDir = Math.atan2(tree.z - p.z, tree.x - p.x);
 
       if (tree.hp > 0) {
+        let stuck = false;
+        if (p.stickCooldownHits > 0) {
+          p.stickCooldownHits -= 1;
+        } else {
+          const hardness = getTreeHardness(tree.tier, tree.species || 'pine', tree.isGoldenGiant);
+          stuck = Math.random() < getAxeStickChance(profile.tier, hardness);
+        }
+        if (stuck) {
+          p.stickCooldownHits = BALANCE.chop.felling.stick.cooldownHits;
+          p.axeStuck = {
+            treeId: tree.id,
+            elapsed: 0,
+            releaseSec: getAxeStickReleaseSec(profile.tier),
+            shakeRad: 0,
+            shakeDir: 0,
+            reversed: false,
+          };
+        }
         this.events.push({
           type: 'axe_hit',
           kind: 'tree',
           hitDir: tree.hitDir,
+          stuck,
           damageRatio: 1 - tree.hp / Math.max(1, tree.maxHp),
           x: tree.x,
-          y: getGroundElevation(tree.x, tree.z) + BALANCE.chop.treeNotchHeight,
+          y: treeGy + getTreeNotchY(tree),
           z: tree.z,
           isCrit: false,
           ...tierMeta,
@@ -1488,7 +1576,8 @@ export class GameController {
         id: tree.id,
         hitDir: tree.hitDir,
         x: tree.x,
-        y: getGroundElevation(tree.x, tree.z) + BALANCE.chop.treeNotchHeight,
+        y: treeGy + getTreeNotchY(tree),
+        fibersSnapped: wasCreaking,
         z: tree.z,
         isGolden: tree.isGoldenGiant,
         ...tierMeta,
@@ -1512,7 +1601,7 @@ export class GameController {
           kind: 'stump',
           damageRatio: 1 - tree.stumpHp / Math.max(1, maxStumpHp),
           x: tree.x,
-          y: tGy + BALANCE.chop.treeNotchHeight,
+          y: tGy + getTreeNotchY(tree),
           z: tree.z,
           isCrit: false,
           ...tierMeta,
@@ -2330,6 +2419,7 @@ export class GameController {
     }
 
     const p = this.state.player;
+    if (p.axeStuck) this._releaseStuckAxe(false);
     const target = this.updateTargetRaycast();
 
     // 0. 빈손으로 모탕 위 토막 앞에서 [E] -> Z축 탑뷰 정밀 분할 미니게임 진입
@@ -2851,6 +2941,14 @@ export class GameController {
       }
     }
 
+    const stuck = swingOwner.axeStuck;
+    if (stuck) {
+      stuck.elapsed += clampedDt;
+      const tree = this.state.entities.trees.find((t) => t.id === stuck.treeId);
+      const outOfReach = !tree || Math.hypot(tree.x - swingOwner.x, tree.z - swingOwner.z) > PLAYER.reach + 0.65;
+      if (stuck.elapsed >= stuck.releaseSec || outOfReach || tree.state !== 'standing') this._releaseStuckAxe(false);
+    }
+
     const mg = this.state.minigame;
     if (mg.lastResult && mg.lastResult.timer > 0) {
       mg.lastResult.timer = Math.max(0, mg.lastResult.timer - clampedDt);
@@ -2976,7 +3074,7 @@ export class GameController {
             if (!inFallCorridor && !nearImpact) continue;
 
             dominoHits++;
-            other.hp = Math.max(0, other.hp - dominoDmg);
+            this._damageStandingTree(other, dominoDmg);
             other.hitFlash = 0.42;
             other.hitDir = tree.fallDir;
             if (other.hp <= 0) {
@@ -3034,6 +3132,8 @@ export class GameController {
             tree.state = 'standing';
             tree.maxHp = getTreeMaxHp(tree.tier, tree.isGoldenGiant, this.state.world.unlockedZone, species);
             tree.hp = tree.maxHp;
+            tree.hitCount = 0;
+            tree.notchY = null;
             tree.maxStumpHp = maxStumpHp;
             tree.stumpHp = maxStumpHp;
             tree.fallProgress = 0;
@@ -3387,6 +3487,7 @@ export class GameController {
         player: {
           ...this.state.player,
           pendingSwing: null,
+          axeStuck: null,
           targetInfo: null,
         },
         minigame: {
@@ -3489,6 +3590,7 @@ export class GameController {
         this.state.entities.mineralShards = [];
       }
       this.state.player.pendingSwing = null;
+      this.state.player.axeStuck = null;
       this.state.minigame = { ...fresh.minigame };
       for (const tk of this.state.entities.trunks) {
         delete tk.onBlock;

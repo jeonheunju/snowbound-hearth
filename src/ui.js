@@ -20,15 +20,15 @@ import {
   getAutoWedgePeriod,
   getMinigameComboMult,
   getBellowsMeltMultiplier,
-} from './data/balance.js?v=16';
+} from './data/balance.js?v=17';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=16';
-import { audio } from './audio.js?v=16';
+} from './data/upgrades.js?v=17';
+import { audio } from './audio.js?v=17';
 
 const UPGRADE_ICONS = Object.freeze({
   axe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-4 4-6-6 4-4z"/><path d="M10 10L4 20"/><path d="M14 4l2-2"/></svg>',
@@ -751,6 +751,7 @@ export class GameUI {
     // 2. 중앙 크로스헤어 & 컨텍스트 프롬프트 + 탑뷰 미니게임 가이드 + 깊은 눈벽 차단 힌트
     const target = p.targetInfo;
     if (this.elCrosshairDot && this.elCrosshairPrompt) {
+      this.elCrosshairPrompt.classList.toggle('is-stuck', Boolean(p.axeStuck));
       if (state.minigame?.active) {
         const combo = state.minigame.combo || 0;
         const multVal = getMinigameComboMult(combo);
@@ -763,6 +764,10 @@ export class GameUI {
           : state.minigame.refillTimer > 0
           ? `다음 토막 모탕에 세팅 중...${comboTxt}${queueTxt} · [E / ESC] 1인칭 복귀`
           : `[좌클릭] 빛나는 결에 맞춰 컷${comboTxt}${queueTxt} · [E / ESC] 1인칭 복귀`;
+        this.elCrosshairPrompt.classList.add('is-visible', 'is-crit');
+      } else if (p.axeStuck) {
+        this.elCrosshairDot.classList.add('is-target', 'is-crit');
+        this.elCrosshairPrompt.textContent = '[좌클릭 / 마우스 흔들기] 비틀어 뽑기';
         this.elCrosshairPrompt.classList.add('is-visible', 'is-crit');
       } else if (target && target.prompt) {
         this.elCrosshairDot.classList.add('is-target');

@@ -851,6 +851,91 @@ class SoundEngine {
     tap.start(now + 0.015, Math.random() * 0.5, 0.032);
   }
 
+  /** 필터를 거친 짧은 노이즈 한 번 (찢김·파열음 재료) */
+  _noiseBurst({ at, dur, vol, from, to = from, q = 2 }) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.whiteNoiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(from, at);
+    bp.frequency.exponentialRampToValueAtTime(to, at + dur);
+    bp.Q.value = q;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, at);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + dur);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.sfxBus);
+    src.start(at, Math.random() * 0.5, dur + 0.01);
+  }
+
+  /** 도끼가 깊이 박혀 멈추는 둔탁한 '억-!' */
+  playAxeStuck() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    this._playSample('log', 0.6, 0.6);
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(128, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.2);
+    gain.gain.setValueAtTime(0.5, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(gain);
+    gain.connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
+  /** 비틀어 뽑을 때 섬유가 뜯기는 '쩌억!' */
+  playAxePull() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    this._playSample('break', 0.75, 0.82);
+    this._noiseBurst({ at: now, dur: 0.16, vol: 0.5, from: 600, to: 2600, q: 2.2 });
+    this._noiseBurst({ at: now + 0.09, dur: 0.07, vol: 0.4, from: 1900 });
+  }
+
+  /** 쓰러지기 직전 '끼이이익—': 마찰로 걸렸다 풀리는 떨림을 나무통 공명에 통과시킴 */
+  playTreeCreak() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const dur = 1.0;
+    const pitch = 0.92 + Math.random() * 0.16;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(34 * pitch, now);
+    osc.frequency.linearRampToValueAtTime(62 * pitch, now + dur * 0.45);
+    osc.frequency.linearRampToValueAtTime(112 * pitch, now + dur);
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.linearRampToValueAtTime(0.9, now + 0.12);
+    env.gain.linearRampToValueAtTime(0.6, now + dur * 0.75);
+    env.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    env.connect(this.sfxBus);
+    [[520, 760], [1250, 1750], [2300, 2900]].forEach(([from, to]) => {
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(from * pitch, now);
+      bp.frequency.linearRampToValueAtTime(to * pitch, now + dur);
+      bp.Q.value = 9;
+      osc.connect(bp);
+      bp.connect(env);
+    });
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+    this._playSample('fall', 0.22, 0.7);
+  }
+
+  /** 버티던 섬유가 끊어지는 '뚝-쩍!' */
+  playFiberSnap() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    this._noiseBurst({ at: now, dur: 0.035, vol: 0.8, from: 1500, q: 3 });
+    this._noiseBurst({ at: now + 0.075, dur: 0.13, vol: 0.8, from: 3200, to: 900, q: 1.4 });
+    this._playSample('split', 0.8, 0.9);
+  }
+
   /** 원목이 끊어지는 순간의 속 빈 '텅' 울림. 짧은 원목일수록 높은 음 */
   playLogKnock(remaining = 0) {
     if (!this.ctx || this.muted) return;

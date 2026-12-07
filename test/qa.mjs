@@ -29,6 +29,9 @@ import {
   getMinigameSweepSpeed,
   getMinigameComboMult,
   evaluateBlockSwingAccuracy,
+  getAxeStickChance,
+  getAxeStickReleaseSec,
+  getFellingNotchY,
 } from '../src/data/balance.js?v=16';
 import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=16';
 import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=16';
@@ -75,6 +78,7 @@ function lookAt(game, tx, tz, ty = 0.8) {
 function swingAndImpact(game) {
   game.state.player.swingCooldown = 0;
   game.state.player.pendingSwing = null;
+  game.state.player.axeStuck = null;
   const startRes = game.performPrimarySwing();
   if (!startRes) return null;
   if (startRes.blocked) return startRes;
@@ -1031,6 +1035,83 @@ function runQA() {
     swingAndImpact(game);
   }
   assert.equal(game.state.entities.rounds.length, 4, 'Cutting every line yields all 4 rounds');
+
+  // 23-e. M2.8 Step 1: 벌목 박힘 수식·안전장치·비틀어 뽑기·교차 베기·전조
+  const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} vs ${b}`);
+  near(getAxeStickChance(0, 1), 0.22, 'Tier 0 stick chance');
+  near(getAxeStickChance(1, 1), 0.22 * (1 - 1 / 3), 'Tier 1 stick chance');
+  assert.equal(getAxeStickChance(3, 9), 0, 'Tier 3 never sticks');
+  assert.equal(getAxeStickChance(0, 99), 0.55, 'Stick chance capped');
+  near(getAxeStickReleaseSec(0), 0.75, 'Tier 0 release');
+  near(getAxeStickReleaseSec(2), 0.75 * 0.6, 'Tier 2 release');
+  near(getAxeStickReleaseSec(9), 0.75 * 0.35, 'Release floor');
+  assert.deepEqual([0.5, 1.0, 1.8].map((y) => getFellingNotchY(y)), [0.95, 1.0, 1.1], 'Notch height clamps to waist~chest');
+
+  game.resetStorage();
+  const fp = game.state.player;
+  const ft = game.state.entities.trees.find((t) => t.state === 'standing' && t.species === 'pine' && t.tier === 1 && !t.isGoldenGiant);
+  game.state.entities.trees = [ft];
+  fp.x = ft.x;
+  fp.z = ft.z + 1.5;
+  stepSim(game, 0.3);
+  lookAt(game, ft.x, ft.z, fp.y + 1.8);
+  const footLift = Math.max(0, Math.min(0.45, fp.y - getGroundElevation(ft.x, ft.z)));
+  game.consumeEvents();
+  const realRandom = Math.random;
+  const impactOnce = () => {
+    fp.swingCooldown = 0;
+    assert.ok(game.performPrimarySwing()?.pending, 'Felling swing starts');
+    let guard = 0;
+    while (fp.pendingSwing && guard++ < 60) stepSim(game, 1 / 60);
+    return game.consumeEvents();
+  };
+  try {
+    Math.random = () => 0;
+    const ev1 = impactOnce();
+    assert.ok(Math.abs(ft.notchY - (1.1 + footLift)) < 0.03, 'High aim still carves at chest height');
+    assert.equal(ev1.find((e) => e.type === 'axe_swing_start').cutStyle, 'diagonal', 'Odd hit is diagonal');
+    assert.ok(ev1.find((e) => e.type === 'axe_hit').stuck && fp.axeStuck, 'Axe sticks on low roll');
+    fp.axeStuck.elapsed = 0;
+    assert.equal(game.performPrimarySwing(), null, 'Click inside grace window ignored');
+    stepSim(game, 0.12);
+    assert.equal(game.performPrimarySwing({ auto: true }), null, 'Held button does not pull the axe');
+    const hpBeforePull = ft.hp;
+    assert.ok(game.performPrimarySwing()?.pulled, 'Fresh click twists axe free');
+    near(hpBeforePull - ft.hp, 10 * 0.35, 'Pull deals 35% base damage');
+    game.consumeEvents();
+    const ev2 = impactOnce();
+    assert.equal(ev2.find((e) => e.type === 'axe_swing_start').cutStyle, 'flat', 'Even hit is flat');
+    assert.equal(fp.axeStuck, null, 'No re-stick on 1st hit after sticking');
+    impactOnce();
+    assert.equal(fp.axeStuck, null, 'No re-stick on 2nd hit after sticking');
+    impactOnce();
+    assert.ok(fp.axeStuck, 'Can stick again on 3rd hit');
+    const hpBeforeRelease = ft.hp;
+    stepSim(game, 0.8);
+    assert.equal(fp.axeStuck, null, 'Axe frees itself after release time');
+    assert.equal(ft.hp, hpBeforeRelease, 'Natural release deals no damage');
+    fp.stickCooldownHits = 0;
+    impactOnce();
+    stepSim(game, 0.12);
+    const hpBeforeShake = ft.hp;
+    game.rotateLook(0.08, 0);
+    assert.ok(fp.axeStuck, 'One-way look does not pull the axe');
+    game.rotateLook(-0.08, 0);
+    assert.equal(fp.axeStuck, null, 'Left-right mouse shake pulls the axe');
+    assert.ok(ft.hp < hpBeforeShake);
+    game.consumeEvents();
+
+    ft.hp = ft.maxHp * 0.18 + 9;
+    fp.stickCooldownHits = 2;
+    assert.ok(impactOnce().some((e) => e.type === 'tree_creak'), 'Creak starts at 18% HP');
+    ft.hp = 5;
+    fp.stickCooldownHits = 0;
+    const evFell = impactOnce();
+    assert.equal(evFell.find((e) => e.type === 'tree_falling')?.fibersSnapped, true, 'Final hit snaps fibers');
+    assert.equal(fp.axeStuck, null, 'Final hit never sticks');
+  } finally {
+    Math.random = realRandom;
+  }
 
   // 24. M2.7 Step 3/4: 모탕 연속 리듬 분할 미니게임 · 0.35초 자동 리필 · 콤보 배율(x1.0->x1.2->x1.5->x2.0) 검증
   game.resetStorage();

@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=16';
-import { GameRenderer } from './render.js?v=16';
-import { GameUI } from './ui.js?v=16';
-import { audio } from './audio.js?v=16';
-import { PLAYER } from './config.js?v=16';
-import { getImpactHitstopSec } from './data/balance.js?v=16';
+import { GameController } from './game.js?v=17';
+import { GameRenderer } from './render.js?v=17';
+import { GameUI } from './ui.js?v=17';
+import { audio } from './audio.js?v=17';
+import { PLAYER } from './config.js?v=17';
+import { getImpactHitstopSec } from './data/balance.js?v=17';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -245,7 +245,7 @@ function animate(now) {
   if (!canSwing) swingBufferSec = 0;
   if ((swingHeld || swingBufferSec > 0) && canSwing && game.state.player.swingCooldown <= 0) {
     swingBufferSec = 0;
-    game.performPrimarySwing();
+    game.performPrimarySwing({ auto: true });
   }
   swingBufferSec = Math.max(0, swingBufferSec - dt);
 
@@ -271,6 +271,7 @@ function animate(now) {
         audio.playGlanceBounce();
       } else {
         audio.playThud(ev);
+        if (ev.stuck) audio.playAxeStuck();
       }
     } else if (ev.type === 'axe_bounce') {
       audio.playGlanceBounce();
@@ -278,6 +279,11 @@ function animate(now) {
       audio.playMineralStrike(ev.propType, true);
     } else if (ev.type === 'tree_falling') {
       audio.playThud({ kind: 'tree', damageRatio: 1, axeTier: ev.axeTier });
+      if (ev.fibersSnapped) audio.playFiberSnap();
+    } else if (ev.type === 'tree_creak') {
+      audio.playTreeCreak();
+    } else if (ev.type === 'axe_pulled') {
+      audio.playAxePull();
     } else if (ev.type === 'tree_tipping') {
       audio.playTreeFall();
     } else if (ev.type === 'tree_landed') {

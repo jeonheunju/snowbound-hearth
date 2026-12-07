@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=16';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=17';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -17,9 +17,11 @@ import {
   isCriticalSplit,
   getImpactHitstopSec,
   getTrunkCuts,
+  getTreeNotchY,
+  isTreeCreaking,
   TRUNK_LENGTH,
   evaluateBlockSwingAccuracy,
-} from './data/balance.js?v=16';
+} from './data/balance.js?v=17';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -124,6 +126,12 @@ export class GameRenderer {
     this.fovPunch = 0;
     this.topViewDip = 0;
     this._fallAxis = new THREE.Vector3();
+    this._worldDt = 0;
+    this.flyingFibers = []; // 막타에 끊어져 날아가는 섬유 가닥
+    // 벌목 도끼 자세: phase 'swing' | 'stuck' | 'pull' | 'release' | null
+    this.fellAxe = { phase: null, t: 0, treeId: null, cutDeg: 0 };
+    this.fellRoll = 0;
+    this.stuckZoom = 0;
     this.splittingRounds = []; // 분할 직후 결 따라 벌어지는 중인 토막 메시
     this._baseFov = PLAYER.fov || 76;
     this._lastFov = this._baseFov;
@@ -1165,7 +1173,8 @@ export class GameRenderer {
     this.axeViewGroup = new THREE.Group();
     this.axeBasePos = new THREE.Vector3(0.42, -0.38, -0.54);
     this.axeViewGroup.position.copy(this.axeBasePos);
-    this.axeViewGroup.scale.setScalar(0.86);
+    this.axeBaseScale = 0.86;
+    this.axeViewGroup.scale.setScalar(this.axeBaseScale);
     this.camera.add(this.axeViewGroup);
 
     const handleMat = this._matteMat(0x7c5333, { roughness: 0.88 });
@@ -1337,6 +1346,7 @@ export class GameRenderer {
     this.shardStoneGeom = new THREE.DodecahedronGeometry(0.11, 0);
     this.shardScrapGeom = new THREE.BoxGeometry(0.14, 0.08, 0.12);
     this.matNotchCut = this._matteMat(0x28180c, { roughness: 0.96 });
+    this.matFiber = new THREE.MeshBasicMaterial({ color: 0xffe0a8 }); // 그늘진 홈 안에서도 밝게 보이도록 조명 제외
 
     // 공유 머티리얼
     this.matBark = this._matteMat(PALETTE.pineBark, { roughness: 0.94 });
@@ -1654,6 +1664,7 @@ export class GameRenderer {
     trunk.userData.baseBarkRGB = [barkColor.r, barkColor.g, barkColor.b];
     trunk.userData.trunkH = trunkH;
     trunk.userData.lastNotchDmg = -1;
+    root.userData.trunkR = trunkBotR;
     trunk.userData.lastNotchDir = 0;
     upperPivot.add(trunk);
     root.userData.trunkMesh = trunk;
@@ -1821,7 +1832,7 @@ export class GameRenderer {
   /**
    * 서 있는 나무 원기둥 버텍스를 타격 방향에서 안쪽으로 V자 쐐기 모양으로 실제 변형하고 속살(#D9A76A)을 노출
    */
-  _updateTrunkVNotch(trunkMesh, damageRatio, hitDir = 0, severed = false) {
+  _updateTrunkVNotch(trunkMesh, damageRatio, hitDir = 0, severed = false, notchY = BALANCE.chop.treeNotchHeight) {
     if (!trunkMesh || !trunkMesh.userData.basePos) return;
     const dmg = Math.max(0, Math.min(0.95, damageRatio || 0));
     const dir = hitDir || 0;
@@ -1857,18 +1868,26 @@ export class GameRenderer {
       return;
     }
 
-    const notchCenterY = -trunkH * 0.5 + (BALANCE.chop.treeNotchHeight - 0.38);
-    const halfBandY = 0.085 + dmg * 0.125;
+    const baseNotchY = -trunkH * 0.5 + (BALANCE.chop.treeNotchHeight - 0.38);
+    const notchCenterY = -trunkH * 0.5 + (notchY - 0.38);
+    // 윗면은 비스듬히 크게, 아랫면은 평평한 턱으로 파임 (사선 베기 + 수평 베기)
+    const upBand = 0.09 + dmg * 0.17;
+    const downBand = 0.06 + dmg * 0.05;
+    const notchShift = notchY - BALANCE.chop.treeNotchHeight;
     const faceX = -Math.cos(dir);
     const faceZ = -Math.sin(dir);
 
     for (let i = 0; i < posAttr.count; i++) {
       const bx = basePos[i * 3];
       // 부러진 뒤에는 홈 아래쪽을 잘라냄 (아랫부분은 그루터기로 남음)
-      const by = severed ? Math.max(notchCenterY, basePos[i * 3 + 1]) : basePos[i * 3 + 1];
+      const rawY = basePos[i * 3 + 1];
+      // 홈 주변에 몰아둔 높이 분할을 실제 홈 높이로 함께 이동
+      const shiftedY = Math.abs(rawY - baseNotchY) < 0.37 ? rawY + notchShift : rawY;
+      const by = severed ? Math.max(notchCenterY, shiftedY) : shiftedY;
       const bz = basePos[i * 3 + 2];
       const dy = Math.abs(by - notchCenterY);
       const rad = Math.hypot(bx, bz);
+      const halfBandY = by >= notchCenterY ? upBand : downBand;
 
       if (dy < halfBandY && rad > 0.001) {
         const dot = (bx * faceX + bz * faceZ) / rad;
@@ -1896,6 +1915,132 @@ export class GameRenderer {
     posAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
     geom.computeVertexNormals();
+  }
+
+  /** 홈에서 끊어진 윗부분을 홈 안쪽(힌지)을 축으로 dir 쪽으로 기울임 */
+  _poseSeveredTree(mesh, dir, tilt, notchY) {
+    const pivot = mesh.userData.upperPivot;
+    const hingeR = mesh.userData.trunkR * 0.6;
+    const hx = Math.cos(dir) * hingeR;
+    const hz = Math.sin(dir) * hingeR;
+    this._fallAxis.set(Math.sin(dir), 0, -Math.cos(dir));
+    pivot.quaternion.setFromAxisAngle(this._fallAxis, tilt);
+    pivot.position.set(-hx, 0.38 - notchY, -hz).applyQuaternion(pivot.quaternion);
+    pivot.position.x += hx;
+    pivot.position.y += notchY;
+    pivot.position.z += hz;
+  }
+
+  /** 그루터기와 기울어진 윗기둥 사이를 잇는 섬유 가닥 (기울수록 길고 가늘게 팽팽해짐) */
+  _updateTreeFibers(mesh, dir, notchY, tension) {
+    const { strips } = BALANCE.chop.felling.creak;
+    if (!mesh.userData.fibers) {
+      mesh.userData.fibers = Array.from({ length: strips }, (_, i) => {
+        const strip = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 4), this.matFiber);
+        strip.userData.depth = 0.46 + (((i * 3) % strips) / strips) * 0.42;
+        strip.userData.thick = 0.013 + (i % 3) * 0.005;
+        mesh.add(strip);
+        return strip;
+      });
+    }
+    const radius = mesh.userData.trunkR * 0.9; // 그루터기 윗면 밖으로 삐져나오지 않게
+    const pivot = mesh.userData.upperPivot;
+    mesh.userData.fibers.forEach((strip, i) => {
+      const depth = strip.userData.depth;
+      const side = (i / (strips - 1) - 0.5) * 1.5 * radius * Math.sqrt(1 - depth * depth);
+      const px = -Math.cos(dir) * depth * radius - Math.sin(dir) * side;
+      const pz = -Math.sin(dir) * depth * radius + Math.cos(dir) * side;
+      const low = new THREE.Vector3(px, notchY - 0.015, pz);
+      const span = new THREE.Vector3(px * 0.9, notchY - 0.34 + depth * 0.22, pz * 0.9)
+        .applyQuaternion(pivot.quaternion)
+        .add(pivot.position)
+        .sub(low);
+      const length = span.length();
+      strip.position.copy(low).addScaledVector(span, 0.5);
+      if (i % 2) span.negate(); // 위아래로 번갈아 뾰족하게
+      strip.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, span.normalize());
+      const thick = strip.userData.thick * (1.35 - 0.5 * tension);
+      strip.scale.set(thick, length, thick);
+    });
+  }
+
+  _clearTreeFibers(mesh) {
+    for (const strip of mesh.userData.fibers || []) {
+      strip.geometry.dispose();
+      mesh.remove(strip);
+    }
+    mesh.userData.fibers = null;
+  }
+
+  /** 막타: 팽팽하던 섬유 가닥이 끊어져 사방으로 튕겨 나감 */
+  _snapTreeFibers(mesh) {
+    for (const strip of mesh.userData.fibers) {
+      this.scene.attach(strip);
+      const ang = Math.random() * Math.PI * 2;
+      const speed = 1.6 + Math.random() * 2.4;
+      this.flyingFibers.push({
+        strip,
+        life: 0.8,
+        vel: new THREE.Vector3(Math.cos(ang) * speed, 1.8 + Math.random() * 2.2, Math.sin(ang) * speed),
+        spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(34),
+      });
+    }
+    mesh.userData.fibers = null;
+  }
+
+  _updateFlyingFibers(dt) {
+    this.flyingFibers = this.flyingFibers.filter((f) => {
+      f.life -= dt;
+      if (f.life <= 0) {
+        f.strip.geometry.dispose();
+        this.scene.remove(f.strip);
+        return false;
+      }
+      f.vel.y -= 9.8 * dt;
+      f.strip.position.addScaledVector(f.vel, dt);
+      f.strip.rotation.x += f.spin.x * dt;
+      f.strip.rotation.y += f.spin.y * dt;
+      f.strip.rotation.z += f.spin.z * dt;
+      return true;
+    });
+  }
+
+  /** 전조: 윗부분이 쓰러질 방향으로 기우뚱하며 섬유 가닥에 매달려 버팀 */
+  _updateCreakingTree(tree, mesh) {
+    const { hpRatio, leanMinDeg, leanMaxDeg } = BALANCE.chop.felling.creak;
+    const hpFrac = tree.hp / Math.max(1, tree.maxHp);
+    const targetLean = ((leanMinDeg + (leanMaxDeg - leanMinDeg) * (1 - hpFrac / hpRatio)) * Math.PI) / 180;
+    const prevLean = mesh.userData.creakLean || 0;
+    const lean = prevLean + (targetLean - prevLean) * Math.min(1, this._worldDt * 3.2);
+    mesh.userData.creakLean = lean;
+    const tension = lean / targetLean;
+    const decay = Math.min(1, (tree.hitFlash || 0) / 0.36);
+    const sway = Math.sin((1 - decay) * Math.PI * 4.5) * 0.02 * decay;
+    const dir = tree.hitDir || 0;
+    const notchY = getTreeNotchY(tree);
+    const radius = mesh.userData.trunkR;
+    this._poseSeveredTree(mesh, dir, lean + sway, notchY);
+    this._updateTrunkVNotch(mesh.userData.trunkMesh, 1 - hpFrac, dir, true, notchY);
+    this._updateTreeFibers(mesh, dir, notchY, tension);
+
+    // 기우는 동안은 톱밥이 우수수, 멈춘 뒤에는 가끔씩
+    mesh.userData.dustAccum = (mesh.userData.dustAccum || 0) + this._worldDt * (tension < 0.97 ? 30 : 5);
+    while (mesh.userData.dustAccum >= 1) {
+      mesh.userData.dustAccum -= 1;
+      const side = (Math.random() - 0.5) * 1.4 * radius;
+      this.spawnParticle({
+        x: tree.x - Math.cos(dir) * radius * 0.9 - Math.sin(dir) * side,
+        y: mesh.position.y + notchY + 0.05,
+        z: tree.z - Math.sin(dir) * radius * 0.9 + Math.cos(dir) * side,
+        vx: -Math.cos(dir) * 0.25,
+        vy: 0,
+        vz: -Math.sin(dir) * 0.25,
+        gravity: -3.2,
+        scale: 0.16 + Math.random() * 0.12,
+        maxLife: 0.7,
+        color: 0xf2d3a2,
+      });
+    }
   }
 
   _createTrunkMesh(trunk) {
@@ -2236,7 +2381,7 @@ export class GameRenderer {
       if (stumpMesh) {
         stumpMesh.visible = tree.state !== 'cleared';
         // 서 있는 동안은 줄기에 가려진 밑동, 부러지면 홈 높이까지 남는 그루터기
-        const stumpH = tree.state === 'standing' ? 0.42 : BALANCE.chop.treeNotchHeight;
+        const stumpH = tree.state === 'standing' && !isTreeCreaking(tree) ? 0.42 : getTreeNotchY(tree);
         stumpMesh.scale.y = stumpH / 0.42;
         stumpMesh.position.y = stumpH * 0.5;
         if (tree.state === 'stump' && tree.hitFlash > 0) {
@@ -2247,8 +2392,14 @@ export class GameRenderer {
           stumpMesh.rotation.set(0, 0, 0);
         }
       }
-      if (tree.state === 'standing') {
+      if (isTreeCreaking(tree)) {
         pivot.visible = true;
+        if (sapling) sapling.visible = false;
+        this._updateCreakingTree(tree, mesh);
+      } else if (tree.state === 'standing') {
+        pivot.visible = true;
+        mesh.userData.creakLean = 0;
+        this._clearTreeFibers(mesh);
         pivot.position.set(0, 0.38, 0);
         if (sapling) sapling.visible = false;
         if (tree.hitFlash > 0) {
@@ -2261,21 +2412,19 @@ export class GameRenderer {
         }
         if (trunkMesh) {
           const treeDmg = Math.min(1, Math.max(0, 1 - tree.hp / Math.max(1, tree.maxHp)));
-          this._updateTrunkVNotch(trunkMesh, treeDmg, tree.hitDir || 0);
+          this._updateTrunkVNotch(trunkMesh, treeDmg, tree.hitDir || 0, false, getTreeNotchY(tree));
         }
       } else if (tree.state === 'falling') {
         pivot.visible = true;
         if (sapling) sapling.visible = false;
         // 정적 동안 미세하게 기울며 버티다가, 홈을 축으로 점점 빠르게 쓰러짐
         const holdMax = BALANCE.chop.treeFallHoldSec;
-        const lean = 0.035 * (1 - Math.min(1, (tree.fallHoldSec || 0) / holdMax));
-        const tilt = lean + Math.pow(Math.min(1, tree.fallProgress), 2.6) * (Math.PI * 0.48 - 0.035);
-        this._fallAxis.set(Math.sin(tree.fallDir), 0, -Math.cos(tree.fallDir));
-        pivot.quaternion.setFromAxisAngle(this._fallAxis, tilt);
-        const hingeY = BALANCE.chop.treeNotchHeight - 0.38;
-        pivot.position.set(0, -hingeY, 0).applyQuaternion(pivot.quaternion);
-        pivot.position.y += BALANCE.chop.treeNotchHeight;
-        if (trunkMesh) this._updateTrunkVNotch(trunkMesh, 0.95, tree.hitDir || 0, true);
+        const lean = (mesh.userData.creakLean || 0) + 0.035 * (1 - Math.min(1, (tree.fallHoldSec || 0) / holdMax));
+        const tilt = lean + Math.pow(Math.min(1, tree.fallProgress), 2.6) * (Math.PI * 0.48 - lean);
+        const notchY = getTreeNotchY(tree);
+        if (mesh.userData.fibers) this._snapTreeFibers(mesh);
+        this._poseSeveredTree(mesh, tree.fallDir, tilt, notchY);
+        if (trunkMesh) this._updateTrunkVNotch(trunkMesh, 0.95, tree.hitDir || 0, true, notchY);
       } else {
         pivot.visible = false;
         if (trunkMesh) {
@@ -2657,6 +2806,12 @@ export class GameRenderer {
       this.swingAnim.duration = Math.max(0.24, ev.duration || prof.totalDuration);
       this.swingAnim.profile = prof;
       this.swingAnim.mode = ev.mode || 'overhead_strike';
+      this.fellAxe = {
+        phase: this.swingAnim.mode === 'horizontal_chop' ? 'swing' : null,
+        t: 0,
+        treeId: ev.treeId ?? null,
+        cutDeg: ev.cutStyle === 'diagonal' ? BALANCE.chop.felling.diagonalCutDeg : 0,
+      };
       this.swingAnim.hitstopTimer = 0;
       this.swingAnim.isGlance = false;
     } else if ((ev.hitstopSec != null || ev.type === 'axe_bounce') && (ev.type === 'axe_whiff' || ev.type === 'axe_hit' || ev.type === 'axe_bounce' || ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'round_split' || ev.type === 'prop_broken' || ev.type === 'stump_cleared')) {
@@ -2678,7 +2833,16 @@ export class GameRenderer {
           ? (ev.glanceHitstopSec || prof.glanceHitstopSec || 0.02)
           : (ev.hitstopSec || prof.hitstopSec || 0.04));
         this.pitchKick = (ev.isCrit ? -0.055 : (ev.isGlance ? -0.018 : -0.036)) * Math.min(1.35, traumaMult);
-        this.rollKick = (ev.isCrit ? 1 : -1) * (ev.isCrit ? 0.022 : 0.012);
+        if (ev.kind === 'tree' || ev.type === 'tree_falling') {
+          // 체중이 왼쪽으로 실리며 튕김 (카메라 rotation.z는 +가 왼쪽 기울임)
+          this.fellRoll = (-BALANCE.chop.felling.impactRollDeg * Math.PI) / 180;
+        } else {
+          this.rollKick = (ev.isCrit ? 1 : -1) * (ev.isCrit ? 0.022 : 0.012);
+        }
+        if (ev.stuck) {
+          this.fellAxe.phase = 'stuck';
+          this.fellAxe.t = 0;
+        }
         const traumaAmt = (ev.isCrit
           ? 0.34
           : (ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'prop_broken' ? 0.28 : (ev.isGlance ? 0.1 : 0.18))) * traumaMult;
@@ -2694,7 +2858,35 @@ export class GameRenderer {
       }
     }
 
-    if (ev.type === 'axe_hit') {
+    if (ev.type === 'axe_pulled' || ev.type === 'axe_released') {
+      this.fellAxe.phase = ev.type === 'axe_pulled' ? 'pull' : 'release';
+      this.fellAxe.t = 0;
+      this.swingAnim.active = false;
+    }
+
+    if (ev.type === 'axe_pulled') {
+      const dirX = Math.cos(ev.hitDir || 0);
+      const dirZ = Math.sin(ev.hitDir || 0);
+      this.pitchKick = 0.03;
+      this.addCameraTrauma(0.16);
+      // 뜯겨 나오는 굵은 껍질 조각
+      for (let i = 0; i < 12; i++) {
+        const side = (Math.random() - 0.5) * 2.6;
+        const out = 1.2 + Math.random() * 1.8;
+        this.spawnParticle({
+          x: ev.x - dirX * 0.3,
+          y: ev.y + (Math.random() - 0.3) * 0.14,
+          z: ev.z - dirZ * 0.3,
+          vx: -dirX * out - dirZ * side,
+          vy: 1.2 + Math.random() * 2.2,
+          vz: -dirZ * out + dirX * side,
+          gravity: -11,
+          scale: 0.75 + Math.random() * 0.5,
+          maxLife: 0.6,
+          color: i % 3 === 0 ? PALETTE.woodInner : PALETTE.pineBark,
+        });
+      }
+    } else if (ev.type === 'axe_hit') {
       const isMineral = ev.kind === 'stone' || ev.kind === 'scrap';
       if (isMineral) {
         for (let i = 0; i < 12; i++) {
@@ -3118,12 +3310,142 @@ export class GameRenderer {
       this.topViewBlend = 0;
       this.cameraTrauma = 0;
       this.fovPunch = 0;
+      this.fellAxe.phase = null;
       this.lastRenderedStage = -1;
       this.shockwaveAnim.active = false;
       this.shockwaveMesh.visible = false;
       if (this.heatConeAnim) this.heatConeAnim.active = false;
       if (this.heatConeMesh) this.heatConeMesh.visible = false;
       this.syncSnowMesh(true);
+    }
+  }
+
+  /** 벌목 스윙의 체중 이동: 예비 동작에 오른쪽으로 기울고, 임팩트에 왼쪽으로 튕긴 뒤 복원 */
+  _updateFellRoll(dt) {
+    const { elapsed, active, mode, profile, hitstopTimer } = this.swingAnim;
+    const frozen = active && hitstopTimer > 0;
+    if (active && !frozen && mode === 'horizontal_chop' && elapsed < profile.impactDelaySec) {
+      const windup = (-BALANCE.chop.felling.windupRollDeg * Math.PI) / 180;
+      const u = Math.min(1, elapsed / Math.max(0.01, profile.windupSec));
+      this.fellRoll = windup * (1 - Math.pow(1 - u, 3));
+    } else if (!frozen) {
+      this.fellRoll += (0 - this.fellRoll) * Math.min(1, dt * 10);
+      if (Math.abs(this.fellRoll) < 0.0003) this.fellRoll = 0;
+    }
+  }
+
+  /** 날 방향(blade)과 자루 방향(handle)으로 도끼 자세를 만들고 날끝을 tip 위치에 둠 (카메라 좌표) */
+  _axePose(tip, handle, blade, scale = this.axeBaseScale) {
+    const y = handle.clone().normalize();
+    const z = blade.clone().negate();
+    z.addScaledVector(y, -z.dot(y)).normalize();
+    const x = new THREE.Vector3().crossVectors(y, z);
+    const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+    const pos = new THREE.Vector3(0, 0.44, -0.15).multiplyScalar(scale).applyQuaternion(quat).negate().add(tip);
+    return { pos, quat, scale };
+  }
+
+  /**
+   * 서 있는 나무 벌목 자세: 오른쪽 → 실제 홈 위치로 휘둘러 박고, 박힘/비틀어 뽑기까지 처리.
+   * 날끝이 항상 나무의 홈을 따라가므로 박힌 동안 고개를 돌려도 도끼는 나무에 남아 있음
+   */
+  _poseFellingAxe(dt, bobX, bobY) {
+    const fell = this.fellAxe;
+    const stick = BALANCE.chop.felling.stick;
+    const toRad = Math.PI / 180;
+    const rest = {
+      pos: this.axeBasePos.clone().add(new THREE.Vector3(bobX, bobY, 0)),
+      quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.1, -0.14, 0.14)),
+      scale: this.axeBaseScale,
+    };
+
+    // 홈 앞면의 카메라 좌표 (나무가 없거나 시야 밖이면 화면 중앙 좌측)
+    const tip = new THREE.Vector3(-0.06, -0.2, -0.95);
+    const tree = this.game.state.entities.trees.find((t) => t.id === fell.treeId);
+    const mesh = tree && this.treeMeshMap.get(tree.id);
+    if (mesh) {
+      const p = this.game.state.player;
+      const dir = Math.atan2(tree.z - p.z, tree.x - p.x);
+      const face = mesh.userData.trunkR * 0.72;
+      this.camera.updateMatrixWorld();
+      const local = this.camera.worldToLocal(new THREE.Vector3(
+        tree.x - Math.cos(dir) * face,
+        mesh.position.y + getTreeNotchY(tree) + 0.03,
+        tree.z - Math.sin(dir) * face
+      ));
+      if (local.z < -0.35) tip.copy(local);
+    }
+    tip.clampLength(0, 2);
+    // 날은 실제 나무 속에 박히되, 화면에서는 손에 든 크기로 보이도록 거리만큼 확대
+    const reachScale = Math.max(1, tip.length() / 0.78);
+
+    const cutRad = (fell.phase === 'swing' ? fell.cutDeg : stick.angleDeg) * toRad;
+    const lift = Math.sin(cutRad);
+    const travel = new THREE.Vector3(-Math.cos(cutRad), -lift, 0);
+    const impact = this._axePose(
+      tip,
+      new THREE.Vector3(-0.72, 0.38 - lift * 0.4, -0.42),
+      travel.multiplyScalar(0.55).add(tip.clone().normalize()),
+      this.axeBaseScale * reachScale
+    );
+    const set = (a, b, u) => {
+      this.axeViewGroup.position.lerpVectors(a.pos, b.pos, u);
+      this.axeViewGroup.quaternion.slerpQuaternions(a.quat, b.quat, u);
+      this.axeViewGroup.scale.setScalar(a.scale + (b.scale - a.scale) * u);
+    };
+    const smooth = (u) => u * u * (3 - 2 * u);
+    fell.t += dt;
+
+    if (fell.phase === 'stuck') {
+      impact.pos.x += Math.sin(fell.t * 90) * 0.012 * Math.max(0, 1 - fell.t / 0.18);
+      set(impact, rest, 0);
+      return;
+    }
+    if (fell.phase === 'pull' || fell.phase === 'release') {
+      const isPull = fell.phase === 'pull';
+      const twistPart = isPull ? 0.5 : 0;
+      const u = Math.min(1, fell.t / (isPull ? stick.pullSec : stick.slowReleaseSec));
+      if (u < twistPart) {
+        const twist = Math.sin((u / twistPart) * Math.PI * 2) * stick.twistDeg * toRad;
+        impact.quat.multiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, twist));
+        set(impact, rest, 0);
+      } else {
+        const k = (u - twistPart) / (1 - twistPart);
+        set(impact, rest, smooth(k));
+        if (isPull) this.axeViewGroup.position.z += Math.sin(k * Math.PI) * 0.12;
+      }
+      if (u >= 1) fell.phase = null;
+      return;
+    }
+
+    const { active, elapsed, hitstopTimer, profile, duration } = this.swingAnim;
+    if (!active) {
+      fell.phase = null;
+      set(rest, rest, 0);
+      return;
+    }
+    // 예비 동작: 사선 베기는 오른쪽 어깨 위, 수평 베기는 오른쪽 옆
+    const windup = this._axePose(
+      new THREE.Vector3(0.62, -0.12 + lift * 0.8, -0.72),
+      new THREE.Vector3(0.75, 0.22 + lift * 1.3, -0.35),
+      new THREE.Vector3(-0.45, -lift * 0.8, -0.9)
+    );
+    const strikeStart = profile.windupSec + profile.apexHoldSec;
+    const strikeEnd = strikeStart + profile.strikeSec;
+    const recoilEnd = strikeEnd + profile.recoilSec;
+    if (hitstopTimer > 0) {
+      impact.pos.x += Math.sin(hitstopTimer * 140) * 0.006;
+      set(impact, rest, 0);
+    } else if (elapsed < strikeStart) {
+      const u = Math.min(1, elapsed / Math.max(0.01, profile.windupSec));
+      set(rest, windup, 1 - Math.pow(1 - u, 3));
+    } else if (elapsed < strikeEnd) {
+      const u = (elapsed - strikeStart) / Math.max(0.01, profile.strikeSec);
+      set(windup, impact, u * u);
+    } else {
+      // 잠깐 박힌 채 버틴 뒤 뽑아서 복귀
+      const u = Math.max(0, (elapsed - recoilEnd) / Math.max(0.01, duration - recoilEnd));
+      set(impact, rest, smooth(Math.min(1, u)));
     }
   }
 
@@ -3146,6 +3468,10 @@ export class GameRenderer {
       this.rollKick += (0 - this.rollKick) * Math.min(1, dt * 14);
       if (Math.abs(this.rollKick) < 0.0004) this.rollKick = 0;
     }
+
+    this._updateFellRoll(dt);
+    const zoomTarget = this.fellAxe.phase === 'stuck' ? -4 : 0;
+    this.stuckZoom += (zoomTarget - this.stuckZoom) * Math.min(1, dt * 12);
 
     // game-feel: 트라우마^2 기반 비선형 카메라 셰이크 + FOV 펀치/질주 팽창
     let shakeOffX = 0;
@@ -3170,7 +3496,7 @@ export class GameRenderer {
       if (this.topViewDip < 0.0005) this.topViewDip = 0;
     }
     const sprintFovBonus = p.onGround && speedHoriz > 5.4 ? 3.5 : 0;
-    const targetFov = this._baseFov + this.fovPunch + sprintFovBonus;
+    const targetFov = this._baseFov + this.fovPunch + this.stuckZoom + sprintFovBonus;
     if (Math.abs(targetFov - this._lastFov) > 0.05) {
       this._lastFov = targetFov;
       this.camera.fov = targetFov;
@@ -3190,7 +3516,7 @@ export class GameRenderer {
     const fpsZ = p.z;
     const fpsRotY = p.yaw - Math.PI;
     const fpsRotX = p.pitch + this.pitchKick;
-    const fpsRotZ = this.rollKick + shakeRoll;
+    const fpsRotZ = this.rollKick + this.fellRoll * this.shakeStrength + shakeRoll;
 
     if (this.topViewBlend > 0.001) {
       const bGy = getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z);
@@ -3227,7 +3553,6 @@ export class GameRenderer {
     const easeInQuad = (u) => u * u;
     const easeInOutCubic = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
 
-    const isHoriz = this.swingAnim.mode === 'horizontal_chop';
     const prof = this.swingAnim.profile || getAxeSwingProfile(this.game.state.upgrades.axe_power);
     const windupMul = prof.tierSpec ? prof.tierSpec.windupScale : 1.0;
 
@@ -3236,20 +3561,11 @@ export class GameRenderer {
         this.swingAnim.hitstopTimer -= dt;
         const glanceScale = this.swingAnim.isGlance ? 0.65 : 1.0;
         const microShake = Math.sin(this.swingAnim.hitstopTimer * 140) * 0.014 * glanceScale;
-        if (isHoriz) {
-          swingRotX = -0.34 * glanceScale + microShake;
-          swingRotY = 0.72 * glanceScale;
-          swingRotZ = 1.05 * glanceScale + microShake;
-          swingPosX = -0.05 * glanceScale;
-          swingPosY = -0.05 * glanceScale;
-          swingPosZ = -0.18 * glanceScale;
-        } else {
-          swingRotX = -1.18 * glanceScale + microShake;
-          swingRotZ = 0.34 * glanceScale;
-          swingPosX = -0.14 * glanceScale;
-          swingPosY = -0.10 * glanceScale + microShake * 0.5;
-          swingPosZ = -0.18 * glanceScale;
-        }
+        swingRotX = -1.18 * glanceScale + microShake;
+        swingRotZ = 0.34 * glanceScale;
+        swingPosX = -0.14 * glanceScale;
+        swingPosY = -0.10 * glanceScale + microShake * 0.5;
+        swingPosZ = -0.18 * glanceScale;
       } else {
         this.swingAnim.elapsed += dt;
         const e = this.swingAnim.elapsed;
@@ -3265,92 +3581,47 @@ export class GameRenderer {
         } else if (e < tWindEnd) {
           // 1) Wind-up (묵직한 들어 올림, 느린 Ease-out)
           const u = easeOutCubic(Math.max(0, Math.min(1, e / Math.max(0.01, prof.windupSec))));
-          if (isHoriz) {
-            swingRotX = -u * 0.16 * windupMul;
-            swingRotY = -u * 0.68 * windupMul;
-            swingRotZ = -u * 1.12 * windupMul;
-            swingPosX = u * 0.18 * windupMul;
-            swingPosY = -u * 0.04;
-            swingPosZ = u * 0.06;
-          } else {
-            swingRotX = u * 0.64 * windupMul;
-            swingRotZ = -u * 0.22 * windupMul;
-            swingPosX = u * 0.08;
-            swingPosY = u * 0.15 * windupMul;
-            swingPosZ = u * 0.05;
-          }
+          swingRotX = u * 0.64 * windupMul;
+          swingRotZ = -u * 0.22 * windupMul;
+          swingPosX = u * 0.08;
+          swingPosY = u * 0.15 * windupMul;
+          swingPosZ = u * 0.05;
         } else if (e < tHoldEnd) {
           // 2) Apex Hold (정점 0.04초 미세 멈칫 + 긴장 떨림)
           const micro = Math.sin((e - tWindEnd) * 110) * 0.008;
-          if (isHoriz) {
-            swingRotX = -0.16 * windupMul;
-            swingRotY = -0.68 * windupMul;
-            swingRotZ = -1.12 * windupMul + micro;
-            swingPosX = 0.18 * windupMul;
-            swingPosY = -0.04;
-            swingPosZ = 0.06;
-          } else {
-            swingRotX = 0.64 * windupMul + micro;
-            swingRotZ = -0.22 * windupMul;
-            swingPosX = 0.08;
-            swingPosY = 0.15 * windupMul;
-            swingPosZ = 0.05;
-          }
+          swingRotX = 0.64 * windupMul + micro;
+          swingRotZ = -0.22 * windupMul;
+          swingPosX = 0.08;
+          swingPosY = 0.15 * windupMul;
+          swingPosZ = 0.05;
         } else if (e < tStrikeEnd) {
           // 3) Strike (가속 궤적이 프레임마다 보이도록 Ease-in Quad)
           const u = easeInQuad(Math.max(0, Math.min(1, (e - tHoldEnd) / Math.max(0.01, prof.strikeSec))));
-          if (isHoriz) {
-            swingRotX = -0.16 * windupMul + u * (0.16 * windupMul - 0.34);
-            swingRotY = -0.68 * windupMul + u * (0.68 * windupMul + 0.72);
-            swingRotZ = -1.12 * windupMul + u * (1.12 * windupMul + 1.05);
-            swingPosX = 0.18 * windupMul - u * (0.18 * windupMul + 0.05);
-            swingPosY = -0.04 - u * 0.01;
-            swingPosZ = 0.06 - u * 0.24;
-          } else {
-            swingRotX = 0.64 * windupMul - u * (0.64 * windupMul + 1.18);
-            swingRotZ = -0.22 * windupMul + u * (0.22 * windupMul + 0.34);
-            swingPosX = 0.08 - u * 0.22;
-            swingPosY = 0.15 * windupMul - u * (0.15 * windupMul + 0.10);
-            swingPosZ = 0.05 - u * 0.23;
-          }
+          swingRotX = 0.64 * windupMul - u * (0.64 * windupMul + 1.18);
+          swingRotZ = -0.22 * windupMul + u * (0.22 * windupMul + 0.34);
+          swingPosX = 0.08 - u * 0.22;
+          swingPosY = 0.15 * windupMul - u * (0.15 * windupMul + 0.10);
+          swingPosZ = 0.05 - u * 0.23;
         } else if (e < tRecoilEnd) {
           // 4-a) Recoil (임팩트 순간 박힘 + 미세 떨림/반동 튕김)
           const u = Math.max(0, Math.min(1, (e - tStrikeEnd) / Math.max(0.01, prof.recoilSec)));
           // 앞 절반은 나무에 박힌 채 버티고, 뒤 절반에 확 뽑힘
           const bounce = u < 0.45 ? 0 : Math.sin(((u - 0.45) / 0.55) * Math.PI);
           const jitter = Math.sin(u * 28) * 0.024 * (1 - u);
-          if (isHoriz) {
-            swingRotX = -0.34 + bounce * 0.08 + jitter;
-            swingRotY = 0.72 - bounce * 0.14;
-            swingRotZ = 1.05 - bounce * 0.18;
-            swingPosX = -0.05 + bounce * 0.05;
-            swingPosY = -0.05 + bounce * 0.02;
-            swingPosZ = -0.18 + bounce * 0.06;
-          } else {
-            swingRotX = -1.18 + bounce * 0.22 + jitter;
-            swingRotZ = 0.34 - bounce * 0.06;
-            swingPosX = -0.14 + bounce * 0.03;
-            swingPosY = -0.10 + bounce * 0.04;
-            swingPosZ = -0.18 + bounce * 0.06;
-          }
+          swingRotX = -1.18 + bounce * 0.22 + jitter;
+          swingRotZ = 0.34 - bounce * 0.06;
+          swingPosX = -0.14 + bounce * 0.03;
+          swingPosY = -0.10 + bounce * 0.04;
+          swingPosZ = -0.18 + bounce * 0.06;
         } else {
           // 4-b) Recovery (박힌 도끼를 뽑아 원래 대기 자세로 복귀)
           const u = easeInOutCubic(Math.max(0, Math.min(1, (e - tRecoilEnd) / Math.max(0.01, totalDur - tRecoilEnd))));
           const k = 1 - u;
-          if (isHoriz) {
-            swingRotX = -0.34 * k;
-            swingRotY = 0.72 * k;
-            swingRotZ = 1.05 * k;
-            swingPosX = -0.05 * k;
-            swingPosY = -0.05 * k;
-            swingPosZ = -0.18 * k;
-          } else {
-            swingRotX = -1.18 * k;
-            swingRotZ = 0.34 * k;
-            swingPosX = -0.14 * k;
-            swingPosY = -0.10 * k;
-            swingPosZ = -0.18 * k;
-          }
+          swingRotX = -1.18 * k;
+          swingRotZ = 0.34 * k;
+          swingPosX = -0.14 * k;
+          swingPosY = -0.10 * k;
+          swingPosZ = -0.18 * k;
         }
       }
     }
@@ -3382,6 +3653,8 @@ export class GameRenderer {
         swingRotY - 0.14 + tb * 0.08,
         swingRotZ + 0.14 - tb * 0.08
       );
+      this.axeViewGroup.scale.setScalar(this.axeBaseScale);
+      if (this.fellAxe.phase && tb < 0.01) this._poseFellingAxe(dt, bobX * 0.7, bobY * 0.8);
     }
 
     // 강화 단계별 도끼 4단계 외형 진화 + 8초 화염 도끼 피버
@@ -3489,6 +3762,7 @@ export class GameRenderer {
 
   render(dt, worldDt = dt) {
     const clampedDt = Math.min(0.1, Math.max(0, dt));
+    this._worldDt = Math.min(0.1, Math.max(0, worldDt));
     // 히트스톱 중 파티클은 완전히 멈추지 않고 20% 속도로 흘러 한 점에 뭉치지 않게 함
     const particleDt = Math.min(clampedDt, Math.max(0, worldDt) + (clampedDt - Math.min(clampedDt, worldDt)) * 0.2);
     if (dt > 0.0005) {
@@ -3732,6 +4006,7 @@ export class GameRenderer {
 
     // 4. 월드 동적 엔티티 및 1인칭 카메라/뷰모델 동기화
     this._updateSplittingRounds(Math.max(0, worldDt));
+    this._updateFlyingFibers(Math.max(0, worldDt));
     this._syncDynamicEntities();
     this.syncCameraAndViewmodels(clampedDt);
 

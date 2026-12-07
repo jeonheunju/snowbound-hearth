@@ -141,6 +141,13 @@ html, body {
   color: var(--gold);
 }
 
+/* 도끼 박힘 안내는 크로스헤어 바로 오른쪽 */
+.crosshair-prompt.is-stuck {
+  top: 50%;
+  left: calc(50% + 22px);
+  transform: translateY(-50%);
+}
+
 .snow-wall-hint {
   position: fixed;
   top: 57%;

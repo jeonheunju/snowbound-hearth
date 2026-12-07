@@ -89,7 +89,34 @@ export const BALANCE = Object.freeze({
     minigameMinSpeedRadPerSec: 1.45,
     minigameRefillDelaySec: 0.35,
     minigameExitDelaySec: 0.78, // 조각이 땅에 떨어지는 것까지 보여주고 복귀
-    treeNotchHeight: 1.0,  // 도끼 홈이 파이고 나무가 부러지는 높이 (m)
+    treeNotchHeight: 1.0,  // 직접 치지 않은(도미노) 나무의 홈·부러짐 기본 높이 (m)
+    felling: {
+      notchMinY: 0.95, // 어디를 조준해도 홈은 서 있는 발밑 기준 이 높이에 파임 (m)
+      notchMaxY: 1.10,
+      maxSnowLift: 0.45, // 눈 위에 서 있으면 그만큼 홈도 올라감 (눈이 녹은 뒤 그루터기가 너무 길지 않게 제한)
+      windupRollDeg: 1.5,   // 예비 동작: 고개가 오른쪽으로
+      impactRollDeg: -2.5,  // 임팩트: 왼쪽으로 튕김
+      diagonalCutDeg: 30,   // 홀수 타격의 하향 각도 (짝수는 수평 0도)
+      stick: {
+        baseChance: 0.22,       // P_base
+        immuneTier: 3,          // T_immune (이 티어부터 박히지 않음)
+        maxChance: 0.55,        // P_max
+        hardnessPerTier: 0.15,
+        goldenHardnessMult: 1.2,
+        cooldownHits: 2,        // 한 번 박힌 뒤 다시 박히지 않는 타격 수
+        baseReleaseSec: 0.75,   // D_base
+        releaseReductionPerTier: 0.2,
+        minReleaseMult: 0.35,
+        inputGraceSec: 0.10,
+        pullDamageMult: 0.35,
+        shakeYawDeg: 7,         // 좌우로 방향을 바꾸며 흔든 누적 각도
+        angleDeg: 25,
+        twistDeg: 15,
+        pullSec: 0.28,
+        slowReleaseSec: 0.4,
+      },
+      creak: { hpRatio: 0.18, leanMinDeg: 3, leanMaxDeg: 5, strips: 7 },
+    },
     treeFallHoldSec: 0.3,   // 마지막 타격 후 쓰러지기 전 정적
     treeFallSec: 0.9,
     splitOpenSec: 0.08, // 도끼가 박힌 뒤 토막이 결 따라 벌어지는 시간 (이후 조각 발사)
@@ -601,6 +628,42 @@ export function getAxeVisualTier(axeLevel = 0) {
   if (lv >= 8) return 2;
   if (lv >= 3) return 1;
   return 0;
+}
+
+/** 조준 높이(발밑 기준 m)를 허리~가슴 높이로 클램프한 뒤, 딛고 선 눈 높이만큼 올림 */
+export function getFellingNotchY(aimY, footLift = 0) {
+  const { notchMinY, notchMaxY, maxSnowLift } = BALANCE.chop.felling;
+  return Math.max(notchMinY, Math.min(notchMaxY, aimY)) + Math.max(0, Math.min(maxSnowLift, footLift));
+}
+
+/** 나무에 실제로 파인 홈 높이 (직접 친 적 없으면 기본값) */
+export function getTreeNotchY(tree) {
+  return tree.notchY ?? BALANCE.chop.treeNotchHeight;
+}
+
+/** H_tree: 단단한(HP 배율이 높은) 수종·높은 티어일수록 도끼가 잘 박힘 */
+export function getTreeHardness(tier = 1, species = 'pine', isGoldenGiant = false) {
+  const { hardnessPerTier, goldenHardnessMult } = BALANCE.chop.felling.stick;
+  return Math.sqrt(getTreeSpeciesSpec(species).hpMult)
+    * (1 + hardnessPerTier * (tier - 1))
+    * (isGoldenGiant ? goldenHardnessMult : 1);
+}
+
+/** clamp(P_base * max(0, 1 - axeTier / T_immune) * H_tree, 0, P_max) */
+export function getAxeStickChance(axeTier = 0, treeHardness = 1) {
+  const { baseChance, immuneTier, maxChance } = BALANCE.chop.felling.stick;
+  return Math.max(0, Math.min(maxChance, baseChance * Math.max(0, 1 - axeTier / immuneTier) * treeHardness));
+}
+
+/** D_base * max(0.35, 1 - 0.2 * axeTier) */
+export function getAxeStickReleaseSec(axeTier = 0) {
+  const { baseReleaseSec, minReleaseMult, releaseReductionPerTier } = BALANCE.chop.felling.stick;
+  return baseReleaseSec * Math.max(minReleaseMult, 1 - releaseReductionPerTier * axeTier);
+}
+
+/** 쓰러지기 직전 전조 상태 여부 */
+export function isTreeCreaking(tree) {
+  return tree.state === 'standing' && tree.hp > 0 && tree.hp / Math.max(1, tree.maxHp) <= BALANCE.chop.felling.creak.hpRatio;
 }
 
 /**
