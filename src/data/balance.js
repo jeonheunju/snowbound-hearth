@@ -87,6 +87,9 @@ export const BALANCE = Object.freeze({
     minigameBaseSpeedRadPerSec: 2.35,
     minigameSpeedReductionPerCritLv: 0.045,
     minigameMinSpeedRadPerSec: 1.45,
+    minigameRefillDelaySec: 0.35,
+    minigameImpactDelaySec: 0.09,
+    minigameComboMultipliers: [1.0, 1.0, 1.2, 1.5, 1.75, 2.0],
     minigameComboStepBonus: 0.15,
     minigameMaxComboMult: 2.2,
     swing: {
@@ -558,10 +561,9 @@ export function getMinigameSweepSpeed(critLevel = 0) {
 }
 
 export function getMinigameComboMult(combo = 0) {
-  return Math.min(
-    BALANCE.chop.minigameMaxComboMult,
-    1 + BALANCE.chop.minigameComboStepBonus * Math.max(0, combo)
-  );
+  const idx = Math.max(0, Math.floor(combo));
+  const table = BALANCE.chop.minigameComboMultipliers;
+  return idx >= table.length ? table[table.length - 1] : table[idx];
 }
 
 export function getAxeVisualTier(axeLevel = 0) {

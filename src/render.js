@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=14';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=15';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -16,7 +16,7 @@ import {
   getAxeSwingProfile,
   isCriticalSplit,
   evaluateBlockSwingAccuracy,
-} from './data/balance.js?v=14';
+} from './data/balance.js?v=15';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -2609,25 +2609,34 @@ export class GameRenderer {
         });
       }
     } else if (ev.type === 'round_split') {
-      this.addCameraTrauma(ev.isCrit ? 0.42 : 0.22);
-      this.fovPunch = Math.max(this.fovPunch, ev.isCrit ? 3.5 : 1.6);
-      const count = ev.isCrit ? 26 : 14;
-      for (let i = 0; i < count; i++) {
-        const ang = Math.random() * Math.PI * 2;
-        const spd = (1.8 + Math.random() * 4.0) * (ev.isCrit ? 1.3 : 1.0);
-        const isSpark = ev.isCrit && i % 2 === 0;
-        this.spawnParticle({
-          x: ev.x,
-          y: ev.y,
-          z: ev.z,
-          vx: Math.cos(ang) * spd,
-          vy: 2.0 + Math.random() * 3.2,
-          vz: Math.sin(ang) * spd,
-          gravity: isSpark ? -6.5 : -13.5,
-          scale: isSpark ? 0.95 : 0.72,
-          maxLife: isSpark ? 0.72 : 0.52,
-          color: isSpark ? PALETTE.goldenResin : PALETTE.woodInner,
-        });
+      const traumaMult = ev.cameraTraumaMult || 1.0;
+      this.addCameraTrauma((ev.isCrit ? 0.42 : 0.24) * traumaMult);
+      this.fovPunch = Math.max(this.fovPunch, ev.isCrit ? 3.5 : 1.8);
+      this._spawnWoodImpactParticles(ev.x, ev.y, ev.z, {
+        isCrit: Boolean(ev.isCrit),
+        chunkCount: ev.isCrit ? 12 : 9,
+        sawdustCount: ev.isCrit ? 16 : 12,
+        snowCount: 9,
+        shockwaveRadius: ev.shockwaveRadius || 0,
+        fireSparks: Boolean(ev.fireSparks),
+      });
+      if (ev.isCrit) {
+        for (let i = 0; i < 12; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 2.0 + Math.random() * 4.2;
+          this.spawnParticle({
+            x: ev.x,
+            y: ev.y,
+            z: ev.z,
+            vx: Math.cos(ang) * spd,
+            vy: 2.2 + Math.random() * 3.0,
+            vz: Math.sin(ang) * spd,
+            gravity: -6.5,
+            scale: 0.92,
+            maxLife: 0.72,
+            color: PALETTE.goldenResin,
+          });
+        }
       }
     } else if (ev.type === 'piece_stoked') {
       this.hearthFlareTimer = BALANCE.hearth.flareDurationSec;
@@ -3074,15 +3083,23 @@ export class GameRenderer {
     );
 
     const hideForTopView = this.topViewBlend > 0.25;
-    const showAxe = !hideForTopView && vmState !== 'carry_log';
+    const showAxe = vmState !== 'carry_log';
     this.axeViewGroup.visible = showAxe;
     if (showAxe) {
+      const tb = this.topViewBlend;
+      const baseAx = this.axeBasePos.x + (0.28 - this.axeBasePos.x) * tb;
+      const baseAy = this.axeBasePos.y + (-0.23 - this.axeBasePos.y) * tb;
+      const baseAz = this.axeBasePos.z + (-0.58 - this.axeBasePos.z) * tb;
       this.axeViewGroup.position.set(
-        this.axeBasePos.x + bobX * 0.7 + swingPosX,
-        this.axeBasePos.y + bobY * 0.8 + swingPosY,
-        this.axeBasePos.z + swingPosZ
+        baseAx + bobX * 0.7 * (1 - tb) + swingPosX,
+        baseAy + bobY * 0.8 * (1 - tb) + swingPosY,
+        baseAz + swingPosZ
       );
-      this.axeViewGroup.rotation.set(swingRotX - 0.10, swingRotY - 0.14, swingRotZ + 0.14);
+      this.axeViewGroup.rotation.set(
+        swingRotX - 0.10 - tb * 0.16,
+        swingRotY - 0.14 + tb * 0.08,
+        swingRotZ + 0.14 - tb * 0.08
+      );
     }
 
     // 강화 단계별 도끼 4단계 외형 진화 + 8초 화염 도끼 피버

@@ -18,15 +18,16 @@ import {
   getOverdriveGainPerPiece,
   getBeaconRadius,
   getAutoWedgePeriod,
-} from './data/balance.js?v=14';
+  getMinigameComboMult,
+} from './data/balance.js?v=15';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=14';
-import { audio } from './audio.js?v=14';
+} from './data/upgrades.js?v=15';
+import { audio } from './audio.js?v=15';
 
 const UPGRADE_ICONS = Object.freeze({
   axe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-4 4-6-6 4-4z"/><path d="M10 10L4 20"/><path d="M14 4l2-2"/></svg>',
@@ -387,9 +388,13 @@ export class GameUI {
     } else if (ev.type === 'round_split') {
       if (ev.isCrit) {
         const resinTxt = ev.resinDrop > 0 ? ` · 황금 송진 +${ev.resinDrop}` : '';
-        const comboTxt = ev.combo > 1 ? ` · COMBO x${ev.combo}` : '';
         const charTxt = ev.isCharcoal ? ' · 숯불 1.5x' : '';
-        this.spawnBanner(`CRITICAL SPLIT! (${ev.pieceCount}조각${comboTxt}${resinTxt}${charTxt})`, true);
+        const multVal = ev.comboMult ?? getMinigameComboMult(ev.combo || 1);
+        const multStr = Number.isInteger(multVal) ? multVal.toFixed(1) : String(multVal);
+        const comboHeader = ev.combo >= 1
+          ? `${ev.combo} COMBO! x${multStr}`
+          : 'CRITICAL SPLIT!';
+        this.spawnBanner(`${comboHeader} (${ev.pieceCount}조각${resinTxt}${charTxt})`, true);
       }
     } else if (ev.type === 'prop_collected') {
       if (ev.propType === 'stone') {
@@ -739,9 +744,14 @@ export class GameUI {
     if (this.elCrosshairDot && this.elCrosshairPrompt) {
       if (state.minigame?.active) {
         const combo = state.minigame.combo || 0;
-        const comboTxt = combo > 0 ? ` · 콤보 x${combo}` : '';
+        const multVal = getMinigameComboMult(combo);
+        const comboTxt = combo > 0 ? ` · ${combo} COMBO (x${multVal.toFixed(1)})` : '';
+        const queuedCnt = state.entities.rounds.filter((r) => !r.onBlock && r.onBlockQueue).length;
+        const queueTxt = queuedCnt > 0 ? ` · 대기 ${queuedCnt}개` : '';
         this.elCrosshairDot.classList.add('is-target', 'is-crit');
-        this.elCrosshairPrompt.textContent = `[좌클릭] 빛나는 결에 맞춰 컷${comboTxt} · [E / ESC] 1인칭 복귀`;
+        this.elCrosshairPrompt.textContent = state.minigame.refillTimer > 0
+          ? `다음 토막 모탕에 세팅 중...${comboTxt}${queueTxt} · [E / ESC] 1인칭 복귀`
+          : `[좌클릭] 빛나는 결에 맞춰 컷${comboTxt}${queueTxt} · [E / ESC] 1인칭 복귀`;
         this.elCrosshairPrompt.classList.add('is-visible', 'is-crit');
       } else if (target && target.prompt) {
         this.elCrosshairDot.classList.add('is-target');

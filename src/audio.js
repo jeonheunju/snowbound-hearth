@@ -396,7 +396,10 @@ class SoundEngine {
     }
     this.lastChopTime = now;
     const { pitch: jitter } = this._nextVariation('chop', 0.16);
-    const pitchMult = Math.min(1.22, Math.pow(2, this.comboCount / 18)) * jitter;
+    const comboSemitone = (opts.combo || 0) > 1
+      ? Math.pow(2, Math.min(12, opts.combo - 1) / 12)
+      : Math.min(1.18, Math.pow(2, this.comboCount / 18));
+    const pitchMult = comboSemitone * jitter;
     const tierBoost = 1 + Math.min(3, opts.axeTier || 0) * 0.08;
 
     // [레이어 1] 묵직한 저음 ('쿵') — 사인파 바디 펀치 + 로우패스 브라운 노이즈 공명
@@ -433,8 +436,8 @@ class SoundEngine {
       tearSrc.buffer = this.whiteNoiseBuffer;
       const tearBp = this.ctx.createBiquadFilter();
       tearBp.type = 'bandpass';
-      tearBp.frequency.setValueAtTime(950 * jitter, now);
-      tearBp.frequency.exponentialRampToValueAtTime(2450 * jitter, now + 0.048);
+      tearBp.frequency.setValueAtTime(950 * pitchMult, now);
+      tearBp.frequency.exponentialRampToValueAtTime(2450 * pitchMult, now + 0.048);
       tearBp.Q.setValueAtTime(2.0, now);
       const tearGain = this.ctx.createGain();
       tearGain.gain.setValueAtTime(0.46, now);
@@ -495,12 +498,16 @@ class SoundEngine {
 
     const now = this.ctx.currentTime;
     const { pitch: jitter } = this._nextVariation('crit_split', 0.16);
+    const comboSemitone = (opts.combo || 0) > 1
+      ? Math.pow(2, Math.min(12, opts.combo - 1) / 12)
+      : 1.0;
+    const critPitch = jitter * comboSemitone;
     [580, 870].forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq * jitter, now + idx * 0.01);
-      osc.frequency.exponentialRampToValueAtTime(freq * jitter * 0.86, now + 0.11);
+      osc.frequency.setValueAtTime(freq * critPitch, now + idx * 0.01);
+      osc.frequency.exponentialRampToValueAtTime(freq * critPitch * 0.86, now + 0.11);
       gain.gain.setValueAtTime(idx === 0 ? 0.2 : 0.14, now + idx * 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
       osc.connect(gain);
