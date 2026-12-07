@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=11';
+import { GameController } from '../src/game.js?v=12';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -20,9 +20,9 @@ import {
   getMinigameSweepSpeed,
   getMinigameComboMult,
   evaluateBlockSwingAccuracy,
-} from '../src/data/balance.js?v=11';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=11';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=11';
+} from '../src/data/balance.js?v=12';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=12';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=12';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -683,6 +683,41 @@ function runQA() {
   stepSim(game, 1.0);
   const doorClosedEv = game.consumeEvents().some((e) => e.type === 'firebox_closed');
   assert.equal(doorClosedEv, true, 'Firebox door closed event emitted after throw completes');
+
+  // 21. save-systems 스킬 검증: v2 저장 · 백업 회전(.bak) 손상 복구 · v1->v2 마이그레이션 · 미래 버전 거부
+  game.resetStorage();
+  game.state.resources.firewood = 123;
+  assert.equal(game.saveToStorage(), true);
+  const savedV2 = JSON.parse(globalThis.localStorage.getItem('snowbound_hearth_save_v2'));
+  assert.equal(savedV2.saveVersion, 2, 'Saved payload stamped with integer saveVersion=2');
+
+  // 두 번째 저장 -> 첫 번째 세이브(123)가 .bak에 회전 보관됨
+  game.state.resources.firewood = 456;
+  assert.equal(game.saveToStorage(), true);
+  assert.ok(globalThis.localStorage.getItem('snowbound_hearth_save_v2_bak'), 'Backup save slot populated on second save');
+
+  // 주 세이브 JSON 손상 시 .bak에서 자동 복구 확인
+  globalThis.localStorage.setItem('snowbound_hearth_save_v2', '{"saveVersion":2,"state":');
+  const recovered = new GameController();
+  assert.equal(recovered.loadFromStorage(), true, 'Recovered from backup slot when primary save truncated');
+  assert.equal(recovered.state.resources.firewood, 123, 'Backup state preserved previous valid save');
+
+  // saveVersion 없는 구 v1 세이브 마이그레이션(1 -> 2) 검증
+  delete savedV2.saveVersion;
+  savedV2.state.resources.firewood = 777;
+  savedV2.state.entities.trunks = [{ id: 999, x: 1, z: 1, rotY: 0, tier: 1, hp: 10, maxHp: 10, onBlock: true }];
+  globalThis.localStorage.setItem('snowbound_hearth_save_v2', JSON.stringify(savedV2));
+  const migrated = new GameController();
+  assert.equal(migrated.loadFromStorage(), true, 'Legacy v1 save migrated to v2');
+  assert.equal(migrated.state.resources.firewood, 777);
+  assert.equal(migrated.state.entities.trunks[0].onBlock, undefined, 'Legacy trunk.onBlock cleaned during migration');
+
+  // 미래 버전(v99) 세이브 거부 검증
+  savedV2.saveVersion = 99;
+  globalThis.localStorage.setItem('snowbound_hearth_save_v2', JSON.stringify(savedV2));
+  const futureGuard = new GameController();
+  assert.equal(futureGuard.loadFromStorage(), false, 'Newer saveVersion=99 refused safely');
+  assert.equal(futureGuard.state.resources.firewood, 0, 'Refused newer save did not partially mutate state');
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),

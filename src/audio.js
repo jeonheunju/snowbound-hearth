@@ -9,11 +9,34 @@ class SoundEngine {
     this.muted = false;
     this.volume = 1.0;
     this.masterGain = null;
+    this.sfxBus = null;
+    this.uiBus = null;
+    this.limiter = null;
     this.whiteNoiseBuffer = null;
     this.brownNoiseBuffer = null;
     this.comboCount = 0;
     this.lastChopTime = 0;
     this.lastPickupTime = 0;
+    this._lastVariationIdx = new Map();
+  }
+
+  _computeMasterGain() {
+    if (this.muted || this.volume <= 0) return 0;
+    // dB 체감에 맞춘 제곱 커브 (0..1 슬라이더 전 구간에서 자연스러운 음량 변화)
+    return 0.62 * (this.volume * this.volume);
+  }
+
+  _nextVariation(key, pitchSpread = 0.14) {
+    const prevIdx = this._lastVariationIdx.get(key) ?? -1;
+    let idx = Math.floor(Math.random() * 4);
+    if (idx === prevIdx) idx = (idx + 1 + Math.floor(Math.random() * 2)) % 4;
+    this._lastVariationIdx.set(key, idx);
+    const slotOffsets = [-1.0, -0.35, 0.35, 1.0];
+    const jitter = (Math.random() - 0.5) * 0.25;
+    return {
+      pitch: 1 + (slotOffsets[idx] + jitter) * (pitchSpread * 0.5),
+      vol: 0.9 + Math.random() * 0.2,
+    };
   }
 
   init() {
@@ -28,8 +51,29 @@ class SoundEngine {
 
     this.ctx = new AudioCtx();
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : 0.55 * this.volume;
-    this.masterGain.connect(this.ctx.destination);
+    this.masterGain.gain.value = this._computeMasterGain();
+
+    // 마스터 클리핑 방지 리미터 (0 dBFS 초과 피크 억제)
+    if (typeof this.ctx.createDynamicsCompressor === 'function') {
+      this.limiter = this.ctx.createDynamicsCompressor();
+      this.limiter.threshold.setValueAtTime(-3.0, this.ctx.currentTime);
+      this.limiter.knee.setValueAtTime(6.0, this.ctx.currentTime);
+      this.limiter.ratio.setValueAtTime(12.0, this.ctx.currentTime);
+      this.limiter.attack.setValueAtTime(0.003, this.ctx.currentTime);
+      this.limiter.release.setValueAtTime(0.15, this.ctx.currentTime);
+      this.masterGain.connect(this.limiter);
+      this.limiter.connect(this.ctx.destination);
+    } else {
+      this.masterGain.connect(this.ctx.destination);
+    }
+
+    this.sfxBus = this.ctx.createGain();
+    this.sfxBus.gain.value = 1.0;
+    this.sfxBus.connect(this.masterGain);
+
+    this.uiBus = this.ctx.createGain();
+    this.uiBus.gain.value = 0.85;
+    this.uiBus.connect(this.masterGain);
 
     this._buildNoiseBuffers();
   }
@@ -59,14 +103,14 @@ class SoundEngine {
   setMuted(muted) {
     this.muted = Boolean(muted);
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.55 * this.volume, this.ctx.currentTime, 0.02);
+      this.masterGain.gain.setTargetAtTime(this._computeMasterGain(), this.ctx.currentTime, 0.02);
     }
   }
 
   setVolume(ratio) {
     this.volume = Math.max(0, Math.min(1, Number(ratio) || 0));
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.55 * this.volume, this.ctx.currentTime, 0.02);
+      this.masterGain.gain.setTargetAtTime(this._computeMasterGain(), this.ctx.currentTime, 0.02);
     }
     return this.volume;
   }
@@ -84,7 +128,7 @@ class SoundEngine {
     if (!this.ctx || this.muted || !this.whiteNoiseBuffer) return;
 
     const now = this.ctx.currentTime;
-    const pitchJitter = 0.92 + Math.random() * 0.16;
+    const { pitch: pitchJitter, vol: volJitter } = this._nextVariation(`foot_${surface}`, 0.18);
 
     if (surface === 'snow') {
       const src = this.ctx.createBufferSource();
@@ -98,12 +142,12 @@ class SoundEngine {
 
       const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0.01, now);
-      gain.gain.linearRampToValueAtTime(0.14, now + 0.015);
+      gain.gain.linearRampToValueAtTime(0.14 * volJitter, now + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
 
       src.connect(bp);
       bp.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(this.sfxBus);
       src.start(now, Math.random() * 0.6, 0.11);
     } else {
       const osc = this.ctx.createOscillator();
@@ -112,10 +156,10 @@ class SoundEngine {
       osc.frequency.setValueAtTime(92 * pitchJitter, now);
       osc.frequency.exponentialRampToValueAtTime(42, now + 0.075);
 
-      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.setValueAtTime(0.15 * volJitter, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
       osc.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(this.sfxBus);
       osc.start(now);
       osc.stop(now + 0.09);
 
@@ -131,7 +175,7 @@ class SoundEngine {
 
       src.connect(lp);
       lp.connect(nGain);
-      nGain.connect(this.masterGain);
+      nGain.connect(this.sfxBus || this.masterGain);
       src.start(now, Math.random() * 0.5, 0.07);
     }
   }
@@ -164,7 +208,7 @@ class SoundEngine {
       g.gain.exponentialRampToValueAtTime(0.001, t + step.dur);
       src.connect(bp);
       bp.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.sfxBus || this.masterGain);
       src.start(t, Math.random() * 0.5, step.dur + 0.01);
     }
 
@@ -181,7 +225,7 @@ class SoundEngine {
       tGain.gain.exponentialRampToValueAtTime(0.001, thudTime + 0.115);
       thud.connect(lp);
       lp.connect(tGain);
-      tGain.connect(this.masterGain);
+      tGain.connect(this.sfxBus || this.masterGain);
       thud.start(thudTime, Math.random() * 0.4, 0.125);
     }
 
@@ -196,7 +240,7 @@ class SoundEngine {
     cGain.gain.exponentialRampToValueAtTime(0.001, thudTime + 0.08);
     crunch.connect(bp);
     bp.connect(cGain);
-    cGain.connect(this.masterGain);
+    cGain.connect(this.sfxBus || this.masterGain);
     crunch.start(thudTime, Math.random() * 0.5, 0.09);
   }
 
@@ -211,7 +255,7 @@ class SoundEngine {
     if (now - this.lastPickupTime < 0.055) return;
     this.lastPickupTime = now;
 
-    const jitter = 0.93 + Math.random() * 0.14;
+    const { pitch: jitter } = this._nextVariation('pickup', 0.16);
 
     // 1) 고역 마른 나무껍질 클릭 (2100Hz bandpass, 26ms)
     const clickSrc = this.ctx.createBufferSource();
@@ -225,7 +269,7 @@ class SoundEngine {
     clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.026);
     clickSrc.connect(clickBp);
     clickBp.connect(clickGain);
-    clickGain.connect(this.masterGain);
+    clickGain.connect(this.sfxBus || this.masterGain);
     clickSrc.start(now, Math.random() * 0.6, 0.032);
 
     // 2) 건조한 장작 공명 '딱-탁' 듀얼 목재 노크 (480Hz / 720Hz)
@@ -243,7 +287,7 @@ class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.038);
       src.connect(bp);
       bp.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(this.sfxBus || this.masterGain);
       src.start(t, Math.random() * 0.5, 0.045);
     });
   }
@@ -263,7 +307,7 @@ class SoundEngine {
     bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
     body.connect(lp);
     lp.connect(bGain);
-    bGain.connect(this.masterGain);
+    bGain.connect(this.sfxBus || this.masterGain);
     body.start(now, Math.random() * 0.4, 0.095);
 
     if (this.whiteNoiseBuffer) {
@@ -278,7 +322,7 @@ class SoundEngine {
       kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
       bark.connect(bp);
       bp.connect(kGain);
-      kGain.connect(this.masterGain);
+      kGain.connect(this.sfxBus || this.masterGain);
       bark.start(now, Math.random() * 0.5, 0.05);
     }
   }
@@ -297,7 +341,7 @@ class SoundEngine {
       this.comboCount = 0;
     }
     this.lastChopTime = now;
-    const jitter = 0.92 + Math.random() * 0.16;
+    const { pitch: jitter } = this._nextVariation('chop', 0.18);
     const pitchMult = Math.min(1.22, Math.pow(2, this.comboCount / 18)) * jitter;
 
     // 모탕 바디 공명 (240Hz lowpass brown noise)
@@ -312,7 +356,7 @@ class SoundEngine {
       sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.068);
       stump.connect(lp);
       lp.connect(sGain);
-      sGain.connect(this.masterGain);
+      sGain.connect(this.sfxBus || this.masterGain);
       stump.start(now, Math.random() * 0.4, 0.075);
     }
 
@@ -328,7 +372,7 @@ class SoundEngine {
       hpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
       snap.connect(hp);
       hp.connect(hpGain);
-      hpGain.connect(this.masterGain);
+      hpGain.connect(this.sfxBus || this.masterGain);
       snap.start(now, Math.random() * 0.5, 0.036);
 
       const crackCount = pieces >= 4 ? 2 : 1;
@@ -346,7 +390,7 @@ class SoundEngine {
           nGain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.075);
           src.connect(bp);
           bp.connect(nGain);
-          nGain.connect(this.masterGain);
+          nGain.connect(this.sfxBus || this.masterGain);
           src.start(now + offset, Math.random() * 0.4, 0.085);
         });
       }
@@ -368,7 +412,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(idx === 0 ? 0.2 : 0.14, now + idx * 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
       osc.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(this.sfxBus || this.masterGain);
       osc.start(now + idx * 0.01);
       osc.stop(now + 0.13);
     });
@@ -384,7 +428,7 @@ class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
       resinSnap.connect(hp);
       hp.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(this.sfxBus || this.masterGain);
       resinSnap.start(now, Math.random() * 0.5, 0.095);
     }
   }
@@ -406,7 +450,7 @@ class SoundEngine {
       bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.058);
       body.connect(lp);
       lp.connect(bGain);
-      bGain.connect(this.masterGain);
+      bGain.connect(this.sfxBus || this.masterGain);
       body.start(now, Math.random() * 0.4, 0.065);
     }
 
@@ -422,7 +466,7 @@ class SoundEngine {
       nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
       src.connect(bp);
       bp.connect(nGain);
-      nGain.connect(this.masterGain);
+      nGain.connect(this.sfxBus || this.masterGain);
       src.start(now, Math.random() * 0.5, 0.055);
 
       // 모탕 위 통나무/토막 타격 시 '쩌적-' 섬유질 갈라짐 임펄스 연쇄
@@ -447,7 +491,7 @@ class SoundEngine {
           cGain.gain.exponentialRampToValueAtTime(0.001, t + 0.026);
           cSrc.connect(cBp);
           cBp.connect(cGain);
-          cGain.connect(this.masterGain);
+          cGain.connect(this.sfxBus || this.masterGain);
           cSrc.start(t, Math.random() * 0.5, 0.032);
         }
       }
@@ -474,7 +518,7 @@ class SoundEngine {
 
     src.connect(lp);
     lp.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxBus || this.masterGain);
     src.start(now, Math.random() * 0.5, 0.32);
 
     if (this.whiteNoiseBuffer) {
@@ -490,7 +534,7 @@ class SoundEngine {
 
       tick.connect(hp);
       hp.connect(tGain);
-      tGain.connect(this.masterGain);
+      tGain.connect(this.sfxBus || this.masterGain);
       tick.start(now + 0.03, Math.random() * 0.5, 0.05);
     }
   }
@@ -519,7 +563,7 @@ class SoundEngine {
     modulator.connect(modGain);
     modGain.connect(carrier.frequency);
     carrier.connect(outGain);
-    outGain.connect(this.masterGain);
+    outGain.connect(this.sfxBus || this.masterGain);
 
     modulator.start(now);
     carrier.start(now);
@@ -547,7 +591,7 @@ class SoundEngine {
 
     src.connect(bp);
     bp.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxBus || this.masterGain);
     src.start(now, 0, 0.95);
   }
 
@@ -581,7 +625,7 @@ class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, now + (isScrap ? 0.14 : 0.075));
       src.connect(bp);
       bp.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(this.sfxBus || this.masterGain);
       src.start(now, Math.random() * 0.4, isScrap ? 0.16 : 0.085);
     }
 
@@ -596,7 +640,7 @@ class SoundEngine {
     cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.024);
     click.connect(hp);
     hp.connect(cGain);
-    cGain.connect(this.masterGain);
+    cGain.connect(this.sfxBus || this.masterGain);
     click.start(now, Math.random() * 0.5, 0.03);
 
     if (isBreak) {
@@ -614,7 +658,7 @@ class SoundEngine {
         sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
         sh.connect(sBp);
         sBp.connect(sGain);
-        sGain.connect(this.masterGain);
+        sGain.connect(this.sfxBus || this.masterGain);
         sh.start(t, Math.random() * 0.4, 0.075);
       }
     }
@@ -641,7 +685,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
     src.connect(bp);
     bp.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxBus || this.masterGain);
     src.start(now, Math.random() * 0.5, 0.065);
 
     const tap = this.ctx.createBufferSource();
@@ -655,7 +699,7 @@ class SoundEngine {
     tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
     tap.connect(hp);
     hp.connect(tGain);
-    tGain.connect(this.masterGain);
+    tGain.connect(this.sfxBus || this.masterGain);
     tap.start(now + 0.015, Math.random() * 0.5, 0.032);
   }
 
@@ -684,7 +728,7 @@ class SoundEngine {
 
     src.connect(bp);
     bp.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxBus || this.masterGain);
     src.start(now + 0.03, Math.random() * 0.4, dur + 0.02);
   }
 }

@@ -3,11 +3,11 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=11';
-import { GameRenderer } from './render.js?v=11';
-import { GameUI } from './ui.js?v=11';
-import { audio } from './audio.js?v=11';
-import { PLAYER } from './config.js?v=11';
+import { GameController } from './game.js?v=12';
+import { GameRenderer } from './render.js?v=12';
+import { GameUI } from './ui.js?v=12';
+import { audio } from './audio.js?v=12';
+import { PLAYER } from './config.js?v=12';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -19,9 +19,13 @@ const ui = new GameUI(game, {
   onRequestPointerLock: () => {
     requestLock();
   },
+  onShakeStrengthChange: (ratio) => {
+    renderer.setShakeStrength(ratio);
+  },
 });
 
 window.__SNOWBOUND__ = { game, renderer, ui, audio };
+window.__THREE_GAME_DIAGNOSTICS__ = () => renderer.getDiagnostics();
 
 // 이동 및 액션 입력 상태
 const input = {

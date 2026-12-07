@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=11" />
+  <link rel="stylesheet" href="./style.css?v=12" />
   <script type="importmap">
     {
       "imports": {
@@ -183,6 +183,13 @@
           </div>
           <input id="input-mouse-sens" type="range" min="40" max="200" value="100" class="settings-slider" />
         </div>
+        <div class="settings-row">
+          <div class="settings-label-group">
+            <strong>화면 흔들림 강도</strong>
+            <span id="label-shake-strength">100%</span>
+          </div>
+          <input id="input-shake-strength" type="range" min="0" max="100" value="100" class="settings-slider" />
+        </div>
         <hr class="settings-divider" />
         <div class="settings-danger-zone">
           <div class="settings-label-group">
@@ -202,6 +209,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=11"></script>
+  <script type="module" src="./src/main.js?v=12"></script>
 </body>
 </html>

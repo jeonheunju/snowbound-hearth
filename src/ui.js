@@ -18,15 +18,15 @@ import {
   getOverdriveGainPerPiece,
   getBeaconRadius,
   getAutoWedgePeriod,
-} from './data/balance.js?v=11';
+} from './data/balance.js?v=12';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=11';
-import { audio } from './audio.js?v=11';
+} from './data/upgrades.js?v=12';
+import { audio } from './audio.js?v=12';
 
 const UPGRADE_ICONS = Object.freeze({
   axe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-4 4-6-6 4-4z"/><path d="M10 10L4 20"/><path d="M14 4l2-2"/></svg>',
@@ -61,6 +61,7 @@ export class GameUI {
     this._lastBoughtUpgradeId = null;
 
     this._cacheElements();
+    this._restorePreferences();
     this._bindEvents();
     this.renderDrawer();
     this.renderRelicModal();
@@ -115,6 +116,8 @@ export class GameUI {
     this.elLabelMasterVolume = document.getElementById('label-master-volume');
     this.elInputMouseSens = document.getElementById('input-mouse-sens');
     this.elLabelMouseSens = document.getElementById('label-mouse-sens');
+    this.elInputShakeStrength = document.getElementById('input-shake-strength');
+    this.elLabelShakeStrength = document.getElementById('label-shake-strength');
     this.elBtnResetSave = document.getElementById('btn-reset-save');
     this.elResetConfirmBox = document.getElementById('settings-reset-confirm');
     this.elBtnResetConfirm = document.getElementById('btn-reset-confirm');
@@ -175,6 +178,19 @@ export class GameUI {
       }
     });
 
+    this.elInputShakeStrength?.addEventListener('input', (e) => {
+      const pct = Math.max(0, Math.min(100, Number(e.target.value) ?? 100));
+      try {
+        localStorage.setItem('snowbound_shake_strength', String(pct));
+      } catch {
+        // ignore
+      }
+      if (this.elLabelShakeStrength) {
+        this.elLabelShakeStrength.textContent = `${pct}%`;
+      }
+      this.callbacks.onShakeStrengthChange?.(pct / 100);
+    });
+
     this.elBtnResetSave?.addEventListener('click', () => {
       if (this.elBtnResetSave) this.elBtnResetSave.style.display = 'none';
       if (this.elResetConfirmBox) this.elResetConfirmBox.style.display = 'flex';
@@ -202,6 +218,20 @@ export class GameUI {
       if (this.elEscapeModal) this.elEscapeModal.style.display = 'none';
       this._syncOverlayVisibility();
     });
+  }
+
+  _restorePreferences() {
+    try {
+      const savedShake = localStorage.getItem('snowbound_shake_strength');
+      if (savedShake !== null) {
+        const pct = Math.max(0, Math.min(100, Number(savedShake) ?? 100));
+        if (this.elInputShakeStrength) this.elInputShakeStrength.value = String(pct);
+        if (this.elLabelShakeStrength) this.elLabelShakeStrength.textContent = `${pct}%`;
+        this.callbacks.onShakeStrengthChange?.(pct / 100);
+      }
+    } catch {
+      // ignore
+    }
   }
 
   isModalOpen() {

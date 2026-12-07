@@ -39,11 +39,57 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=11';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=11';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=11';
+} from './data/balance.js?v=12';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=12';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=12';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
+const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
+const CURRENT_SAVE_VERSION = 2;
+
+const SAVE_MIGRATIONS = Object.freeze({
+  1: (payload) => {
+    const fresh = createInitialState();
+    const s = payload.state || {};
+    const migratedPlayer = {
+      ...fresh.player,
+      ...(s.player || {}),
+      pendingSwing: null,
+      targetInfo: null,
+      flameAxeFeverTimer: Number(s.player?.flameAxeFeverTimer) || 0,
+    };
+    const migratedHearth = {
+      ...fresh.hearth,
+      ...(s.hearth || {}),
+      fireboxDoorTimer: Number(s.hearth?.fireboxDoorTimer) || 0,
+      fireboxWasOpen: Boolean(s.hearth?.fireboxWasOpen),
+    };
+    const trunks = Array.isArray(s.entities?.trunks)
+      ? s.entities.trunks.map((tk) => {
+          const copy = { ...tk };
+          delete copy.onBlock;
+          return copy;
+        })
+      : [];
+    return {
+      ...payload,
+      saveVersion: 2,
+      state: {
+        ...fresh,
+        ...s,
+        player: migratedPlayer,
+        hearth: migratedHearth,
+        entities: {
+          ...fresh.entities,
+          ...(s.entities || {}),
+          trunks,
+          mineralShards: Array.isArray(s.entities?.mineralShards) ? s.entities.mineralShards : [],
+        },
+        minigame: { ...fresh.minigame },
+      },
+    };
+  },
+});
 
 export function createInitialState() {
   return {
@@ -2591,24 +2637,96 @@ export class GameController {
 
   saveToStorage() {
     try {
+      const cleanState = {
+        ...this.state,
+        player: {
+          ...this.state.player,
+          pendingSwing: null,
+          targetInfo: null,
+        },
+        minigame: {
+          ...this.state.minigame,
+          active: false,
+        },
+      };
       const payload = {
-        state: this.state,
+        saveVersion: CURRENT_SAVE_VERSION,
+        savedAt: Date.now(),
+        state: cleanState,
         snowDepth: Array.from(this.snowGrid.depth, (v) => Math.round(v * 1000) / 1000),
       };
-      localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+      const serialized = JSON.stringify(payload);
+
+      // 기존 유효 세이브를 백업 슬롯(.bak)으로 회전 후 저장
+      const prevRaw = localStorage.getItem(SAVE_KEY);
+      if (prevRaw) {
+        try {
+          const prevParsed = JSON.parse(prevRaw);
+          if (prevParsed && prevParsed.state && prevParsed.state.version === '0.2.0-fps') {
+            localStorage.setItem(SAVE_BACKUP_KEY, prevRaw);
+          }
+        } catch {
+          // 손상된 기존 데이터는 백업을 덮어쓰지 않음
+        }
+      }
+
+      localStorage.setItem(SAVE_KEY, serialized);
       return true;
     } catch {
       return false;
     }
   }
 
-  loadFromStorage() {
+  _tryParseSaveRaw(raw) {
+    if (!raw) return null;
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (!raw) return false;
-      const parsed = JSON.parse(raw);
-      if (!parsed || !parsed.state || parsed.state.version !== '0.2.0-fps') return false;
+      let parsed = JSON.parse(raw);
+      if (!parsed || !parsed.state || parsed.state.version !== '0.2.0-fps') return null;
 
+      let v = Number.isInteger(parsed.saveVersion) ? parsed.saveVersion : 1;
+      if (v > CURRENT_SAVE_VERSION) {
+        // 미래 버전 세이브는 반쪽 로드를 막기 위해 거부
+        return { rejectedNewerVersion: v };
+      }
+
+      while (v < CURRENT_SAVE_VERSION) {
+        const migrateFn = SAVE_MIGRATIONS[v];
+        if (!migrateFn) return null;
+        parsed = migrateFn(parsed);
+        v += 1;
+        parsed.saveVersion = v;
+      }
+
+      if (!parsed.state.resources || !parsed.state.hearth || !parsed.state.entities) {
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  loadFromStorage() {
+    let parsed = null;
+    for (const key of [SAVE_KEY, SAVE_BACKUP_KEY]) {
+      let raw = null;
+      try {
+        raw = localStorage.getItem(key);
+      } catch {
+        raw = null;
+      }
+      const res = this._tryParseSaveRaw(raw);
+      if (res && res.rejectedNewerVersion) {
+        return false;
+      }
+      if (res) {
+        parsed = res;
+        break;
+      }
+    }
+    if (!parsed) return false;
+
+    try {
       const fresh = createInitialState();
       this.state = {
         ...fresh,
@@ -2661,6 +2779,7 @@ export class GameController {
   resetStorage() {
     try {
       localStorage.removeItem(SAVE_KEY);
+      localStorage.removeItem(SAVE_BACKUP_KEY);
     } catch {
       // ignore
     }

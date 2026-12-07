@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=11';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=12';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -15,7 +15,7 @@ import {
   getAxeVisualTier,
   isCriticalSplit,
   evaluateBlockSwingAccuracy,
-} from './data/balance.js?v=11';
+} from './data/balance.js?v=12';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -113,6 +113,13 @@ export class GameRenderer {
     };
     this.pitchKick = 0;
     this.rollKick = 0;
+    this.cameraTrauma = 0;
+    this.shakeTime = 0;
+    this.shakeStrength = 1.0;
+    this.fovPunch = 0;
+    this._baseFov = PLAYER.fov || 76;
+    this._lastFov = this._baseFov;
+    this._fpsSamples = 60;
     this.hearthFlareTimer = 0;
     this.topViewBlend = 0;
     this.feverParticleAccum = 0;
@@ -123,6 +130,8 @@ export class GameRenderer {
     this.elWorldFloatLayer = document.getElementById('world-float-layer');
     this.worldFloaters = [];
     this._projVec = new THREE.Vector3();
+    this._tmpVec = new THREE.Vector3();
+    this._sharedResources = new Set();
 
     this._initSkyAndLights();
     this._initTerrainAndSnowMesh();
@@ -1065,6 +1074,57 @@ export class GameRenderer {
     });
     this.matCanister = this._matteMat(PALETTE.canisterRed, { roughness: 0.82, metalness: 0.14 });
     this.matCanisterBand = this._matteMat(PALETTE.goldenResin, { roughness: 0.78 });
+
+    for (const res of [
+      this.shardStoneGeom,
+      this.shardScrapGeom,
+      this.matNotchCut,
+      this.matBark,
+      this.matBarkGolden,
+      this.matGoldenResinGlow,
+      this.matPine,
+      this.matPineAncient,
+      this.matPineGolden,
+      this.matSnowCap,
+      this.matWoodInner,
+      this.matSplitInner,
+      this.matCrackSeam,
+      this.matStone,
+      this.matScrap,
+      this.matScrapShiny,
+      this.matScrapSparkle,
+      this.matCanister,
+      this.matCanisterBand,
+    ]) {
+      if (res) this._sharedResources.add(res);
+    }
+  }
+
+  addCameraTrauma(amount) {
+    this.cameraTrauma = Math.min(1, Math.max(0, this.cameraTrauma + amount));
+  }
+
+  setShakeStrength(ratio) {
+    this.shakeStrength = Math.max(0, Math.min(1, Number(ratio) || 0));
+    return this.shakeStrength;
+  }
+
+  _disposeObject(obj) {
+    if (!obj) return;
+    this.scene.remove(obj);
+    obj.traverse((child) => {
+      if (child.geometry && !this._sharedResources.has(child.geometry)) {
+        child.geometry.dispose();
+      }
+      if (child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const m of mats) {
+          if (m && !this._sharedResources.has(m)) {
+            m.dispose();
+          }
+        }
+      }
+    });
   }
 
   _initWoodPiecePool() {
@@ -1625,7 +1685,7 @@ export class GameRenderer {
     }
     for (const [id, mesh] of this.trunkMeshMap) {
       if (!activeTrunkIds.has(id)) {
-        this.scene.remove(mesh);
+        this._disposeObject(mesh);
         this.trunkMeshMap.delete(id);
       }
     }
@@ -1689,7 +1749,7 @@ export class GameRenderer {
     }
     for (const [id, mesh] of this.roundMeshMap) {
       if (!activeRoundIds.has(id)) {
-        this.scene.remove(mesh);
+        this._disposeObject(mesh);
         this.roundMeshMap.delete(id);
       }
     }
@@ -1824,10 +1884,18 @@ export class GameRenderer {
         this.swingAnim.hitstopTimer = ev.isGlance ? 0.02 : 0.04;
         this.pitchKick = ev.isCrit ? -0.055 : (ev.isGlance ? -0.018 : -0.036);
         this.rollKick = (ev.isCrit ? 1 : -1) * (ev.isCrit ? 0.022 : 0.012);
+        const traumaAmt = ev.isCrit
+          ? 0.34
+          : (ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'prop_broken' ? 0.28 : (ev.isGlance ? 0.1 : 0.18));
+        this.addCameraTrauma(traumaAmt);
+        if (ev.isCrit || ev.type === 'tree_falling' || ev.type === 'prop_broken') {
+          this.fovPunch = Math.max(this.fovPunch, ev.isCrit ? 2.8 : 2.0);
+        }
       } else if (ev.type === 'axe_bounce') {
         this.swingAnim.hitstopTimer = 0.025;
         this.pitchKick = 0.02;
         this.rollKick = -0.014;
+        this.addCameraTrauma(0.12);
       }
     }
 
@@ -1878,6 +1946,8 @@ export class GameRenderer {
         });
       }
     } else if (ev.type === 'round_split') {
+      this.addCameraTrauma(ev.isCrit ? 0.42 : 0.22);
+      this.fovPunch = Math.max(this.fovPunch, ev.isCrit ? 3.5 : 1.6);
       const count = ev.isCrit ? 26 : 14;
       for (let i = 0; i < count; i++) {
         const ang = Math.random() * Math.PI * 2;
@@ -1969,6 +2039,8 @@ export class GameRenderer {
       }
     } else if (ev.type === 'heat_wave_triggered') {
       this.pitchKick = -0.075;
+      this.addCameraTrauma(0.76);
+      this.fovPunch = Math.max(this.fovPunch, 6.5);
       this.shockwaveAnim.active = true;
       this.shockwaveAnim.progress = 0;
       this.shockwaveAnim.maxRadius = ev.radius * 1.25;
@@ -2028,6 +2100,8 @@ export class GameRenderer {
       }
     } else if (ev.type === 'canister_exploded') {
       this.pitchKick = -0.07;
+      this.addCameraTrauma(0.82);
+      this.fovPunch = Math.max(this.fovPunch, 6.5);
       this.shockwaveAnim.active = true;
       this.shockwaveAnim.progress = 0;
       this.shockwaveAnim.maxRadius = ev.radius;
@@ -2037,6 +2111,7 @@ export class GameRenderer {
       this.shockwaveMesh.visible = true;
     } else if (ev.type === 'steel_smelted') {
       this.pitchKick = -0.04;
+      this.addCameraTrauma(0.24);
       const agy = getGroundElevation(WORLD.anvilPos.x, WORLD.anvilPos.z);
       for (let i = 0; i < 20; i++) {
         const ang = Math.random() * Math.PI * 2;
@@ -2056,6 +2131,8 @@ export class GameRenderer {
       }
     } else if (ev.type === 'hearth_rebuilt') {
       this.pitchKick = -0.05;
+      this.addCameraTrauma(0.65);
+      this.fovPunch = Math.max(this.fovPunch, 5.0);
       const gy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
       for (let i = 0; i < 28; i++) {
         const ang = (i / 28) * Math.PI * 2;
@@ -2082,7 +2159,7 @@ export class GameRenderer {
         this.shardMeshMap,
       ]) {
         for (const obj of map.values()) {
-          this.scene.remove(obj);
+          this._disposeObject(obj);
         }
         map.clear();
       }
@@ -2092,6 +2169,8 @@ export class GameRenderer {
       this.worldFloaters.length = 0;
       this.hearthFlareTimer = 0;
       this.topViewBlend = 0;
+      this.cameraTrauma = 0;
+      this.fovPunch = 0;
       this.lastRenderedStage = -1;
       this.shockwaveAnim.active = false;
       this.shockwaveMesh.visible = false;
@@ -2121,6 +2200,32 @@ export class GameRenderer {
       if (Math.abs(this.rollKick) < 0.0004) this.rollKick = 0;
     }
 
+    // game-feel: 트라우마^2 기반 비선형 카메라 셰이크 + FOV 펀치/질주 팽창
+    let shakeOffX = 0;
+    let shakeOffY = 0;
+    let shakeRoll = 0;
+    if (this.cameraTrauma > 0) {
+      this.cameraTrauma = Math.max(0, this.cameraTrauma - 1.65 * dt);
+      const shake = this.cameraTrauma * this.cameraTrauma * this.shakeStrength;
+      if (shake > 0.0001) {
+        this.shakeTime += dt * 32.0;
+        shakeOffX = 0.055 * shake * Math.sin(this.shakeTime * 1.7);
+        shakeOffY = 0.045 * shake * Math.sin(this.shakeTime * 2.3);
+        shakeRoll = 0.032 * shake * Math.sin(this.shakeTime * 1.1);
+      }
+    }
+    if (this.fovPunch > 0) {
+      this.fovPunch += (0 - this.fovPunch) * Math.min(1, dt * 12);
+      if (this.fovPunch < 0.02) this.fovPunch = 0;
+    }
+    const sprintFovBonus = p.onGround && speedHoriz > 5.4 ? 3.5 : 0;
+    const targetFov = this._baseFov + this.fovPunch + sprintFovBonus;
+    if (Math.abs(targetFov - this._lastFov) > 0.05) {
+      this._lastFov = targetFov;
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+    }
+
     // 1인칭 카메라 vs 모탕 Z축 탑뷰 미니게임 카메라 부드러운 보간
     const mgActive = Boolean(this.game.state.minigame?.active);
     const targetBlend = mgActive ? 1 : 0;
@@ -2129,17 +2234,17 @@ export class GameRenderer {
       this.topViewBlend = targetBlend;
     }
 
-    const fpsX = p.x;
-    const fpsY = p.y + PLAYER.eyeHeight + bobY;
+    const fpsX = p.x + shakeOffX;
+    const fpsY = p.y + PLAYER.eyeHeight + bobY + shakeOffY;
     const fpsZ = p.z;
     const fpsRotY = p.yaw - Math.PI;
     const fpsRotX = p.pitch + this.pitchKick;
-    const fpsRotZ = this.rollKick;
+    const fpsRotZ = this.rollKick + shakeRoll;
 
     if (this.topViewBlend > 0.001) {
       const bGy = getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z);
-      const topX = WORLD.blockPos.x;
-      const topY = bGy + 2.38;
+      const topX = WORLD.blockPos.x + shakeOffX * 0.4;
+      const topY = bGy + 2.38 + shakeOffY * 0.4;
       const topZ = WORLD.blockPos.z + 0.14;
       const b = this.topViewBlend;
       this.camera.position.set(
@@ -2311,7 +2416,7 @@ export class GameRenderer {
       this.feverParticleAccum += dt;
       if (this.feverParticleAccum >= 0.045) {
         this.feverParticleAccum = 0;
-        const tipWorld = new THREE.Vector3(0, 0.46, -0.14);
+        const tipWorld = this._tmpVec.set(0, 0.46, -0.14);
         this.axeViewGroup.localToWorld(tipWorld);
         this.spawnParticle({
           x: tipWorld.x + (Math.random() - 0.5) * 0.06,
@@ -2362,6 +2467,10 @@ export class GameRenderer {
 
   render(dt) {
     const clampedDt = Math.min(0.1, Math.max(0, dt));
+    if (dt > 0.0005) {
+      const instFps = Math.min(240, 1 / dt);
+      this._fpsSamples = this._fpsSamples * 0.9 + instFps * 0.1;
+    }
     const state = this.game.state;
 
     // 1. SnowGrid 부분 업데이트 & 법선 스로틀링
@@ -2642,6 +2751,33 @@ export class GameRenderer {
     }
 
     this.renderer.render(this.scene, this.camera);
+  }
+
+  getDiagnostics() {
+    let activeParticles = 0;
+    for (let i = 0; i < this.particles.length; i++) {
+      if (this.particles[i].active) activeParticles++;
+    }
+    const info = this.renderer.info;
+    const ents = this.game.state.entities;
+    return {
+      fps: Math.round(this._fpsSamples),
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      activeParticles,
+      trauma: Number(this.cameraTrauma.toFixed(3)),
+      shakeStrength: this.shakeStrength,
+      fov: Number(this.camera.fov.toFixed(1)),
+      entities: {
+        trees: ents.trees.length,
+        trunks: ents.trunks.length,
+        rounds: ents.rounds.length,
+        woodPieces: ents.woodPieces.length,
+        props: ents.props.length,
+      },
+    };
   }
 
   onResize() {
