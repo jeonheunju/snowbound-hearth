@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=18';
+import { GameController } from '../src/game.js?v=19';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -30,15 +30,17 @@ import {
   getFuelPerPiece,
   getStumpMaxHp,
   getAxeVisualTier,
-  getMinigameSweepSpeed,
-  getMinigameComboMult,
-  evaluateBlockSwingAccuracy,
+  getChargeSpec,
+  getChargeProgress,
+  getChargeGrade,
+  getPerfectComboMult,
+  getBlockStrikePieces,
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=18';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=18';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=18';
+} from '../src/data/balance.js?v=19';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=19';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=19';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -88,7 +90,7 @@ function swingAndImpact(game) {
   if (startRes.blocked) return startRes;
   if (startRes.pending) {
     let guard = 0;
-    while ((game.state.player.pendingSwing || game.state.minigame.pendingCut) && guard++ < 60) {
+    while (game.state.player.pendingSwing && guard++ < 60) {
       stepSim(game, 1 / 60);
     }
   }
@@ -106,13 +108,36 @@ function swingAndImpact(game) {
     bucked: Boolean(buckEv),
     split: Boolean(splitEv),
     pieceCount: splitEv?.pieceCount,
-    combo: splitEv?.combo,
-    comboMult: splitEv?.comboMult,
-    isCrit: Boolean(splitEv?.isCrit || hitEv?.isCrit),
-    isGlance: Boolean(splitEv?.isGlance || hitEv?.isGlance),
+    isCrit: Boolean(splitEv?.isCrit),
     isCharcoal: Boolean(splitEv?.isCharcoal),
     collected: Boolean(propEv),
   };
+}
+
+/** 모탕 작업 모드에서 holdSec만큼 누르고 있다가 떼어 임팩트까지 진행 */
+function blockStrike(game, holdSec) {
+  const work = game.state.blockWork;
+  let guard = 0;
+  while (!game._isBlockWorkReady() && guard++ < 120) stepSim(game, 1 / 60);
+  game.consumeEvents();
+  game.pressBlockWork();
+  if (work.charge) game.update(0.0001);
+  let left = holdSec;
+  while (left > 1e-6 && work.charge) {
+    const step = Math.min(1 / 120, left);
+    game.update(step);
+    left -= step;
+  }
+  game.releaseBlockWork();
+  guard = 0;
+  while (game.state.blockWork.pendingStrike && guard++ < 120) game.update(1 / 120);
+  return game.consumeEvents().find((e) => e.strikeGrade);
+}
+
+/** 게이지가 목표 진행률에 도달하는 홀드 시간 */
+function holdFor(progress, level = 0) {
+  const { deadSec, chargeSec } = BALANCE.chop.blockWork.charge;
+  return deadSec + chargeSec * Math.pow(progress, 1 / getChargeSpec(level).k);
 }
 
 function runQA() {
@@ -234,23 +259,11 @@ function runQA() {
   const firstSeated = st.entities.rounds.find((r) => r.onBlock);
   assert.ok(firstSeated, 'First round seated on Chopping Block');
 
-  // 결에서 90도 벗어난 빗맞은 타격 시 glance (-35% 데미지) 검증
-  const offAngle = firstSeated.grainAngle + Math.PI * 0.5;
-  assert.equal(evaluateBlockSwingAccuracy(offAngle, firstSeated.grainAngle, 0), 'glance');
-  st.player.x = WORLD.blockPos.x - Math.sin(offAngle) * 1.35;
-  st.player.z = WORLD.blockPos.z - Math.cos(offAngle) * 1.35;
+  // 1인칭 좌클릭은 게이지 없이 가벼운 2등분 (데미지 x1.0)
   lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, 0.85);
-  const glanceHit = swingAndImpact(game);
-  assert.equal(glanceHit?.isGlance, true, 'Off-grain swing triggered glance penalty');
-  assert.equal(glanceHit?.split, false, 'Glancing 0.65x hit leaves HP remaining');
-  assert.ok(Math.abs(firstSeated.hp - 3.5) < 0.01, `Glancing swing dealt 6.5 damage (hp=${firstSeated.hp})`);
-
-  // 결에 정확히 맞춘 타격으로 마무리 + 자동 수거 확인
-  st.player.x = WORLD.blockPos.x - Math.sin(firstSeated.grainAngle) * 1.35;
-  st.player.z = WORLD.blockPos.z - Math.cos(firstSeated.grainAngle) * 1.35;
-  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, 0.85);
-  const finishSplit = swingAndImpact(game);
-  assert.ok(finishSplit?.split && finishSplit?.isCrit, 'Aligned strike finished round with Critical Split');
+  const lightSplit = swingAndImpact(game);
+  assert.ok(lightSplit?.split && !lightSplit.isCrit, 'First-person click splits the round without a timing check');
+  assert.equal(lightSplit.pieceCount, 2, 'Light click splits into 2 pieces');
 
   // 4. 0.7초 수거 유예 시간 & 자동 수거(Auto-Collect) 확인 & carry_wood 뷰모델 전환 검증
   stepSim(game, 0.35);
@@ -295,21 +308,14 @@ function runQA() {
   const seatedRound = st.entities.rounds.find((r) => r.onBlock);
   assert.ok(seatedRound, 'Carried round seated on Chopping Block');
 
-  st.player.x = WORLD.blockPos.x - Math.sin(seatedRound.grainAngle) * 1.35;
-  st.player.z = WORLD.blockPos.z - Math.cos(seatedRound.grainAngle) * 1.35;
   lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, 0.85);
-  let blockSplit = null;
-  for (let i = 0; i < 5; i++) {
-    const res = swingAndImpact(game);
-    if (res?.split) {
-      blockSplit = res;
-      break;
-    }
-  }
-  assert.ok(blockSplit?.split, 'On-block round split succeeded');
-  assert.equal(blockSplit.pieceCount, 8, 'On-block round split yielded upgraded 8 pieces');
-  assert.equal(blockSplit.isCrit, true, 'On-block round split triggered Critical Split');
-  assert.ok(st.resources.resin > 0, 'Critical Split on block dropped Golden Resin');
+  assert.equal(game.performInteract()?.action, 'enter_block_work');
+  const blockSplit = blockStrike(game, holdFor(0.78));
+  assert.equal(blockSplit?.strikeGrade, 'perfect');
+  assert.equal(blockSplit.type, 'round_split', 'Perfect strike splits the round in one hit');
+  assert.equal(blockSplit.pieceCount, 8, 'Perfect strike yields upgraded 8 pieces');
+  assert.ok(st.resources.resin > 0, 'Perfect strike dropped Golden Resin');
+  game.exitBlockWork();
 
   // 6. 동적 열원 프롬프트(Stage 1 -> Stage 2) 및 연료/장작 동시 적립 검증
   stepSim(game, 1.3);
@@ -636,61 +642,13 @@ function runQA() {
     assert.ok(u.desc.length <= 15, `Upgrade ${u.id} desc concise <= 15 chars (${u.desc.length}: ${u.desc})`);
   }
 
-  // 20. Batch 2: 탑뷰 '결 회전 컷' 미니게임 · 화구 문 개폐 · 4단계 도끼 진화 · 폭염 8초 피버 검증
+  // 20. Batch 2: 화구 문 개폐 · 4단계 도끼 진화 · 폭염 8초 피버 검증
   assert.equal(BALANCE.chop.pickupDelaySec, 0.7, 'Pickup delay configured to 0.7s');
   assert.deepEqual(
     [getAxeVisualTier(0), getAxeVisualTier(3), getAxeVisualTier(8), getAxeVisualTier(15)],
     [0, 1, 2, 3],
     'Axe visual evolution tiers resolve at Lv 0/3/8/15'
   );
-  assert.ok(getMinigameSweepSpeed(5) < getMinigameSweepSpeed(0), 'crit_mastery stabilizes minigame guide speed');
-  assert.equal(getMinigameComboMult(1), 1.0);
-  assert.equal(getMinigameComboMult(2), 1.2);
-  assert.equal(getMinigameComboMult(3), 1.5);
-  assert.equal(getMinigameComboMult(5), 2.0);
-
-  game.setPrototypeSplitOverride(3); // 8등분
-  game.state.entities.rounds = [
-    { id: game.nextEntityId++, x: WORLD.blockPos.x, z: WORLD.blockPos.z, tier: 1, isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 0.4, onBlock: true, onBlockQueue: false },
-    { id: game.nextEntityId++, x: WORLD.blockPos.x + 1.1, z: WORLD.blockPos.z, tier: 1, isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 1.0, onBlock: false, onBlockQueue: true },
-  ];
-  game.state.player.x = WORLD.blockPos.x - 1.3;
-  game.state.player.z = WORLD.blockPos.z;
-  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.85);
-  assert.equal(game.performInteract()?.action, 'enter_minigame', '[E] on seated round enters top-view minigame');
-  assert.equal(game.state.minigame.active, true);
-
-  stepSim(game, 0.25);
-  assert.ok(game.state.minigame.guideAngle > 0, 'Minigame guide line rotates');
-
-  // 결 구간 적중 -> 임팩트 프레임 동기화 8등분 폭발 + 콤보 + 송진 보너스 + 0.35초 후 다음 토막 자동 리필
-  game.state.minigame.guideAngle = 0.4;
-  game.state.player.swingCooldown = 0;
-  const resinBeforeMg = game.state.resources.resin;
-  const mgCritRes = swingAndImpact(game);
-  assert.equal(mgCritRes?.split, true);
-  assert.equal(mgCritRes?.isCrit, true);
-  assert.equal(mgCritRes?.combo, 1);
-  assert.equal(mgCritRes?.pieceCount, 8);
-  assert.ok(game.state.resources.resin > resinBeforeMg, 'Minigame crit grants Golden Resin');
-  assert.equal(game.state.minigame.active, true, 'Minigame stays active while waiting for 0.35s refill');
-  assert.ok(game.state.minigame.refillTimer > 0, 'Refill timer scheduled after split');
-  stepSim(game, 0.38);
-  assert.ok(game.state.entities.rounds.some((r) => r.onBlock), 'Queued round auto-refilled onto Chopping Block after 0.35s');
-
-  // 결에서 빗나감 -> 실패 막힘 없이 2등분 기본 분할 후 토막 없으면 자동 복귀
-  game.state.minigame.guideAngle = 1.0 + Math.PI * 0.5;
-  game.state.player.swingCooldown = 0;
-  const mgMissRes = swingAndImpact(game);
-  assert.equal(mgMissRes?.isCrit, false);
-  assert.equal(mgMissRes?.pieceCount, 2, 'Off-grain miss still splits into 2 pieces without blocking');
-  assert.equal(game.state.minigame.active, true, 'Top view holds so the final split is visible');
-  game.state.player.swingCooldown = 0;
-  assert.equal(game.performPrimarySwing(), null, 'Clicking during the final hold does nothing');
-  assert.equal(game.state.minigame.active, true, 'Clicking during the final hold does not cut it short');
-  stepSim(game, 0.85);
-  assert.equal(game.state.minigame.active, false, 'Minigame auto-exits when chopping block empties');
-
   // Stage 3 화구 문 개폐 & 화구 좌표 포물선 투척 & 8초 화염 도끼 피버 검증
   game.state.hearth.stage = 3;
   game.state.hearth.overdriveGauge = 100;
@@ -714,6 +672,7 @@ function runQA() {
   game.state.player.x = WORLD.blockPos.x;
   game.state.player.z = WORLD.blockPos.z - 1.35;
   lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.85);
+  game.state.player.swingCooldown = 0;
   const feverSplit = swingAndImpact(game);
   assert.equal(feverSplit?.isCharcoal, true, 'Fever split creates charcoal firewood');
 
@@ -773,7 +732,7 @@ function runQA() {
   // 22. M2.7 Step 1/4: 3대 버그 수정 · 4종 수종 · 그루터기 제거 · 지형 스무딩 검증
   game.resetStorage();
 
-  // 22-a. 모탕 분할 조각이 결의 양옆으로 절반씩 갈라지고, 1인칭에서는 플레이어 쪽으로 날아오지 않는지 검증
+  // 22-a. 모탕 분할 조각이 도끼 방향의 양옆으로 절반씩 갈라지고, 카메라 쪽으로 날아오지 않는지 검증
   const countSplitSides = (pieces, grain) => {
     const sides = pieces.map((wp) => Math.sign((wp.x - WORLD.blockPos.x) * Math.cos(grain) - (wp.z - WORLD.blockPos.z) * Math.sin(grain)));
     return [sides.filter((v) => v > 0).length, sides.filter((v) => v < 0).length];
@@ -786,16 +745,17 @@ function runQA() {
   game.state.player.x = WORLD.blockPos.x - 1.35;
   game.state.player.z = WORLD.blockPos.z + 0.4;
   lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.85);
-  game.state.entities.rounds[0].grainAngle = game.state.player.yaw;
-  swingAndImpact(game);
+  assert.equal(game.performInteract()?.action, 'enter_block_work');
+  blockStrike(game, holdFor(0.78));
+  game.exitBlockWork();
   assert.equal(game.state.entities.woodPieces.length, 8, '8 wood pieces spawned from block split');
   const awayDx1 = WORLD.blockPos.x - game.state.player.x;
   const awayDz1 = WORLD.blockPos.z - game.state.player.z;
   const awayLen1 = Math.hypot(awayDx1, awayDz1);
-  assert.deepEqual(countSplitSides(game.state.entities.woodPieces, game.state.player.yaw), [4, 4], 'Pieces split evenly to both sides of the grain');
+  assert.deepEqual(countSplitSides(game.state.entities.woodPieces, game.state.player.yaw), [4, 4], 'Pieces split evenly to both sides of the axe');
   for (const wp of game.state.entities.woodPieces) {
     const toAway = (wp.vx * awayDx1 + wp.vz * awayDz1) / awayLen1;
-    assert.ok(toAway >= 0.2, `First-person split never launches toward the player (${toAway.toFixed(3)})`);
+    assert.ok(toAway >= 0.2, `Perfect fan never launches toward the player (${toAway.toFixed(3)})`);
   }
   assert.equal(game.state.entities.woodPieces[0].y, game.state.entities.woodPieces[7].y, 'Pieces wait together while the round opens');
   game.consumeEvents();
@@ -809,12 +769,10 @@ function runQA() {
   game.state.player.x = WORLD.blockPos.x + 1.25;
   game.state.player.z = WORLD.blockPos.z - 0.5;
   lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.85);
-  assert.equal(game.performInteract()?.action, 'enter_minigame');
-  game.state.minigame.guideAngle = 0.4;
   game.state.player.swingCooldown = 0;
   swingAndImpact(game);
-  const [sideA, sideB] = countSplitSides(game.state.entities.woodPieces, 0.4);
-  assert.ok(sideA > 0 && sideA === sideB, 'Minigame pieces split evenly to both sides of the grain');
+  const [sideA, sideB] = countSplitSides(game.state.entities.woodPieces, game.state.player.yaw);
+  assert.ok(sideA > 0 && sideA === sideB, 'First-person pieces split evenly to both sides of the axe');
 
   // 22-b. 앞마당 안전 반경(9.5m) 및 시설 주변 3.5m 이격 내 자연 재생 차단 검증
   assert.equal(game.isSafeTreeSpawnPosition(WORLD.blockPos.x + 1.5, WORLD.blockPos.z), false, 'Near block is unsafe for tree regrow');
@@ -849,11 +807,11 @@ function runQA() {
   assert.ok(getRoundsPerTrunk(1, 'oak') >= 3 && getRoundsPerTrunk(4, 'oak') === 4, 'Oak yields 3-4 rounds');
   assert.ok(getRoundsPerTrunk(1, 'birch') === 1 && getRoundsPerTrunk(2, 'birch') === 2, 'Birch yields 1-2 rounds');
   assert.ok(
-    getFuelPerPiece(1, false, 0, true, [], 'oak') > getFuelPerPiece(1, false, 0, true, [], 'pine'),
+    getFuelPerPiece(1, false, true, [], 'oak') > getFuelPerPiece(1, false, true, [], 'pine'),
     'Oak firewood yields higher fuel than Pine'
   );
   assert.ok(
-    getFuelPerPiece(1, false, 0, true, [], 'deadwood') > getFuelPerPiece(1, false, 0, true, [], 'pine') &&
+    getFuelPerPiece(1, false, true, [], 'deadwood') > getFuelPerPiece(1, false, true, [], 'pine') &&
       getRoundMaxHp(1, false, 1, 'deadwood') < getRoundMaxHp(1, false, 1, 'pine'),
     'Deadwood has higher fuel and faster split efficiency than Pine'
   );
@@ -912,11 +870,13 @@ function runQA() {
     assert.equal(prof.hitstopSec, 0.04, `Lv ${lv} hitstopSec is 0.04s`);
   }
 
-  // 타격 종류별 월드 히트스톱: 일반 < 분할 < 벌목 < 크리티컬, 플레이어 타격이 아니면 0
+  // 타격 종류별 월드 히트스톱: 일반 < 분할 < 벌목, 플레이어 타격이 아니면 0
   const stopOf = (type, extra = {}) => getImpactHitstopSec({ type, hitstopSec: 0.04, ...extra });
   assert.ok(stopOf('axe_hit') < stopOf('round_split'));
   assert.ok(stopOf('round_split') < stopOf('tree_falling'));
-  assert.ok(stopOf('tree_falling') < stopOf('round_split', { isCrit: true }));
+  assert.equal(stopOf('round_split', { strikeGrade: 'good' }), 0.035);
+  assert.equal(stopOf('axe_hit', { strikeGrade: 'good' }), 0.035);
+  assert.equal(stopOf('round_split', { strikeGrade: 'perfect' }), 0.055);
   assert.equal(stopOf('axe_whiff'), 0, 'Whiff does not freeze the world');
   assert.equal(getImpactHitstopSec({ type: 'tree_falling', domino: true }), 0, 'Domino does not freeze the world');
   assert.equal(getImpactHitstopSec({ type: 'round_split' }), 0, 'Auto wedge does not freeze the world');
@@ -1187,74 +1147,122 @@ function runQA() {
     Math.random = realRandom;
   }
 
-  // 24. M2.7 Step 3/4: 모탕 연속 리듬 분할 미니게임 · 0.35초 자동 리필 · 콤보 배율(x1.0->x1.2->x1.5->x2.0) 검증
+  // 24. M2.8 Step 3/3: 모탕 스탠딩 작업 모드 · 가속 게이지 홀드 강타
   game.resetStorage();
+  assert.equal(getChargeProgress(0.16), 0);
+  assert.ok(Math.abs(getChargeProgress(0.16 + 1.15 / 2) - 0.25) < 1e-9, 'p(t) = ((t - 0.16) / 1.15)^2 at Lv 0');
+  assert.equal(getChargeProgress(5), 1);
+  assert.deepEqual(getChargeSpec(0), { k: 2, center: 0.78, perfectHalf: 0.045, goodHalf: 0.13 });
+  assert.ok(Math.abs(getChargeSpec(5).k - 1.6) < 1e-9);
+  assert.ok(Math.abs(getChargeSpec(5).perfectHalf - 0.0675) < 1e-9);
+  assert.ok(Math.abs(getChargeSpec(5).goodHalf - 0.182) < 1e-9);
+  assert.deepEqual(getChargeSpec(13), { k: 1.15, center: 0.78, perfectHalf: 0.1, goodHalf: 0.19 }, 'Max level reaches every cap');
   assert.deepEqual(
-    [1, 2, 3, 5, 7].map((c) => getMinigameComboMult(c)),
-    [1.0, 1.2, 1.5, 2.0, 2.0],
-    'Minigame combo multiplier table matches 1->1.0, 2->1.2, 3->1.5, 5+->2.0'
+    [0.1, holdFor(0.3), holdFor(0.66), holdFor(0.74), holdFor(0.82), holdFor(0.9), holdFor(0.95)].map((t) => getChargeGrade(t)),
+    ['light', 'early', 'good', 'perfect', 'perfect', 'good', 'early']
   );
+  assert.deepEqual([0, 1, 2, 3, 6, 9].map((c) => Math.round(getPerfectComboMult(c) * 100)), [100, 100, 110, 120, 150, 150]);
+  assert.deepEqual(['light', 'early', 'good', 'perfect', 'over'].map((g) => getBlockStrikePieces(g, 0, 0)), [2, 2, 3, 4, 2]);
+  assert.deepEqual(['light', 'good', 'perfect'].map((g) => getBlockStrikePieces(g, 3, 8)), [4, 5, 8]);
 
-  game.state.entities.rounds = [
-    { id: game.nextEntityId++, x: WORLD.blockPos.x, z: WORLD.blockPos.z, tier: 1, species: 'pine', isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 0.3, onBlock: true, onBlockQueue: false },
-    { id: game.nextEntityId++, x: WORLD.blockPos.x + 1.2, z: WORLD.blockPos.z, tier: 1, species: 'pine', isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 0.6, onBlock: false, onBlockQueue: true },
-    { id: game.nextEntityId++, x: WORLD.blockPos.x - 1.2, z: WORLD.blockPos.z + 0.5, tier: 1, species: 'pine', isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 0.9, onBlock: false, onBlockQueue: true },
-  ];
-  game.state.player.x = WORLD.blockPos.x - 1.3;
-  game.state.player.z = WORLD.blockPos.z;
-  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.85);
-  assert.equal(game.performInteract()?.action, 'enter_minigame', 'Entered continuous rhythm block mode');
+  const workRound = (dx = 0, hp = 10, extra = {}) => ({
+    id: game.nextEntityId++, x: WORLD.blockPos.x + dx, z: WORLD.blockPos.z, tier: 1, species: 'pine', isGoldenGiant: false,
+    hp, maxHp: hp, grainAngle: 0.3, onBlock: dx === 0, onBlockQueue: false, ...extra,
+  });
+  const work = () => game.state.blockWork;
+  const aimBlock = () => {
+    game.state.player.x = WORLD.blockPos.x - 1.4;
+    game.state.player.z = WORLD.blockPos.z;
+    game.state.player.swingCooldown = 0;
+    lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.6);
+  };
 
-  // 1타: 임팩트 지연(0.09s) 전에는 토막 유지 -> 임팩트 후 분할 + 0.35초 리필 타이머 가동
-  game.state.minigame.guideAngle = 0.3;
-  game.state.player.swingCooldown = 0;
-  const cut1Start = game.performPrimarySwing();
-  assert.equal(cut1Start?.pending, true, 'Minigame cut waits for strike impact frame');
-  assert.equal(game.state.entities.rounds.filter((r) => r.onBlock).length, 1, 'Round stays seated until impact frame');
-  stepSim(game, 0.12);
-  assert.equal(game.state.minigame.combo, 1);
-  assert.equal(game.state.minigame.active, true, 'Remains in top-view mode while waiting for next queued round');
-  assert.ok(game.state.minigame.refillTimer > 0.2, '0.35s refill delay active before next round slides in');
-
-  // 0.35초 경과 후 block_round_refilled 이벤트 및 다음 토막 자동 안착 확인
+  // 빈 모탕이라도 2.5m 안에 대기 토막이 있으면 [E]로 진입하고 0.30초 뒤 자동 안착
+  game.state.entities.rounds = [workRound(2.45), workRound(2.0), workRound(3.2)];
+  aimBlock();
+  assert.equal(game.performInteract()?.action, 'enter_block_work', '[E] at empty block with nearby rounds enters work mode');
   game.consumeEvents();
-  stepSim(game, 0.36);
-  const refillEv = game.consumeEvents().find((e) => e.type === 'block_round_refilled');
-  assert.ok(refillEv, 'block_round_refilled emitted after 0.35s delay');
-  assert.equal(game.state.entities.rounds.filter((r) => r.onBlock).length, 1, 'Second round refilled onto center of block');
+  stepSim(game, 0.26);
+  assert.equal(game.consumeEvents().some((e) => e.type === 'block_round_refilled'), false);
+  stepSim(game, 0.07);
+  assert.ok(game.consumeEvents().some((e) => e.type === 'block_round_refilled'), 'Round lands 0.30s after entering');
+  assert.equal(game.state.entities.rounds.filter((r) => r.onBlock).length, 1);
 
-  // 2타: 2 COMBO x1.2 확인
-  game.state.minigame.guideAngle = 0.6;
-  game.state.player.swingCooldown = 0;
-  const cut2 = swingAndImpact(game);
-  assert.equal(cut2?.combo, 2);
-  assert.equal(cut2?.comboMult, 1.2);
-  assert.equal(game.state.minigame.active, true);
-  stepSim(game, 0.38);
+  // 시선 이동은 ±6도로 제한되고 플레이어 시점은 그대로
+  const yawBefore = game.state.player.yaw;
+  game.rotateLook(3, -3);
+  assert.ok(Math.abs(work().lookYaw - Math.PI / 30) < 1e-9 && Math.abs(work().lookPitch + Math.PI / 30) < 1e-9);
+  assert.equal(game.state.player.yaw, yawBefore);
 
-  // 3타: 3 COMBO x1.5 확인 + 대기열 소진 시 자동 1인칭 복귀
-  game.state.minigame.guideAngle = 0.9;
-  game.state.player.swingCooldown = 0;
-  const cut3 = swingAndImpact(game);
-  assert.equal(cut3?.combo, 3);
-  assert.equal(cut3?.comboMult, 1.5);
-  assert.equal(game.state.minigame.active, true, 'Top view holds after the last queued round');
+  // Perfect 2연속 콤보 -> 대기 토막(2.5m 안)만 소진하고 1인칭 복귀
+  const perfect1 = blockStrike(game, holdFor(0.78));
+  assert.deepEqual([perfect1.strikeGrade, perfect1.combo, perfect1.comboMult, perfect1.pieceCount], ['perfect', 1, 1, 4]);
+  assert.equal(work().active, true, 'Stays in work mode while a round waits nearby');
+  assert.ok(Math.abs(game.state.entities.woodPieces.at(-1).fuel - getFuelPerPiece(1, false, true) * 1.25) < 1e-9, 'Perfect firewood x1.25');
+  const perfect2 = blockStrike(game, holdFor(0.78));
+  assert.deepEqual([perfect2.combo, perfect2.comboMult], [2, 1.1]);
+  assert.ok(Math.abs(game.state.entities.woodPieces.at(-1).fuel - getFuelPerPiece(1, false, true) * 1.25 * 1.1) < 1e-9);
+  assert.equal(work().active, true, 'View holds so the last split is visible');
   stepSim(game, 0.85);
-  assert.equal(game.state.minigame.active, false, 'Auto-returns to FPS camera when all queued rounds finish');
+  assert.equal(work().active, false, 'Returns to first person when nearby rounds run out');
+  assert.equal(game.state.entities.rounds.length, 1, 'Round outside 2.5m is left alone');
 
-  // 작업 도중 [E] / exitBlockMinigame() 수동 복귀 + 점유된 모탕에 [E] 대기열 적재 검증
-  game.state.entities.rounds = [
-    { id: game.nextEntityId++, x: WORLD.blockPos.x, z: WORLD.blockPos.z, tier: 1, species: 'pine', isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 0.2, onBlock: true, onBlockQueue: false },
-  ];
+  // 판정별 데미지 배율과 과충전 (버튼을 떼지 않아도 저절로 내려치고 콤보 초기화)
+  game.state.entities.rounds = [workRound(0, 1000)];
+  aimBlock();
+  assert.equal(game.performInteract()?.action, 'enter_block_work');
+  const tough = game.state.entities.rounds[0];
+  for (const [hold, grade, damage] of [[0.05, 'light', 10], [holdFor(0.4), 'early', 11.5], [holdFor(0.68), 'good', 15], [3, 'over', 8.5]]) {
+    work().combo = 3;
+    const before = tough.hp;
+    const ev = blockStrike(game, hold);
+    assert.equal(ev.strikeGrade, grade);
+    assert.ok(Math.abs(before - tough.hp - damage) < 1e-6, `${grade} deals ${damage} (got ${before - tough.hp})`);
+    assert.equal(work().combo, 0, `${grade} ends the Perfect combo`);
+  }
+  assert.equal(work().held, false, 'Overcharge needs a fresh press');
+
+  // 준비 전에 미리 누르고 있으면 준비되는 즉시 충전 시작, 입력이 끊기면 내려치지 않음
+  game.state.player.swingCooldown = 0.2;
+  game.pressBlockWork();
+  assert.equal(work().charge, null);
+  stepSim(game, 0.3);
+  assert.ok(work().charge, 'Held press starts charging once ready');
+  game.cancelBlockCharge();
+  stepSim(game, 0.3);
+  assert.equal(work().pendingStrike, null);
+
+  // HP가 아무리 많아도 Perfect는 한 방
+  const perfectTough = blockStrike(game, holdFor(0.78));
+  assert.equal(perfectTough.type, 'round_split', 'Perfect splits any round in one hit');
+  game.exitBlockWork();
+
+  // 예전 crit_mastery 레벨은 charge_mastery로 이어짐
+  game.saveToStorage();
+  const critSave = JSON.parse(globalThis.localStorage.getItem('snowbound_hearth_save_v2'));
+  delete critSave.state.upgrades.charge_mastery;
+  critSave.state.upgrades.crit_mastery = 4;
+  globalThis.localStorage.setItem('snowbound_hearth_save_v2', JSON.stringify(critSave));
+  const critMigrated = new GameController();
+  critMigrated.loadFromStorage();
+  assert.equal(critMigrated.state.upgrades.charge_mastery, 4);
+  assert.equal('crit_mastery' in critMigrated.state.upgrades, false);
+  assert.equal(critMigrated.state.blockWork.active, false);
+  game.resetStorage();
+
+  // 점유된 모탕에 [E] 대기열 적재 -> 작업 모드 진입 -> [E] 수동 복귀
+  game.state.entities.rounds = [workRound()];
   game.state.player.carryRounds = [
     { tier: 1, species: 'pine', isGoldenGiant: false, hp: 10, maxHp: 10, grainAngle: 0.5 },
   ];
+  aimBlock();
   assert.equal(game.performInteract()?.action, 'queue_round_at_block', 'Holding second round on occupied block queues it at block');
-  assert.equal(game.state.minigame.active, false);
-  assert.equal(game.performInteract()?.action, 'enter_minigame');
-  assert.equal(game.state.minigame.active, true);
-  assert.equal(game.performInteract()?.action, 'exit_minigame', '[E] cleanly exits continuous minigame mode');
-  assert.equal(game.state.minigame.active, false);
+  assert.equal(work().active, false);
+  lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.85);
+  assert.equal(game.performInteract()?.action, 'enter_block_work');
+  assert.equal(work().active, true);
+  assert.equal(game.performInteract()?.action, 'exit_block_work', '[E] cleanly exits work mode');
+  assert.equal(work().active, false);
 
   // 25. Milestone 2.7 Step 4/4: Stage 2+ 난로 풀무질(Bellows) 3연타 -> 10초 백열 연소(해빙 2.0x) & 쿨다운 25초 & Step 1~4 통합 검증
   assert.equal(game.state.hearth.stage, 1);

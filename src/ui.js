@@ -3,6 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md
  */
 
+import { WORLD } from './config.js?v=19';
 import {
   BALANCE,
   getAxePower,
@@ -10,25 +11,23 @@ import {
   getMaxCarryTrunks,
   getMaxCarryFirewood,
   getWalkSpeed,
-  getCritAngleWindowDeg,
-  getCritMultiplier,
+  getChargeSpec,
   getHearthStageSpec,
   getTotalHeatPower,
   getTotalHeatRadius,
   getOverdriveGainPerPiece,
   getBeaconRadius,
   getAutoWedgePeriod,
-  getMinigameComboMult,
   getBellowsMeltMultiplier,
-} from './data/balance.js?v=18';
+} from './data/balance.js?v=19';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=18';
-import { audio } from './audio.js?v=18';
+} from './data/upgrades.js?v=19';
+import { audio } from './audio.js?v=19';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
@@ -93,6 +92,8 @@ export class GameUI {
     this.elCrosshairDot = document.getElementById('crosshair-dot');
     this.elCrosshairPrompt = document.getElementById('crosshair-prompt');
     this.elCrosshairFeedback = document.getElementById('crosshair-feedback');
+    this.elChargeGauge = document.getElementById('charge-gauge');
+    this.elStrikeResult = document.getElementById('strike-result');
     this.elSnowWallHint = document.getElementById('snow-wall-hint');
     this.elHeatVignette = document.getElementById('screen-heat-vignette');
     this.elActionCallout = document.getElementById('hearth-action-callout');
@@ -386,29 +387,52 @@ export class GameUI {
     }, durationMs);
   }
 
+  /** 모탕 강타 판정 + Perfect 콤보 팝업 (상단 중앙) */
+  showStrikeResult(ev) {
+    if (!this.elStrikeResult || ev.strikeGrade === 'light') return;
+    const title = { early: '강타', good: 'GOOD', perfect: 'PERFECT', over: '힘이 빠졌다' }[ev.strikeGrade];
+    const details = [];
+    if (ev.type === 'round_split') details.push(`${ev.pieceCount}조각`);
+    if (ev.combo > 1) details.push(`화력 ×${ev.comboMult.toFixed(1)}`);
+    if (ev.resinDrop > 0) details.push(`황금 송진 +${ev.resinDrop}`);
+    if (ev.isCharcoal) details.push('숯불 1.5x');
+    const el = this.elStrikeResult;
+    el.className = `strike-result is-${ev.strikeGrade}`;
+    el.innerHTML = `<strong>${title}${ev.combo > 1 ? `<em>${ev.combo} COMBO</em>` : ''}</strong><span>${details.join(' · ')}</span>`;
+    void el.offsetWidth; // 연속 강타에서도 팝업 애니메이션을 처음부터 재생
+    el.classList.add('is-playing');
+  }
+
+  _syncChargeGauge() {
+    if (!this.elChargeGauge) return;
+    const { active, charge } = this.game.state.blockWork;
+    const spec = getChargeSpec(this.game.state.upgrades.charge_mastery);
+    const isCharging = Boolean(active && charge && charge.t >= BALANCE.chop.blockWork.charge.deadSec);
+    // 뗀 뒤에는 멈춘 위치를 잠깐 보여 주고 사라짐 (CSS transition)
+    this.elChargeGauge.classList.toggle('is-visible', isCharging);
+    if (!isCharging) return;
+    const diff = Math.abs(charge.p - spec.center);
+    const zone = charge.p >= 1 ? 'over' : diff <= spec.perfectHalf ? 'perfect' : diff <= spec.goodHalf ? 'good' : 'early';
+    this.elChargeGauge.dataset.zone = zone;
+    const style = this.elChargeGauge.style;
+    style.setProperty('--p', charge.p);
+    style.setProperty('--c', spec.center);
+    style.setProperty('--perfect', spec.perfectHalf);
+    style.setProperty('--good', spec.goodHalf);
+  }
+
   handleGameEvent(ev) {
     if (ev.type === 'axe_bounce') {
       this.showCrosshairFeedback(ev.message || '[E]로 들어 모탕으로 옮기세요');
-    } else if (ev.type === 'axe_hit') {
-      if (ev.isGlance) {
-        this.showCrosshairFeedback('결에 맞춰 찍으세요 (위력 -35%)');
-      }
+    } else if (ev.strikeGrade) {
+      this.showStrikeResult(ev);
     } else if (ev.type === 'stump_cleared') {
       const msg = ev.dropType === 'resin'
         ? `그루터기 제거! 황금 송진 +${ev.amount}`
         : `그루터기 제거! 잔가지 땔감 +${ev.amount}`;
       this.spawnBanner(msg, ev.dropType === 'resin');
     } else if (ev.type === 'round_split') {
-      if (ev.isCrit) {
-        const resinTxt = ev.resinDrop > 0 ? ` · 황금 송진 +${ev.resinDrop}` : '';
-        const charTxt = ev.isCharcoal ? ' · 숯불 1.5x' : '';
-        const multVal = ev.comboMult ?? getMinigameComboMult(ev.combo || 1);
-        const multStr = Number.isInteger(multVal) ? multVal.toFixed(1) : String(multVal);
-        const comboHeader = ev.combo >= 1
-          ? `${ev.combo} COMBO! x${multStr}`
-          : 'CRITICAL SPLIT!';
-        this.spawnBanner(`${comboHeader} (${ev.pieceCount}조각${resinTxt}${charTxt})`, true);
-      }
+      if (ev.resinDrop > 0) this.spawnBanner(`황금 송진 +${ev.resinDrop}`, true);
     } else if (ev.type === 'prop_collected') {
       if (ev.propType === 'stone') {
         this.spawnBanner(`화강암 돌 수집 (${this.game.state.hearth.yardStonesCollected}/3)`, false);
@@ -513,11 +537,12 @@ export class GameUI {
         if (isMax) return `이동 속도 ${curS.toFixed(1)} m/s (MAX)`;
         return `이동 속도 ${curS.toFixed(1)} → ${getWalkSpeed(nextLv, relics).toFixed(1)} m/s`;
       }
-      case 'crit_mastery': {
-        const curDeg = getCritAngleWindowDeg(curLv);
-        const curMult = getCritMultiplier(curLv, relics);
-        if (isMax) return `각도 ${curDeg.toFixed(1)}° · ${curMult.toFixed(1)}x (MAX)`;
-        return `결 각도 ${curDeg.toFixed(1)}°→${getCritAngleWindowDeg(nextLv).toFixed(1)}° · ${curMult.toFixed(1)}x→${getCritMultiplier(nextLv, relics).toFixed(1)}x`;
+      case 'charge_mastery': {
+        const cur = getChargeSpec(curLv);
+        const pct = (s) => `±${(s.perfectHalf * 100).toFixed(1)}%`;
+        if (isMax) return `Perfect ${pct(cur)} · 가속 ${cur.k.toFixed(2)} (MAX)`;
+        const next = getChargeSpec(nextLv);
+        return `Perfect ${pct(cur)}→${pct(next)} · 가속 ${cur.k.toFixed(2)}→${next.k.toFixed(2)}`;
       }
       case 'heat_output': {
         const curP = getTotalHeatPower(stage, curLv, fuel, relics);
@@ -786,23 +811,22 @@ export class GameUI {
         .join('');
     }
 
-    // 2. 중앙 크로스헤어 & 컨텍스트 프롬프트 + 탑뷰 미니게임 가이드 + 깊은 눈벽 차단 힌트
+    // 2. 중앙 크로스헤어 & 컨텍스트 프롬프트 + 모탕 작업 모드 안내 + 깊은 눈벽 차단 힌트
     const target = p.targetInfo;
     if (this.elCrosshairDot && this.elCrosshairPrompt) {
       this.elCrosshairPrompt.classList.toggle('is-stuck', Boolean(p.axeStuck));
-      if (state.minigame?.active) {
-        const combo = state.minigame.combo || 0;
-        const multVal = getMinigameComboMult(combo);
-        const comboTxt = combo > 0 ? ` · ${combo} COMBO (x${multVal.toFixed(1)})` : '';
-        const queuedCnt = state.entities.rounds.filter((r) => !r.onBlock && r.onBlockQueue).length;
-        const queueTxt = queuedCnt > 0 ? ` · 대기 ${queuedCnt}개` : '';
-        this.elCrosshairDot.classList.add('is-target', 'is-crit');
-        this.elCrosshairPrompt.textContent = state.minigame.exitTimer > 0
-          ? `토막 분할 완료${comboTxt}`
-          : state.minigame.refillTimer > 0
-          ? `다음 토막 모탕에 세팅 중...${comboTxt}${queueTxt} · [E / ESC] 1인칭 복귀`
-          : `[좌클릭] 빛나는 결에 맞춰 컷${comboTxt}${queueTxt} · [E / ESC] 1인칭 복귀`;
-        this.elCrosshairPrompt.classList.add('is-visible', 'is-crit');
+      const work = state.blockWork;
+      document.body.classList.toggle('is-block-work', work.active);
+      if (work.active) {
+        const queued = state.entities.rounds.filter((r) => !r.onBlock
+          && (r.onBlockQueue || Math.hypot(r.x - WORLD.blockPos.x, r.z - WORLD.blockPos.z) <= BALANCE.chop.blockWork.queueRadiusM)).length;
+        const seated = state.entities.rounds.find((r) => r.onBlock);
+        const hpTxt = seated && seated.hp < seated.maxHp ? ` · HP ${Math.ceil(seated.hp)}/${Math.ceil(seated.maxHp)}` : '';
+        this.elCrosshairPrompt.textContent = work.exitTimer > 0
+          ? '토막을 모두 쪼갰습니다'
+          : `[좌클릭] 톡 · [길게 눌렀다 떼기] 강타${hpTxt} · 대기 ${queued}개 · [E / ESC] 나가기`;
+        this.elCrosshairPrompt.classList.add('is-visible');
+        this.elCrosshairPrompt.classList.remove('is-crit');
       } else if (p.axeStuck) {
         this.elCrosshairDot.classList.add('is-target', 'is-crit');
         this.elCrosshairPrompt.textContent = '[좌클릭 / 마우스 흔들기] 비틀어 뽑기';
@@ -819,6 +843,8 @@ export class GameUI {
         this.elCrosshairPrompt.classList.remove('is-visible', 'is-crit');
       }
     }
+
+    this._syncChargeGauge();
 
     if (this.elSnowWallHint) {
       this.elSnowWallHint.classList.toggle('is-visible', p.snowBlockedTimer > 0);

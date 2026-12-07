@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 4)
  */
 
-import { getTreeSpeciesSpec } from './data/balance.js?v=18';
+import { getTreeSpeciesSpec } from './data/balance.js?v=19';
 
 // 실제 녹음 효과음 (assets/sfx/<이름><번호>.wav). 로드 전이거나 실패하면 기존 합성음으로 재생
 const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, clatter: 4, thump: 3 };
@@ -512,7 +512,8 @@ class SoundEngine {
       ? Math.pow(2, Math.min(12, opts.combo - 1) / 12)
       : 1.0;
     const critPitch = jitter * comboSemitone;
-    const sampled = this._playSample('break', 0.7);
+    // Perfect 콤보마다 파열음이 반음씩 올라감
+    const sampled = this._playSample('break', 0.7, comboSemitone);
     const toneVol = sampled ? 0.5 : 1;
     [580, 870].forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
@@ -818,6 +819,36 @@ class SoundEngine {
         sh.start(t, Math.random() * 0.4, 0.075);
       }
     }
+  }
+
+  /** 과충전으로 힘이 빠진 채 스친 둔탁한 '툭' */
+  playDullThunk() {
+    this.init();
+    if (!this.ctx || this.muted || !this.brownNoiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.brownNoiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(260, now);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.6, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    src.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.sfxBus || this.masterGain);
+    src.start(now, Math.random() * 0.4, 0.11);
+
+    const osc = this.ctx.createOscillator();
+    const oscGain = this.ctx.createGain();
+    osc.frequency.setValueAtTime(96, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.08);
+    oscGain.gain.setValueAtTime(0.3, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    osc.connect(oscGain);
+    oscGain.connect(this.sfxBus || this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.1);
   }
 
   /**

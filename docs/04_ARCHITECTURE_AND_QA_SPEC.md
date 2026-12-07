@@ -68,7 +68,7 @@ export function createInitialState() {
     },
 
     upgrades: {
-      axe_power: 0, split_tier: 0, haul_capacity: 0, boot_speed: 0, crit_mastery: 0,
+      axe_power: 0, split_tier: 0, haul_capacity: 0, boot_speed: 0, charge_mastery: 0,
       heat_output: 0, heat_radius: 0, overdrive_charge: 0, beacon_cap: 0,
       tree_regrow: 0, auto_wedge: 0, auto_cart: 0, dozer_power: 0,
     },

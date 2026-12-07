@@ -67,14 +67,7 @@ export const BALANCE = Object.freeze({
     swingCooldownSpeedPerLevel: 0.04,
     minSwingCooldownSec: 0.22,
     swingImpactDelaySec: 0.14,
-    baseCritAngleDeg: 18,
-    critAnglePerLevelDeg: 2.5,
-    maxCritAngleDeg: 40,
-    baseCritMult: 2.5,
-    critMultPerLevel: 0.35,
     onBlockBonusMult: 1.25,
-    offGrainDamageMult: 0.65,
-    normalAngleMultiplier: 1.8,
     stoneNodeHp: 22,
     baseFuelPerPiece: 4,
     fuelTierBase: 2.1,
@@ -84,11 +77,6 @@ export const BALANCE = Object.freeze({
     pickupDelaySec: 0.7,
     autoCollectDelaySec: 0.7,
     autoCollectPullDurationSec: 0.22,
-    minigameBaseSpeedRadPerSec: 2.35,
-    minigameSpeedReductionPerCritLv: 0.045,
-    minigameMinSpeedRadPerSec: 1.45,
-    minigameRefillDelaySec: 0.35,
-    minigameExitDelaySec: 0.78, // 조각이 땅에 떨어지는 것까지 보여주고 복귀
     treeNotchHeight: 1.0,  // 직접 치지 않은(도미노) 나무의 홈·부러짐 기본 높이 (m)
     felling: {
       notchMinY: 0.95, // 어디를 조준해도 홈은 서 있는 발밑 기준 이 높이에 파임 (m)
@@ -118,11 +106,54 @@ export const BALANCE = Object.freeze({
     },
     treeFallHoldSec: 0.3,   // 마지막 타격 후 쓰러지기 전 정적
     treeFallSec: 0.9,
+    pieceVisualScale: 0.75, // 장작 조각 표시 크기 (시야 가림 방지)
     splitOpenSec: 0.08, // 도끼가 박힌 뒤 토막이 결 따라 벌어지는 시간 (이후 조각 발사)
-    minigameImpactDelaySec: 0.09,
-    minigameComboMultipliers: [1.0, 1.0, 1.2, 1.5, 1.75, 2.0],
-    minigameComboStepBonus: 0.15,
-    minigameMaxComboMult: 2.2,
+    // 모탕 스탠딩 작업: 홀드 게이지 강타
+    blockWork: {
+      queueRadiusM: 2.5,    // 이 반경 안의 토막을 대기 토막으로 봄
+      refillDelaySec: 0.30, // 분할 -> 다음 토막이 모탕에 '탁' 안착할 때까지
+      refillHopSec: 0.18,   // 그중 토막이 모탕으로 날아오르는 시간
+      exitDelaySec: 0.78,   // 마지막 조각이 땅에 떨어지는 것까지 보여주고 복귀
+      tapBufferSec: 0.15,   // 준비 전에 누른 짧은 클릭을 기억하는 시간
+      camera: {
+        enterSec: 0.25,
+        backM: 1.25,        // 모탕 중심에서 플레이어 쪽으로 물러난 수평 거리
+        heightM: 1.65,      // 모탕 윗면 기준 높이 (이때 모탕 윗면을 내려다보는 각도가 52.9도)
+        pitchDeg: 52.5,
+        parallaxDeg: 6,
+        parallaxShiftM: 0.06,
+      },
+      charge: {
+        deadSec: 0.16,      // t_dead: 이보다 짧게 떼면 가벼운 스윙
+        chargeSec: 1.15,    // T_charge
+        kBase: 2.0,
+        kPerLevel: 0.08,
+        kMin: 1.15,
+        center: 0.78,       // c
+        perfectHalf: 0.045,
+        perfectPerLevel: 0.10,
+        perfectMaxHalf: 0.10,
+        goodHalf: 0.13,
+        goodPerLevel: 0.08,
+        goodMaxHalf: 0.19,
+        overSec: 0.15,      // 가득 찬 뒤 이 시간을 넘기면 힘이 빠져 저절로 내려침
+        focusFrom: 0.65,    // 긴장 떨림 + 시야 집중 시작
+        focusFovDeg: -3.5,
+      },
+      perfectFuelMult: 1.25,
+      comboStep: 0.10,
+      comboMaxBonus: 0.50,
+      perfectFovPunchDeg: 4.5,
+      perfectBounceM: 0.04, // 날이 모탕에 닿은 뒤 튀어 오르는 높이
+      // raiseSec: 떼고 나서 들어 올리는(과충전은 처지는) 시간, strikeSec: 내려치는 시간
+      grades: {
+        light: { damageMult: 1.0, minLift: 0.34, raiseSec: 0.06, strikeSec: 0.07, recoverSec: 0.18, hitstopSec: 0.015, debrisMult: 0.7 },
+        early: { damageMult: 1.15, minLift: 0.5, raiseSec: 0.05, strikeSec: 0.08, recoverSec: 0.22, hitstopSec: 0.02, debrisMult: 1.0 },
+        good: { damageMult: 1.5, minLift: 0, raiseSec: 0, strikeSec: 0.075, recoverSec: 0.25, hitstopSec: 0.035, debrisMult: 1.5 },
+        perfect: { damageMult: 2.5, minLift: 0, raiseSec: 0, strikeSec: 0.055, recoverSec: 0.28, hitstopSec: 0.055, debrisMult: 1.5 },
+        over: { damageMult: 0.85, minLift: 0, raiseSec: 0.17, strikeSec: 0.15, recoverSec: 0.34, hitstopSec: 0, debrisMult: 0.35 },
+      },
+    },
     swing: {
       windupFrac: 0.24,
       apexHoldSec: 0.04,
@@ -132,7 +163,7 @@ export const BALANCE = Object.freeze({
       hitstopSec: 0.04,
       glanceHitstopSec: 0.02,
       // 타격 종류별 월드 전체 정지 시간 (초)
-      worldHitstop: { hit: 0.045, break: 0.07, fell: 0.09, crit: 0.11 },
+      worldHitstop: { hit: 0.045, break: 0.07, fell: 0.09 },
     },
     axeTierProfiles: {
       0: { tier: 0, name: '손도끼', weightDurationMult: 0.92, windupScale: 0.95, shockwaveRadius: 0, fireSparks: false, minSplitPieces: 2, cameraTraumaMult: 0.95 },
@@ -345,7 +376,7 @@ export const BALANCE = Object.freeze({
   relics: {
     relic_bellows: { heatPowerMult: 0.25 },
     relic_whetstone: { axePowerMult: 0.30 },
-    relic_resin_tap: { critResinBonus: 2, critMultBonus: 0.50 },
+    relic_resin_tap: { critResinBonus: 2, critMultBonus: 0.25 },
     relic_sled_runner: { trunkCapBonus: 1, allowTrunkSprint: true },
     relic_fur_gloves: { firewoodCapBonus: 8, pickupRadiusBonus: 1.2 },
     relic_slag_crucible: { smeltScrapDiscount: 1, smeltFuelDiscount: 20 },
@@ -654,54 +685,46 @@ export function getAxePower(axeLevel = 0, steelTier = 0, relicIds = []) {
 }
 
 /**
- * 3.2 결 정밀 절단 허용 오차 각도 (18° ~ 40°)
+ * 3.2 강타 게이지 곡선과 판정 폭 (강타 숙련 레벨이 오를수록 완만하고 넓어짐)
  */
-export function getCritAngleWindowDeg(critLevel = 0) {
-  return Math.min(
-    BALANCE.chop.maxCritAngleDeg,
-    BALANCE.chop.baseCritAngleDeg + BALANCE.chop.critAnglePerLevelDeg * Math.max(0, critLevel)
-  );
+export function getChargeSpec(level = 0) {
+  const c = BALANCE.chop.blockWork.charge;
+  const lv = Math.max(0, level);
+  return {
+    k: Math.max(c.kMin, c.kBase - c.kPerLevel * lv),
+    center: c.center,
+    perfectHalf: Math.min(c.perfectMaxHalf, c.perfectHalf * (1 + c.perfectPerLevel * lv)),
+    goodHalf: Math.min(c.goodMaxHalf, c.goodHalf * (1 + c.goodPerLevel * lv)),
+  };
 }
 
-export function getCritAngleWindowRad(critLevel = 0) {
-  return (getCritAngleWindowDeg(critLevel) * Math.PI) / 180;
+/** p(t) = min(1, ((t - t_dead) / T_charge) ^ k(lv)) */
+export function getChargeProgress(holdSec, level = 0) {
+  const { deadSec, chargeSec } = BALANCE.chop.blockWork.charge;
+  return Math.min(1, Math.pow(Math.max(0, holdSec - deadSec) / chargeSec, getChargeSpec(level).k));
 }
 
-export function getLineAngleDiffRad(angleA, angleB) {
-  const modPi = ((angleA - angleB) % Math.PI + Math.PI) % Math.PI;
-  return modPi > Math.PI * 0.5 ? Math.PI - modPi : modPi;
+/** 버튼을 뗀 순간의 판정. Good 구간을 지나쳤지만 과충전 전이면 early와 같은 일반 강타 */
+export function getChargeGrade(holdSec, level = 0) {
+  if (holdSec < BALANCE.chop.blockWork.charge.deadSec) return 'light';
+  const spec = getChargeSpec(level);
+  const diff = Math.abs(getChargeProgress(holdSec, level) - spec.center);
+  if (diff <= spec.perfectHalf) return 'perfect';
+  if (diff <= spec.goodHalf) return 'good';
+  return 'early';
 }
 
-export function isCriticalSplit(aimAngle, grainAngle, critLevel = 0) {
-  const halfWindowRad = getCritAngleWindowRad(critLevel) * 0.5;
-  return getLineAngleDiffRad(aimAngle, grainAngle) <= halfWindowRad;
+/** M_combo = 1 + min(0.50, 0.10 * (combo - 1)) */
+export function getPerfectComboMult(combo = 0) {
+  const { comboStep, comboMaxBonus } = BALANCE.chop.blockWork;
+  return 1 + Math.min(comboMaxBonus, comboStep * Math.max(0, combo - 1));
 }
 
-export function evaluateBlockSwingAccuracy(aimAngle, grainAngle, critLevel = 0) {
-  const halfWindowRad = getCritAngleWindowRad(critLevel) * 0.5;
-  const diff = getLineAngleDiffRad(aimAngle, grainAngle);
-  if (diff <= halfWindowRad) return 'crit';
-  if (diff <= halfWindowRad * BALANCE.chop.normalAngleMultiplier) return 'normal';
-  return 'glance';
-}
-
-export function getBlockSwingDamageMult(accuracy = 'normal') {
-  if (accuracy === 'crit') return 1.5;
-  if (accuracy === 'glance') return BALANCE.chop.offGrainDamageMult;
-  return 1.0;
-}
-
-export function getMinigameSweepSpeed(critLevel = 0) {
-  return Math.max(
-    BALANCE.chop.minigameMinSpeedRadPerSec,
-    BALANCE.chop.minigameBaseSpeedRadPerSec - BALANCE.chop.minigameSpeedReductionPerCritLv * Math.max(0, critLevel)
-  );
-}
-
-export function getMinigameComboMult(combo = 0) {
-  const idx = Math.max(0, Math.floor(combo));
-  const table = BALANCE.chop.minigameComboMultipliers;
-  return idx >= table.length ? table[table.length - 1] : table[idx];
+/** 기본 2조각(강철 도끼부터 4조각), Good +1조각, Perfect는 분할 강화 전체 조각(Good보다는 항상 많게) */
+export function getBlockStrikePieces(grade, splitLevel = 0, axeLevel = 0) {
+  const base = getEffectiveSplitPieces(0, axeLevel);
+  if (grade === 'perfect') return Math.max(base + 2, getEffectiveSplitPieces(splitLevel, axeLevel));
+  return grade === 'good' ? base + 1 : base;
 }
 
 export function getAxeVisualTier(axeLevel = 0) {
@@ -812,13 +835,13 @@ export function getAxeSwingProfile(axeLevel = 0) {
  */
 export function getImpactHitstopSec(ev) {
   if (!ev || ev.hitstopSec == null) return 0;
+  if (ev.strikeGrade) return BALANCE.chop.blockWork.grades[ev.strikeGrade].hitstopSec;
   const spec = BALANCE.chop.swing.worldHitstop;
   switch (ev.type) {
     case 'axe_hit':
       if (ev.isGlance) return ev.glanceHitstopSec ?? BALANCE.chop.swing.glanceHitstopSec;
       return spec.hit;
     case 'round_split':
-      return ev.isCrit ? spec.crit : spec.break;
     case 'trunk_bucked':
     case 'stump_cleared':
     case 'prop_broken':
@@ -850,21 +873,20 @@ export function getDominoImpactDamage(fallingTier = 1, isGoldenGiant = false) {
   );
 }
 
-export function getCritMultiplier(critLevel = 0, relicIds = []) {
-  const mods = getRelicModifiers(relicIds);
-  return BALANCE.chop.baseCritMult + BALANCE.chop.critMultPerLevel * Math.max(0, critLevel) + mods.critMultBonus;
+export function getPerfectFuelMult(relicIds = []) {
+  return BALANCE.chop.blockWork.perfectFuelMult + getRelicModifiers(relicIds).critMultBonus;
 }
 
 /**
  * 3.2 장작 1조각 연료 & 재화 가치
  * 모탕 위 분할 시 +25% 보너스 + 수종별 연료 배율 적용
  */
-export function getFuelPerPiece(tier = 1, isCrit = false, critLevel = 0, onBlock = false, relicIds = [], species = 'pine') {
+export function getFuelPerPiece(tier = 1, isPerfect = false, onBlock = false, relicIds = [], species = 'pine') {
   const spec = getTreeSpeciesSpec(species);
   const base = BALANCE.chop.baseFuelPerPiece * Math.pow(BALANCE.chop.fuelTierBase, Math.max(1, tier) - 1) * spec.fuelMult;
-  const critMult = isCrit ? getCritMultiplier(critLevel, relicIds) : 1.0;
+  const perfectMult = isPerfect ? getPerfectFuelMult(relicIds) : 1.0;
   const blockMult = onBlock ? BALANCE.chop.onBlockBonusMult : 1.0;
-  return base * critMult * blockMult;
+  return base * perfectMult * blockMult;
 }
 
 /**
@@ -877,7 +899,7 @@ export function getStumpBonusDrop(tier = 1, isGoldenGiant = false, species = 'pi
   return {
     type: 'kindling',
     count: BALANCE.chop.stumpKindlingPieces,
-    fuelPerPiece: getFuelPerPiece(tier, false, 0, false, [], species) * BALANCE.chop.stumpKindlingFuelMult,
+    fuelPerPiece: getFuelPerPiece(tier, false, false, [], species) * BALANCE.chop.stumpKindlingFuelMult,
   };
 }
 

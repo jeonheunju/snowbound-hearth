@@ -3,7 +3,7 @@
  * Reference: docs/01_GAME_DESIGN_AND_AGY_SPEC.md, docs/02_BALANCE_AND_FORMULAS.md
  */
 
-import { calcExponentialCost } from './balance.js?v=18';
+import { calcExponentialCost } from './balance.js?v=19';
 
 export const UPGRADE_TABS = Object.freeze([
   { id: 'axe', label: '도끼 & 운반', subLabel: 'AXE & HAUL' },
@@ -61,16 +61,16 @@ export const UPGRADES = Object.freeze([
     maxLevel: 12,
   },
   {
-    id: 'crit_mastery',
+    id: 'charge_mastery',
     tab: 'axe',
     icon: 'crit',
-    name: '나무결 정밀 감각',
-    desc: '결 각도·화력 배율 증가',
+    name: '강타 숙련',
+    desc: '게이지 감속·판정 확대',
     primaryCurrency: 'resin',
     secondaryCurrency: null,
     baseCost: 8,
     growth: 1.45,
-    maxLevel: 15,
+    maxLevel: 13, // Perfect 폭이 상한에 닿는 레벨
   },
   {
     id: 'heat_output',
@@ -243,7 +243,7 @@ export const RELICS = Object.freeze([
     id: 'relic_resin_tap',
     name: '송진 채취관',
     tag: '송진',
-    desc: '결 크리티컬 시 황금 송진 +2개 추가 드랍 및 배율 +0.5x를 부여합니다.',
+    desc: 'Perfect 강타 시 황금 송진 +2개 추가 드랍 및 장작 화력 배율 +0.25x를 부여합니다.',
   },
   {
     id: 'relic_sled_runner',

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=18" />
+  <link rel="stylesheet" href="./style.css?v=19" />
   <script type="importmap">
     {
       "imports": {
@@ -25,6 +25,14 @@
     <div id="crosshair-prompt" class="crosshair-prompt"></div>
     <div id="crosshair-feedback" class="crosshair-feedback"></div>
   </div>
+  <!-- 모탕 작업 모드: 홀드 강타 게이지 + 판정/콤보 팝업 -->
+  <div id="charge-gauge" class="charge-gauge" aria-hidden="true">
+    <div class="charge-zone is-good"></div>
+    <div class="charge-zone is-perfect"></div>
+    <div class="charge-fill"></div>
+    <div class="charge-needle"></div>
+  </div>
+  <div id="strike-result" class="strike-result" aria-live="polite"></div>
   <div id="world-float-layer" class="world-float-layer" aria-hidden="true"></div>
   <div id="snow-wall-hint" class="snow-wall-hint">눈이 너무 깊습니다 — 화력을 높여 녹이세요</div>
   <div id="hearth-action-callout" class="hearth-action-callout" aria-live="polite"></div>
@@ -211,6 +219,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=18"></script>
+  <script type="module" src="./src/main.js?v=19"></script>
 </body>
 </html>

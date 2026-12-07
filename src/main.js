@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=18';
-import { GameRenderer } from './render.js?v=18';
-import { GameUI } from './ui.js?v=18';
-import { audio } from './audio.js?v=18';
-import { PLAYER } from './config.js?v=18';
-import { getImpactHitstopSec } from './data/balance.js?v=18';
+import { GameController } from './game.js?v=19';
+import { GameRenderer } from './render.js?v=19';
+import { GameUI } from './ui.js?v=19';
+import { audio } from './audio.js?v=19';
+import { PLAYER } from './config.js?v=19';
+import { getImpactHitstopSec } from './data/balance.js?v=19';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -39,7 +39,7 @@ const input = {
 };
 
 // 쿨다운이 끝나기 직전의 클릭을 기억했다가 바로 이어서 휘두름.
-// 탑뷰 미니게임은 클릭 순간의 각도가 판정이라 나중에 실행하면 빗나가므로 제외
+// 모탕 작업 모드는 누른 시간이 판정이라 제외 (game.js의 pressBlockWork / releaseBlockWork가 처리)
 const SWING_BUFFER_SEC = 0.12;
 let swingBufferSec = 0;
 let hitstopSec = 0;
@@ -71,6 +71,8 @@ document.addEventListener('pointerlockchange', () => {
   ui.setPointerLocked(locked);
   if (!locked) {
     swingHeld = false;
+    // 마우스가 잠긴 상태의 ESC는 keydown 없이 잠금 해제로만 들어옴
+    game.exitBlockWork();
   }
 });
 
@@ -83,8 +85,10 @@ canvas.addEventListener('mousedown', (e) => {
   audio.init();
 
   if (e.button === 0) {
-    if (game.state.minigame?.active) {
-      game.performPrimarySwing();
+    if (game.state.blockWork.active) {
+      if (document.pointerLockElement !== canvas) requestLock();
+      swingHeld = false;
+      game.pressBlockWork();
       return;
     }
     if (document.pointerLockElement !== canvas) {
@@ -103,13 +107,14 @@ window.addEventListener('mouseup', (e) => {
   if (e.button === 0) {
     swingHeld = false;
     fallbackDragLook = false;
+    game.releaseBlockWork();
   }
 });
 
 window.addEventListener('mousemove', (e) => {
-  if (ui.drawerOpen || ui.isModalOpen() || game.state.minigame?.active) return;
+  if (ui.drawerOpen || ui.isModalOpen()) return;
   const sens = PLAYER.mouseSensitivity * (ui.mouseSensScale || 1.0);
-  if (document.pointerLockElement === canvas) {
+  if (document.pointerLockElement === canvas || game.state.blockWork.active) {
     game.rotateLook(-e.movementX * sens, -e.movementY * sens);
   } else if (fallbackDragLook) {
     const dx = e.clientX - lastPointerPos.x;
@@ -122,8 +127,8 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
     e.preventDefault();
-    if (game.state.minigame?.active) {
-      game.exitBlockMinigame();
+    if (game.state.blockWork.active) {
+      game.exitBlockWork();
     } else if (ui.drawerOpen) {
       ui.toggleDrawer(false);
     } else if (ui.settingsModalOpen) {
@@ -222,6 +227,7 @@ window.addEventListener('blur', () => {
   swingHeld = false;
   swingBufferSec = 0;
   fallbackDragLook = false;
+  game.cancelBlockCharge();
 });
 
 window.addEventListener('resize', () => {
@@ -240,8 +246,8 @@ function animate(now) {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
 
-  // 좌클릭 홀드 / 선입력 시 일정 리듬 자동 연속 스윙 (광클 방지, 탑뷰 미니게임 중 제외)
-  const canSwing = !ui.drawerOpen && !ui.isModalOpen() && !game.state.minigame?.active;
+  // 좌클릭 홀드 / 선입력 시 일정 리듬 자동 연속 스윙 (광클 방지, 모탕 작업 모드 제외)
+  const canSwing = !ui.drawerOpen && !ui.isModalOpen() && !game.state.blockWork.active;
   if (!canSwing) swingBufferSec = 0;
   if ((swingHeld || swingBufferSec > 0) && canSwing && game.state.player.swingCooldown <= 0) {
     swingBufferSec = 0;
@@ -262,6 +268,10 @@ function animate(now) {
     hitstopSec = Math.max(hitstopSec, getImpactHitstopSec(ev) - dt);
     if (ev.type === 'axe_swing_start') {
       audio.playSwingWhoosh(ev.mode, ev.impactDelay);
+    } else if (ev.type === 'block_strike_start') {
+      if (ev.grade !== 'over') audio.playSwingWhoosh('overhead_strike', ev.impactDelay);
+    } else if (ev.strikeGrade === 'over') {
+      audio.playDullThunk();
     } else if (ev.type === 'footstep') {
       audio.playFootstep(ev.surface);
     } else if (ev.type === 'axe_hit') {
@@ -298,7 +308,7 @@ function animate(now) {
       if (ev.isCrit) audio.playCritSplit(ev.pieceCount, ev);
       else audio.playChop(ev.pieceCount, ev);
     } else if (ev.type === 'block_round_refilled') {
-      audio.playDrop();
+      audio.playLogKnock(1);
     } else if (ev.type === 'wood_landed') {
       const p = game.state.player;
       audio.playWoodLanded({ speed: ev.speed, heavy: ev.heavy, distance: Math.hypot(ev.x - p.x, ev.z - p.z) });
