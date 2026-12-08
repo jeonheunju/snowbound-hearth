@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 4)
  */
 
-import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=36';
+import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=37';
 
 // 실제 녹음 효과음 (assets/sfx/<이름><번호>.wav). 로드 전이거나 실패하면 기존 합성음으로 재생
 const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, clatter: 4, thump: 3 };

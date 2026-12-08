@@ -1,8 +1,8 @@
 /* SNOWBOUND HEARTH v2 — First-Person Minimal Crosshair, Boxless HUD & Forge Drawer */
 :root {
-  --top-center-w: clamp(360px, 34vw, 520px);
-  --top-center-h: calc(var(--top-center-w) * 9 / 21); /* 아래 안내 줄들이 이 밑에서 시작 */
-  --hearth-hud: min(340px, 36vh, 36vw); /* 하단 화로 HUD 한 변 */
+  --top-center-w: clamp(260px, 25vw, 360px);
+  --top-center-h: calc(var(--top-center-w) * 0.306); /* 아래 칸을 접은 높이 */ /* 아래 안내 줄들이 이 밑에서 시작 */
+  --hearth-hud: clamp(138px, 17vh, 172px); /* 하단 화로 HUD 한 변 */
   --text-main: #fff3dc;
   --text-sub: #d8c8b4;
   --amber: #d4943a;
@@ -13,6 +13,10 @@
   --iron-edge: inset 0 0 0 1px rgba(255, 226, 184, 0.13), 0 3px 8px rgba(0, 0, 0, 0.45);
   --brass: linear-gradient(180deg, #ffbe5c, #d4943a);
   --shadow-strong: 0 2px 10px rgba(10, 14, 20, 0.78), 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+:root:has(.top-center-hud.is-notice) {
+  --top-center-h: calc(var(--top-center-w) * 0.406);
 }
 
 * {
@@ -47,7 +51,7 @@ html, body {
   pointer-events: none;
 }
 
-.ui-frame:not([src]) {
+[data-ui-frame]:not([src]) {
   visibility: hidden;
 }
 
@@ -70,7 +74,7 @@ html, body {
 
 /* 무쇠 명판: 안내·알림·카드 공용 바탕 */
 :is(.crosshair-prompt, .crosshair-feedback, .hearth-action-callout, .snow-wall-hint, .pointer-overlay,
-  .floating-banner, .strike-result, .rare-detail, .upgrade-card, .drawer-rebuild-card,
+  .floating-banner, .strike-result, .upgrade-card, .drawer-rebuild-card,
   .drawer-smelt-card, .drawer-relic-strip, .rare-slot, .drawer-tab-btn, .relic-choice-card,
   .choice-modal-panel, .settings-keybinds, .ghost-action-btn, .drawer-close-btn) {
   background: var(--iron);
@@ -445,22 +449,25 @@ html, body {
 }
 
 .top-left-hud {
-  top: 14px;
-  left: 16px;
-  width: clamp(320px, 28vw, 440px);
+  top: 10px;
+  left: 12px;
+  width: clamp(240px, 22vw, 320px);
   aspect-ratio: 4 / 1;
 }
 
-.top-left-hud:has(.is-rare:hover) {
-  z-index: 21; /* 펼친 희귀 재료 목록이 안내 줄에 가리지 않게 */
-}
-
 .top-center-hud {
-  top: 10px;
+  top: 8px;
   left: 50%;
   transform: translateX(-50%);
   width: var(--top-center-w);
   aspect-ratio: 21 / 9;
+  --cut: 71.3%; /* 평소에는 가운데 철판까지만. 중간의 1.3%는 모서리 쇠장식이 더 내려온 만큼 */
+  clip-path: polygon(0 0, 100% 0, 100% var(--cut), 89.6% var(--cut), 89.6% calc(var(--cut) - 1.3%), 10.5% calc(var(--cut) - 1.3%), 10.5% var(--cut), 0 var(--cut));
+  transition: clip-path 0.25s ease-out;
+}
+
+.top-center-hud.is-notice {
+  --cut: 101.3%;
 }
 
 .top-left-hud [data-fit],
@@ -490,57 +497,81 @@ html, body {
 }
 
 .top-resources {
-  --size: clamp(10px, 2.9cqw, 13px);
-  inset: 26.4% 10% 44%;
+  --size: clamp(13px, 5cqw, 16px);
+  inset: 22% 9% 40%;
   justify-content: space-around;
-  gap: 0.6em;
-}
-
-.top-resources b {
-  margin-left: 0.15em;
-  font-size: 1.5em;
 }
 
 .top-resources > span {
   display: flex;
-  align-items: baseline;
+  align-items: center;
 }
 
-.top-resources .is-rare {
-  pointer-events: auto;
+.top-resources > [hidden] {
+  display: none;
+}
+
+.top-resources img {
+  width: 1.75em;
+  height: 1.75em;
+}
+
+/* 칸이 5개 이상이면 숫자를 아이콘 모서리에 겹쳐 아이콘 크기를 지킴 */
+.top-resources.is-crowded b {
+  margin-left: -0.45em;
+  font-size: 0.85em;
+  -webkit-text-stroke: 3px #17110c;
+  paint-order: stroke;
+}
+
+.top-carry,
+.top-forge {
+  --size: clamp(10px, 4.2cqw, 13px);
+  gap: 0.4em;
+  line-height: 1;
 }
 
 .top-carry {
-  --size: clamp(9.5px, 2.75cqw, 12px);
-  inset: 68% 44.5% 17.5% 10.5%;
-  gap: 0.8em;
-}
-
-.top-carry b {
-  color: inherit;
-}
-
-.top-carry b.is-held {
-  color: #ffc864;
+  inset: 67% 44.5% 16.5% 10.5%;
 }
 
 .top-forge {
-  --size: clamp(9.5px, 2.75cqw, 12px);
-  inset: 68% 10.5% 17.5% 68.5%;
+  inset: 67% 10.5% 16.5% 68.5%;
 }
 
-.top-forge.is-ready {
-  color: #ffc864;
+:is(.top-carry, .top-forge) svg {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  fill: #d8c8b4;
+}
+
+.top-carry b:not(.is-held) {
+  color: inherit;
+}
+
+.top-forge-dot {
+  display: none;
+  flex: none;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: #ffc864;
   animation: forgeReadyPulse 1.2s ease-in-out infinite;
 }
 
+.is-ready .top-forge-dot {
+  display: block;
+}
+
 @keyframes forgeReadyPulse {
-  50% { color: #fff0b8; text-shadow: 0 0 8px #ffae35, 0 1px 3px rgba(0, 0, 0, 0.95); }
+  50% { background: #fff0b8; box-shadow: 0 0 6px 2px #ffae35; }
 }
 
 .top-title {
-  --size: 2.9cqw;
-  inset: 9.6% 34% 78.6%;
+  --size: 4.1cqw;
+  inset: 9.2% 34% 78.2%;
+  line-height: 1;
   color: #ffe8b8;
 }
 
@@ -569,77 +600,22 @@ html, body {
   transition: width 0.4s ease-out;
 }
 
-.top-area,
 .top-rate {
+  --size: 6cqw;
   position: relative;
   line-height: 1.25;
   paint-order: stroke;
   -webkit-text-stroke: 3px rgba(12, 9, 7, 0.85);
 }
 
-.top-area {
-  --size: 4cqw;
-}
-
-.top-center-hud .top-area {
-  font-weight: 900;
-}
-
-.top-rate {
-  --size: 2.9cqw;
-}
-
-.top-rate b {
-  margin-right: 0.5em;
+.top-rate span {
   color: color-mix(in srgb, #ff9a2e var(--heat, 0%), #fff3dc);
 }
 
 .top-goal {
-  --size: 2.75cqw;
+  --size: 4.4cqw;
   inset: 72% 11% 13%;
-}
-
-.top-goal.is-event {
   color: #ffc864;
-}
-
-.rare-detail {
-  display: none;
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  padding: 8px 12px;
-  z-index: 2;
-}
-
-.top-left-hud:has(.is-rare:hover) .rare-detail {
-  display: grid;
-  gap: 8px;
-}
-
-.rare-detail div {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 0.8rem;
-  font-weight: 800;
-}
-
-.rare-detail .is-empty {
-  opacity: 0.5;
-}
-
-.rare-detail span {
-  flex: 1;
-}
-
-.rare-detail em {
-  display: block;
-  margin-top: 4px;
-  font-size: 0.7rem;
-  font-style: normal;
-  font-weight: 600;
-  color: var(--text-sub);
 }
 
 .ghost-action-btn {
@@ -661,7 +637,7 @@ html, body {
 /* 하단 중앙 손그림 화염관 & 폭염 아크 */
 .hud-bottom-center {
   position: fixed;
-  bottom: 14px;
+  bottom: 6px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 10;
@@ -760,21 +736,18 @@ html, body {
 }
 
 .hh-heat-text {
-  font-size: 56px;
-}
-
-.hh-area-text {
-  font-size: 50px;
+  font-size: 118px;
+  stroke-width: 22px;
 }
 
 .hh-wave-text {
-  font-size: 42px;
-  stroke-width: 8;
+  font-size: 84px;
+  stroke-width: 18;
 }
 
 .is-wave-ready .hh-wave-text {
   fill: #ffdf85;
-  font-size: 76px;
+  font-size: 120px;
 }
 
 /* 플로팅 배너 */

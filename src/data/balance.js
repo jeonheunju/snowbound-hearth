@@ -5,10 +5,10 @@
 
 export const BALANCE = Object.freeze({
   zones: [
-    { id: 1, name: '산장 앞마당 & 장작 창고', targetMin: [0, 30], thawRange: [0.0, 0.18], depthRange: [0.45, 1.1], radiusBound: 11.5 },
-    { id: 2, name: '침엽수 벌목 비탈', targetMin: [30, 75], thawRange: [0.18, 0.48], depthRange: [1.1, 2.3], radiusBound: 21.0 },
-    { id: 3, name: '옛 폐광 입구 & 관리소', targetMin: [75, 130], thawRange: [0.48, 0.80], depthRange: [2.3, 4.2], radiusBound: 32.5 },
-    { id: 4, name: '산문 협곡 & 만년설 빙벽', targetMin: [130, 180], thawRange: [0.80, 1.0], depthRange: [4.2, 8.5], radiusBound: 48.0 },
+    { id: 1, name: '산장 앞마당 & 장작 창고', shortName: '앞마당', targetMin: [0, 30], thawRange: [0.0, 0.18], depthRange: [0.45, 1.1], radiusBound: 11.5 },
+    { id: 2, name: '침엽수 벌목 비탈', shortName: '벌목 비탈', targetMin: [30, 75], thawRange: [0.18, 0.48], depthRange: [1.1, 2.3], radiusBound: 21.0 },
+    { id: 3, name: '옛 폐광 입구 & 관리소', shortName: '폐광 입구', targetMin: [75, 130], thawRange: [0.48, 0.80], depthRange: [2.3, 4.2], radiusBound: 32.5 },
+    { id: 4, name: '산문 협곡 & 만년설 빙벽', shortName: '산문 협곡', targetMin: [130, 180], thawRange: [0.80, 1.0], depthRange: [4.2, 8.5], radiusBound: 48.0 },
   ],
 
   hearthStages: {
@@ -513,9 +513,9 @@ export const BALANCE = Object.freeze({
     fireboxDoorHoldSec: 1.1, // 마지막 장작이 들어간 뒤 안을 볼 수 있게 문을 열어두는 시간
     // 열원 단계에 맞춰 바뀌는 산소 공급 장치
     oxygenDevices: {
-      bellows: { name: '가죽 풀무', action: '풀무질', fromStage: 1 },
-      damper: { name: '통풍구 댐퍼', action: '댐퍼 열기', fromStage: 3 },
-      valve: { name: '증기 송풍 밸브', action: '밸브 돌리기', fromStage: 4 },
+      bellows: { name: '풀무', fromStage: 1 },
+      damper: { name: '댐퍼', fromStage: 3 },
+      valve: { name: '밸브', fromStage: 4 },
     },
   },
 
@@ -1524,4 +1524,9 @@ export function getInitialSnowDepthAt(x, z, hearthX = 0, hearthZ = 0) {
     return raw * (1 - clearingWeight) + clearingTarget * clearingWeight;
   }
   return raw;
+}
+
+/** 얻은 뒤부터 HUD에 보이는 재료의 보유량. 심재는 2종 합계 */
+export function getMaterialCounts({ resources, rareItems }) {
+  return { scrap: resources.scrap, resin: resources.resin, heartwood: rareItems.charred_core + rareItems.ironwood_core };
 }

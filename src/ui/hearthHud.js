@@ -4,11 +4,11 @@
  * 좌표는 모두 그림을 1000x1000으로 본 값
  */
 
-import { getTopFlameRatio } from '../data/balance.js?v=36';
-import { clearOuterBackground, loadUiImage } from './frameImage.js?v=36';
+import { getTopFlameRatio } from '../data/balance.js?v=37';
+import { clearOuterBackground, loadUiImage } from './frameImage.js?v=37';
 
 const SIZE = 1000;
-const TEXTURE_SIZE = 1000; // 화면 340px, 고해상도 모니터까지 충분한 크기
+const TEXTURE_SIZE = 1000; // SIZE보다 줄이면 화면 확대 때 흐려짐
 
 // 유리관 안쪽 윤곽 (아래쪽 무쇠 이빨은 제외)
 const TUBE_PATH = 'M500 204L505 225L520 242L532 255L538 286L550 280L561 267L571 280L579 300L581 320L577 345L572 362'
@@ -231,8 +231,7 @@ const MARKUP = `
   </g>
   <g data-el="wave" class="hh-wave"><g mask="url(#hh-arc)">${fullImage('lit')}</g></g>
   <circle class="hh-socket" cx="${SOCKET.x}" cy="${SOCKET.y}" r="${SOCKET.r}"/>
-  <text data-el="heatText" class="hh-text hh-heat-text" x="500" y="747"></text>
-  <text data-el="areaText" class="hh-text hh-area-text" x="500" y="803"></text>
+  <text data-el="heatText" class="hh-text hh-heat-text" x="500" y="770"></text>
   <text data-el="waveText" class="hh-text hh-wave-text" x="${SOCKET.x}" y="${SOCKET.y}"></text>`;
 
 export class HearthHud {
@@ -254,7 +253,7 @@ export class HearthHud {
     });
   }
 
-  update({ currentHeat, targetHeat, waveRatio, isWaveReady, isWaveLocked, isOverburn, areaM2 }) {
+  update({ currentHeat, targetHeat, waveRatio, isWaveReady, isWaveLocked, isOverburn }) {
     const now = performance.now();
     const follow = 1 - Math.exp(-0.014 * Math.min(100, now - this.lastAt));
     this.lastAt = now;
@@ -292,7 +291,6 @@ export class HearthHud {
     classList.toggle('is-overburn', isOverburn);
     classList.toggle('is-wave-ready', isWaveReady);
     el.heatText.textContent = `${Math.round(currentHeat * 100)}%`;
-    el.areaText.textContent = `${areaM2.toLocaleString()} m²`;
     el.waveText.textContent = isWaveLocked ? '' : isWaveReady ? 'Q' : `${Math.floor(waveRatio * 100)}%`;
   }
 

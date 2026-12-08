@@ -2,48 +2,39 @@
  * 상단 손그림 HUD 2종: 좌측 자원 바(ui_top_left_hud.png), 중앙 해빙 진행도(ui_top_center_hud.png)
  */
 
-import {
-  getBellowsMeltMultiplier,
-  getHearthStageSpec,
-  getMaxCarryFirewood,
-  getMaxCarryTrunks,
-  getSmolderingLogs,
-} from '../data/balance.js?v=36';
-import { canAffordUpgrade, CURRENCY_LABELS, UPGRADES } from '../data/upgrades.js?v=36';
+import { BALANCE, getMaterialCounts, getMaxCarryFirewood, getMaxCarryTrunks } from '../data/balance.js?v=37';
+import { canAffordUpgrade, UPGRADES } from '../data/upgrades.js?v=37';
 
 const RATE_WINDOW_SEC = 4;
 const RATE_SAMPLE_SEC = 0.25;
+const NOTICE_MS = 4000;
 
-const count = (v) => Math.floor(v || 0).toLocaleString();
-
-/** 지금 켜져 있는 보너스·이벤트 문구 */
-function getActiveEvents({ hearth, world }) {
-  if (hearth.stage >= 5 && !world.escaped && world.gateIceRatio <= 0.12) return ['설산 관문 해빙 완료! 북쪽으로 걸어서 탈출하세요'];
-  const smoldering = getSmolderingLogs(hearth).length > 0;
-  return [
-    hearth.heatWaveTimer > 0 && `폭염 파동 ${hearth.heatWaveTimer.toFixed(1)}s`,
-    hearth.bellowsTimer > 0 && `백열 연소 x${getBellowsMeltMultiplier(hearth.bellowsTimer).toFixed(1)} ${hearth.bellowsTimer.toFixed(1)}s`,
-    smoldering && '장작에 불붙는 중',
-    hearth.igniteTimer > 0 && `점화 ${Math.ceil(hearth.igniteTimer)}s`,
-    hearth.tinderTimer > 0 && `연료 절약 ${Math.ceil(hearth.tinderTimer)}s`,
-    hearth.oakAfterglowTimer > 0 && `참나무 잔열 ${Math.ceil(hearth.oakAfterglowTimer)}s`,
-  ].filter(Boolean);
-}
-
-function getNextGoal(state, { can, def }) {
-  if (!def) return `다음 목표: 북쪽 관문 빙벽 녹이기 ${Math.round((1 - state.world.gateIceRatio) * 100)}%`;
-  if (can) return `강화소에서 ${def.name} 개축 가능!`;
-  const costs = Object.entries(def.costs).map(([k, amt]) => `${CURRENCY_LABELS[k]} ${count(state.resources[k])}/${count(amt)}`);
-  if (def.requiresStones) costs.unshift(`앞마당 돌 ${state.hearth.yardStonesCollected}/${def.requiresStones}`);
-  return `다음 ${def.name}: ${costs.join(' · ')}`;
+/** 1,000부터는 1.2k처럼 짧게. 가진 것보다 많아 보이지 않게 버림 */
+function shortCount(value) {
+  const n = Math.floor(value || 0);
+  if (n < 1000) return `${n}`;
+  const [unit, suffix] = n < 1e6 ? [1e3, 'k'] : [1e6, 'm'];
+  const scaled = n / unit;
+  return `${scaled < 10 ? Math.floor(scaled * 10) / 10 : Math.floor(scaled)}${suffix}`;
 }
 
 export class TopHud {
   constructor() {
+    this.root = document.querySelector('.top-center-hud');
+    this.resources = document.querySelector('.top-resources');
     this.el = {};
     document.querySelectorAll('[data-top]').forEach((node) => { this.el[node.dataset.top] = node; });
     this.fitted = new Map();
     this.samples = [];
+    this.gateNoticed = false;
+  }
+
+  /** 평소 숨겨 둔 아래 칸을 잠깐 펼쳐 알림 */
+  showNotice(text) {
+    this.el.goal.textContent = text;
+    this.root.classList.add('is-notice');
+    clearTimeout(this.noticeTimeout);
+    this.noticeTimeout = setTimeout(() => this.root.classList.remove('is-notice'), NOTICE_MS);
   }
 
   /** 최근 몇 초 동안 녹은 면적의 평균 (m²/s) */
@@ -58,48 +49,51 @@ export class TopHud {
     return span > 0 ? Math.max(0, (first.area - this.samples.at(-1).area) / span) : 0;
   }
 
-  /** 칸보다 글이 길면 무쇠 테두리를 넘지 않게 글자만 줄임. 글이나 칸 너비가 바뀔 때만 다시 잼 */
+  /** 칸보다 내용이 길면 무쇠 테두리를 넘지 않게 줄임. 내용이나 칸 너비가 바뀔 때만 다시 잼 */
   _fit(node) {
-    const key = `${node.textContent}|${node.clientWidth}`;
+    const key = `${node.textContent}|${node.clientWidth}|${node.querySelectorAll('[hidden]').length}`;
     if (this.fitted.get(node) === key) return;
     this.fitted.set(node, key);
     node.style.setProperty('--fit', 1);
     if (node.scrollWidth > node.clientWidth) node.style.setProperty('--fit', (node.clientWidth / node.scrollWidth) * 0.98);
   }
 
-  update(state, { power, radius }, rebuildCheck) {
+  update(state, canRebuild) {
     const { el } = this;
-    const { player: p, resources, hearth, world, upgrades, relics } = state;
+    const { player: p, resources, hearth, world, upgrades, relics, stats } = state;
     const set = (name, text) => { if (el[name].textContent !== text) el[name].textContent = text; };
 
-    // 좌측: 손에 든 원목·토막, 모아 둔 장작
+    // 좌측: 손에 든 원목·토막, 모아 둔 장작, 얻은 적 있는 재료
     const rounds = p.carryRounds?.length || 0;
     const trunks = p.carryTrunks.length;
     const firewood = p.carryFirewood.length;
     set('trunks', `${trunks}`);
     set('rounds', `${rounds}`);
-    set('firewood', count(resources.firewood));
-    let carry = `운반 ${trunks}/${getMaxCarryTrunks(upgrades.haul_capacity, relics)}`;
-    if (rounds > 0) carry = `토막 ${rounds}/1`;
-    else if (firewood > 0) carry = `장작 ${firewood}/${getMaxCarryFirewood(upgrades.haul_capacity, relics)}`;
+    set('firewood', shortCount(resources.firewood));
+    for (const [id, amount] of Object.entries(getMaterialCounts(state))) {
+      set(id, shortCount(amount));
+      el[id].parentElement.hidden = amount < 1 && !stats.foundMaterials.includes(id);
+    }
+    this.resources.classList.toggle('is-crowded', this.resources.querySelectorAll('[hidden]').length < 2);
+
+    let carry = `${trunks}/${getMaxCarryTrunks(upgrades.haul_capacity, relics)}`;
+    if (rounds > 0) carry = `${rounds}/1`;
+    else if (firewood > 0) carry = `${firewood}/${getMaxCarryFirewood(upgrades.haul_capacity, relics)}`;
     set('carry', carry);
     el.carry.classList.toggle('is-held', trunks + rounds + firewood > 0);
-    const hasSteel = hearth.stage >= 4 || resources.steel > 0;
-    set('materials', `고철 ${count(resources.scrap)}${hasSteel ? ` · 강철 ${count(resources.steel)}` : ''} · 송진 ${count(resources.resin)}`);
-    el.forge.classList.toggle('is-ready', rebuildCheck.can || UPGRADES.some((def) => canAffordUpgrade(def, state)));
+    el.forge.classList.toggle('is-ready', canRebuild || UPGRADES.some((def) => canAffordUpgrade(def, state)));
 
-    // 중앙: 단계, 해빙 게이지, 목표
-    set('title', `STAGE ${hearth.stage} · ${getHearthStageSpec(hearth.stage).name}`);
+    // 중앙: 구역, 해빙 게이지
+    set('title', BALANCE.zones[world.unlockedZone - 1].shortName);
     const pct = world.thawRatio * 100;
     el.thawFill.style.width = `${pct.toFixed(2)}%`;
-    set('area', `남은 설원 ${count(Math.round(world.remainingSnowAreaM2 || 0))} m²`);
-    set('pct', `(해빙 ${pct.toFixed(1)}%)`);
-    set('rate', `+${this._getMeltRate(state).toFixed(1)} m²/s`);
+    set('pct', `${pct.toFixed(1)}%`);
+    set('rate', `+${this._getMeltRate(state).toFixed(1)}/s`);
     el.rate.style.setProperty('--heat', `${Math.round(Math.min(1, hearth.currentHeat) * 100)}%`);
-    set('heat', `반경 ${radius.toFixed(1)}m · 화력 ${power.toFixed(1)}`);
-    const events = getActiveEvents(state);
-    set('goal', events.length > 0 ? events.join(' · ') : getNextGoal(state, rebuildCheck));
-    el.goal.classList.toggle('is-event', events.length > 0 || rebuildCheck.can);
+
+    const isGateOpen = hearth.stage >= 5 && !world.escaped && world.gateIceRatio <= 0.12;
+    if (isGateOpen && !this.gateNoticed) this.showNotice('북쪽 관문 열림!');
+    this.gateNoticed = isGateOpen;
 
     document.querySelectorAll('[data-fit]').forEach((node) => this._fit(node));
   }

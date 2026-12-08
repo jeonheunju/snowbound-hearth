@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=36" />
+  <link rel="stylesheet" href="./style.css?v=37" />
   <script type="importmap">
     {
       "imports": {
@@ -38,7 +38,7 @@
   </div>
   <div id="strike-result" class="strike-result" aria-live="polite"></div>
   <div id="world-float-layer" class="world-float-layer" aria-hidden="true"></div>
-  <div id="snow-wall-hint" class="snow-wall-hint">눈이 너무 깊습니다 — 화력을 높여 녹이세요</div>
+  <div id="snow-wall-hint" class="snow-wall-hint">깊은 눈</div>
   <div id="hearth-action-callout" class="hearth-action-callout" aria-live="polite"></div>
 
   <!-- 초기/ESC PointerLock 진입 안내 -->
@@ -50,14 +50,22 @@
   <header class="top-left-hud">
     <img class="ui-frame" data-ui-frame="ui_top_left_hud.png" alt="" />
     <div class="top-resources" data-fit>
-      <span>원목 <b data-top="trunks">0</b></span>
-      <span>토막 <b data-top="rounds">0</b></span>
-      <span>장작 <b data-top="firewood">0</b></span>
-      <span class="is-rare">희귀 <b id="res-rare">0</b></span>
+      <span><img data-ui-frame="icons/icon_trunk.png" alt="원목" /><b data-top="trunks">0</b></span>
+      <span><img data-ui-frame="icons/icon_block.png" alt="토막" /><b data-top="rounds">0</b></span>
+      <span><img data-ui-frame="icons/icon_firewood.png" alt="장작" /><b data-top="firewood">0</b></span>
+      <span hidden><img data-ui-frame="icons/icon_scrap.png" alt="고철" /><b data-top="scrap">0</b></span>
+      <span hidden><img data-ui-frame="icons/icon_resin.png" alt="송진" /><b data-top="resin">0</b></span>
+      <span hidden><img data-ui-frame="icons/icon_heartwood.png" alt="심재" /><b data-top="heartwood">0</b></span>
     </div>
-    <div id="rare-detail" class="rare-detail"></div>
-    <div class="top-carry" data-fit><b data-top="carry"></b> <span data-top="materials"></span></div>
-    <div class="top-forge" data-top="forge" data-fit>[E] 강화소</div>
+    <div class="top-carry" data-fit>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5V4a3 3 0 0 1 6 0v1h1a3 3 0 0 1 3 3v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a3 3 0 0 1 3-3h1zm2 0h2V4a1 1 0 0 0-2 0v1zm-3 6v3h8v-3H6z" /></svg>
+      <b data-top="carry"></b>
+    </div>
+    <div class="top-forge" data-top="forge" data-fit>
+      [Tab]
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4h13v3c-3 0-5 1.5-5 4 0 1.5 1 2.500 3 3v3H6v-3c2-.5 3-1.5 3-3H7C4 11 1.5 9.500 1 6h5V4z" /></svg>
+      <i class="top-forge-dot"></i>
+    </div>
   </header>
 
   <!-- 상단 중앙 손그림 해빙 진행도 HUD -->
@@ -66,8 +74,7 @@
     <div class="top-title" data-top="title" data-fit></div>
     <div class="top-thaw">
       <div class="top-thaw-fill" data-top="thawFill"></div>
-      <div class="top-area" data-fit><span data-top="area"></span> <b data-top="pct"></b></div>
-      <div class="top-rate" data-fit><b data-top="rate"></b> <span data-top="heat"></span></div>
+      <div class="top-rate" data-fit><b data-top="pct"></b> • <span data-top="rate"></span></div>
     </div>
     <div class="top-goal" data-top="goal" data-fit></div>
   </section>
@@ -133,7 +140,7 @@
         <div class="settings-keybinds">
           <strong>조작법 안내</strong>
           <span>[WASD] 이동 · [Shift] 달리기 · [Space] 점프 · [좌클릭] 벌목/채굴/모탕 분할</span>
-          <span>[E] 원목·땔감 들기 / 열원 투입 / 강화소 열기 · [G] 짐 모두 내려놓기 · [Q] 폭염 파동 · [B] 비콘 · [ESC] 일시정지</span>
+          <span>[E] 원목·땔감 들기 / 열원 투입 · [Tab] 강화소 · [G] 짐 모두 내려놓기 · [Q] 폭염 파동 · [B] 비콘 · [ESC] 일시정지</span>
         </div>
         <div class="settings-row">
           <div class="settings-label-group">
@@ -189,6 +196,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=36"></script>
+  <script type="module" src="./src/main.js?v=37"></script>
 </body>
 </html>

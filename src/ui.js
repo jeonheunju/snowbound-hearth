@@ -3,13 +3,11 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md
  */
 
-import { WORLD } from './config.js?v=36';
 import {
   BALANCE,
   getAxePower,
   getSplitPieces,
   getMaxCarryTrunks,
-  isManualSplitForced,
   getMaxCarryFirewood,
   getWalkSpeed,
   getChargeSpec,
@@ -21,7 +19,7 @@ import {
   getAutoWedgePeriod,
   getBellowsMeltMultiplier,
   getHearthHeat,
-} from './data/balance.js?v=36';
+} from './data/balance.js?v=37';
 import {
   UPGRADE_TABS,
   UPGRADES,
@@ -29,11 +27,11 @@ import {
   RELICS,
   getUpgradeCost,
   canAffordUpgrade,
-} from './data/upgrades.js?v=36';
-import { audio } from './audio.js?v=36';
-import { loadUiFrames } from './ui/frameImage.js?v=36';
-import { HearthHud } from './ui/hearthHud.js?v=36';
-import { TopHud } from './ui/topHud.js?v=36';
+} from './data/upgrades.js?v=37';
+import { audio } from './audio.js?v=37';
+import { loadUiFrames } from './ui/frameImage.js?v=37';
+import { HearthHud } from './ui/hearthHud.js?v=37';
+import { TopHud } from './ui/topHud.js?v=37';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
@@ -88,8 +86,6 @@ export class GameUI {
 
   _cacheElements() {
     this.topHud = new TopHud();
-    this.elRareTotal = document.getElementById('res-rare');
-    this.elRareDetail = document.getElementById('rare-detail');
 
     this.elCrosshairDot = document.getElementById('crosshair-dot');
     this.elCrosshairPrompt = document.getElementById('crosshair-prompt');
@@ -498,7 +494,7 @@ export class GameUI {
       this.spawnBanner(`STAGE ${ev.stage} · ${ev.name} 개축 완료!`, true);
       if (this.drawerOpen) this.renderDrawer();
     } else if (ev.type === 'zone_unlocked') {
-      this.spawnBanner(`ZONE ${ev.zone} 해금!`, true);
+      this.topHud.showNotice(`${BALANCE.zones[ev.zone - 1].shortName} 해금!`);
     } else if (ev.type === 'bellows_pumped') {
       if (!ev.triggered && !this.reduceFlash) this.hearthHud.flashHeat(ev.pumpCount);
     } else if (ev.type === 'resin_pop') {
@@ -506,7 +502,7 @@ export class GameUI {
     } else if (ev.type === 'bellows_overburn_start') {
       this.spawnBanner(`백열 연소! ${ev.duration}초간 해빙 속도 ${ev.meltMult.toFixed(1)}배`, true, 3600);
     } else if (ev.type === 'bellows_blocked') {
-      this.showCrosshairFeedback('장작을 넣거나 연료 20% 이상일 때 사용 가능');
+      this.showCrosshairFeedback('연료 부족');
     } else if (ev.type === 'heat_wave_triggered') {
       this.spawnBanner('HEAT WAVE! 폭염 충격파 방출', true);
     } else if (ev.type === 'beacon_placed') {
@@ -813,20 +809,6 @@ export class GameUI {
     const state = this.game.state;
     const p = state.player;
 
-    // 1. 희귀 재료 (나머지 상단 HUD는 topHud)
-    const rareKey = Object.values(state.rareItems).join();
-    if (rareKey !== this._lastRareKey) {
-      this._lastRareKey = rareKey;
-      const items = Object.entries(state.rareItems);
-      this.elRareTotal.textContent = items.reduce((sum, [, count]) => sum + count, 0);
-      this.elRareDetail.innerHTML = items
-        .map(([id, count]) => {
-          const item = BALANCE.rareItems[id];
-          return `<div class="${count > 0 ? '' : 'is-empty'}">${rareItemIcon(id)}<span>${item.name}<em>${item.desc}</em></span><b>${count}</b></div>`;
-        })
-        .join('');
-    }
-
     // 2. 중앙 크로스헤어 & 컨텍스트 프롬프트 + 모탕 작업 모드 안내 + 깊은 눈벽 차단 힌트
     const target = p.targetInfo;
     if (this.elCrosshairDot && this.elCrosshairPrompt) {
@@ -834,18 +816,12 @@ export class GameUI {
       const work = state.blockWork;
       document.body.classList.toggle('is-block-work', work.active);
       if (work.active) {
-        const queued = state.entities.rounds.filter((r) => !r.onBlock
-          && (r.onBlockQueue || Math.hypot(r.x - WORLD.blockPos.x, r.z - WORLD.blockPos.z) <= BALANCE.chop.blockWork.queueRadiusM)).length;
-        const seated = state.entities.rounds.find((r) => r.onBlock);
-        const hpTxt = seated && seated.hp < seated.maxHp ? ` · HP ${Math.ceil(seated.hp)}/${Math.ceil(seated.maxHp)}` : '';
-        this._setPrompt(work.exitTimer > 0
-          ? '토막을 모두 쪼갰습니다'
-          : `${isManualSplitForced(state.automation) ? '' : '[좌클릭] 톡 · '}[좌클릭 길게 눌렀다 떼기] 강타${hpTxt} · 대기 ${queued}개 · [E / ESC] 나가기`);
+        this._setPrompt(work.exitTimer > 0 ? '완료' : '[좌클릭 길게] 강타 [E] 나가기');
         this.elCrosshairPrompt.classList.add('is-visible');
         this.elCrosshairPrompt.classList.remove('is-crit');
       } else if (p.axeStuck) {
         this.elCrosshairDot.classList.add('is-target', 'is-crit');
-        this._setPrompt('[좌클릭 / 마우스 흔들기] 비틀어 뽑기');
+        this._setPrompt('[마우스 흔들기] 뽑기');
         this.elCrosshairPrompt.classList.add('is-visible', 'is-crit');
       } else if (target && target.prompt) {
         this.elCrosshairDot.classList.add('is-target');
@@ -890,13 +866,13 @@ export class GameUI {
     }
     if (this.elActionCallout) {
       if (isOverburn) {
-        this.elActionCallout.textContent = `🔥 백열 연소 중 ${bellowsTimer.toFixed(1)}s — 해빙 속도 ${getBellowsMeltMultiplier(bellowsTimer).toFixed(1)}배`;
+        this.elActionCallout.textContent = `백열 ×${getBellowsMeltMultiplier(bellowsTimer).toFixed(1)} · ${bellowsTimer.toFixed(1)}s`;
         this.elActionCallout.classList.add('is-visible', 'is-wave');
       } else if (feverTimer > 0) {
-        this.elActionCallout.textContent = `🔥 화염 도끼 피버 ${feverTimer.toFixed(1)}s — 타격 +50% · 숯불 장작 1.5x`;
+        this.elActionCallout.textContent = `화염 도끼 · ${feverTimer.toFixed(1)}s`;
         this.elActionCallout.classList.add('is-visible', 'is-wave');
       } else if (heatWaveReady) {
-        this.elActionCallout.textContent = '[Q] 폭염 파동 준비 완료! — 눈벽을 향해 발사하세요';
+        this.elActionCallout.textContent = '[Q] 폭염';
         this.elActionCallout.classList.add('is-visible', 'is-wave');
       } else {
         this.elActionCallout.classList.remove('is-visible', 'is-wave');
@@ -914,7 +890,7 @@ export class GameUI {
       }
     }
 
-    this.topHud.update(state, heat, this.game.canRebuildHearth());
+    this.topHud.update(state, this.game.canRebuildHearth().can);
     this.hearthHud.update({
       currentHeat: state.hearth.currentHeat,
       targetHeat: state.hearth.targetHeat,
@@ -922,7 +898,6 @@ export class GameUI {
       isWaveReady: heatWaveReady,
       isWaveLocked: stage < 2,
       isOverburn,
-      areaM2: Math.max(0, Math.round(state.world.remainingSnowAreaM2 || 0)),
     });
   }
 }

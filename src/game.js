@@ -62,6 +62,7 @@ import {
   getOxygenDevice,
   getPinePopIntervalSec,
   getPinePopWaveGain,
+  getMaterialCounts,
   getSmolderingLogs,
   getTargetHeat,
   stepCurrentHeat,
@@ -76,9 +77,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=36';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=36';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=36';
+} from './data/balance.js?v=37';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=37';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=37';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -317,6 +318,7 @@ export function createInitialState() {
       totalCrits: 0,
       totalSteelSmelted: 0,
       cratesOpened: 0,
+      foundMaterials: [], // 한 번이라도 얻은 재료 (HUD 칸은 얻은 뒤부터 표시)
     },
     prototypeSplitOverride: null,
   };
@@ -1165,7 +1167,6 @@ export class GameController {
 
     const rebuildCheck = this.canRebuildHearth();
     const stageSpec = getHearthStageSpec(this.state.hearth.stage);
-    const smeltRecipe = getSmeltRecipe(this.state.hearth.stage, this.state.relics);
 
     const h = this.state.hearth;
     const canBlast = h.bellowsTimer <= 0 && h.bellowsCooldown <= 0 && isFireRising(h);
@@ -1181,13 +1182,13 @@ export class GameController {
       const device = getOxygenDevice(h.stage);
       const fuelRatio = stageSpec.maxFuel > 0 ? h.currentFuel / stageSpec.maxFuel : 0;
       const hasFuel = fuelRatio >= BALANCE.hearth.bellowsMinFuelRatio;
-      let prompt = `[E] ${device.action}로 화력 올리기 (${h.bellowsPumps}/${BALANCE.hearth.bellowsPumpsToFill})`;
+      let prompt = `[E] ${device.name}`;
       if (h.bellowsTimer > 0) {
-        prompt = `백열 연소 중! (${Math.ceil(h.bellowsTimer)}s · 해빙 ${BALANCE.hearth.bellowsMeltMult.toFixed(1)}x)`;
+        prompt = `백열 ${Math.ceil(h.bellowsTimer)}s`;
       } else if (h.bellowsCooldown > 0) {
-        prompt = `${device.name} 식히는 중 (${Math.ceil(h.bellowsCooldown)}s)`;
+        prompt = `${device.name} ${Math.ceil(h.bellowsCooldown)}s`;
       } else if (!hasFuel && !canBlast) {
-        prompt = `장작을 넣거나 연료가 ${Math.round(BALANCE.hearth.bellowsMinFuelRatio * 100)}% 이상이면 ${device.name} 사용 가능`;
+        prompt = '연료 부족';
       }
       bestTarget = {
         kind: 'bellows',
@@ -1206,21 +1207,21 @@ export class GameController {
           kind: 'hearth',
           id: 'hearth',
           dist: tHearth,
-          prompt: `[E] ${stageSpec.name}에 장작 넣기 (보유 ${p.carryFirewood.length}개)${this._getReadyKindling().map((id) => ` + ${BALANCE.rareItems[id].name}`).join('')}`,
+          prompt: '[E] 화로',
         };
       } else if (rebuildCheck.can) {
         bestTarget = {
           kind: 'hearth_rebuild',
           id: 'hearth',
           dist: tHearth,
-          prompt: `[E] STAGE ${rebuildCheck.def.targetStage} · ${rebuildCheck.def.name} 개축`,
+          prompt: '[E] 개축',
         };
       } else if (this.state.hearth.stage >= 4) {
         bestTarget = {
           kind: 'smelt',
           id: 'hearth',
           dist: tHearth,
-          prompt: `[E] 강철 주괴 제련 (고철 ${smeltRecipe.scrapCost} · 연료 ${smeltRecipe.fuelCost} → 강철 +1)`,
+          prompt: '[E] 제련',
         };
       }
       if (bestTarget) {
@@ -1242,9 +1243,7 @@ export class GameController {
         kind: 'forge_station',
         id: 'forge_station',
         dist: tForge,
-        prompt: this.state.hearth.stage >= 4
-          ? '[E] 강화소 열기 (장비·열원 개축·강철 제련)'
-          : '[E] 강화소 열기 (장비·열원 개축)',
+        prompt: '[E] 강화소',
       };
     }
 
@@ -1265,13 +1264,13 @@ export class GameController {
               kind: 'block_queue',
               id: 'block',
               dist: tBlock,
-              prompt: '[E] 모탕 옆 대기열에 토막 쌓기 (연속 분할 준비)',
+              prompt: '[E] 모탕',
             }
           : {
               kind: 'block',
               id: 'block',
               dist: tBlock,
-              prompt: '[E] 모탕 위에 토막 올리기',
+              prompt: '[E] 모탕',
             };
       }
     } else if (roundOnBlock) {
@@ -1282,18 +1281,12 @@ export class GameController {
       );
       if (tRound < bestScore) {
         bestScore = tRound;
-        const pieces = getBlockStrikePieces('light', 0, this.state.upgrades.axe_power);
-        const hint = isManualSplitForced(this.state.automation)
-          ? '[좌클릭 / E] 모탕 작업 · 길게 눌러 강타'
-          : `[좌클릭] 가볍게 ${pieces}등분 · [E] 작업 자세로 강타`;
         bestTarget = {
           kind: 'round',
           id: roundOnBlock.id,
           onBlock: true,
           dist: tRound,
-          prompt: p.carryTrunks.length > 0
-            ? '원목을 내려놓아야 모탕을 쓸 수 있습니다'
-            : `${hint} (HP ${Math.ceil(roundOnBlock.hp)}/${Math.ceil(roundOnBlock.maxHp)})`,
+          prompt: p.carryTrunks.length > 0 ? '[G] 내려놓기' : '[E] 모탕',
         };
       }
     } else if (p.carryTrunks.length > 0) {
@@ -1308,7 +1301,7 @@ export class GameController {
           kind: 'block_reject',
           id: 'block',
           dist: tBlock,
-          prompt: '긴 원목은 모탕에 올릴 수 없습니다 · 바닥에 내려놓고 도끼로 토막 내세요',
+          prompt: '토막만 가능',
         };
       }
     } else if (this._findQueuedBlockRound()) {
@@ -1323,7 +1316,7 @@ export class GameController {
           kind: 'block_work',
           id: 'block',
           dist: tBlock,
-          prompt: '[E] 작업 자세로 토막 쪼개기',
+          prompt: '[E] 모탕',
         };
       }
     }
@@ -1338,16 +1331,12 @@ export class GameController {
       const t = raySphereHit(ox, oy, oz, dx, dy, dz, r.x, rGy + rSnow * rWall + 0.28, r.z, 0.58, reach);
       if (t < bestScore) {
         bestScore = t;
-        const nearBlock = Math.hypot(r.x - WORLD.blockPos.x, r.z - WORLD.blockPos.z) <= 4.2;
-        const roundPrompt = !blockOccupied && nearBlock
-          ? `[E] 모탕에 토막 올리기 (HP ${Math.ceil(r.hp)}/${Math.ceil(r.maxHp)} · 현장 분할 불가)`
-          : `[E] 토막 들어 모탕으로 옮기기 (HP ${Math.ceil(r.hp)}/${Math.ceil(r.maxHp)} · 현장 분할 불가)`;
         bestTarget = {
           kind: 'round',
           id: r.id,
           onBlock: false,
           dist: t,
-          prompt: roundPrompt,
+          prompt: '[E] 토막',
         };
       }
     }
@@ -1368,17 +1357,14 @@ export class GameController {
       }
       if (minTrT < bestScore) {
         bestScore = minTrT;
-        const trunkCap = getMaxCarryTrunks(this.state.upgrades.haul_capacity, this.state.relics);
-        const { segments, cutHp } = getTrunkCuts(tr);
         const cutIndex = this._getAimedCutIndex(tr);
-        const cutLeft = cutHp - (tr.cutDamage?.[cutIndex] || 0);
         bestTarget = {
           kind: 'trunk',
           id: tr.id,
           cutIndex,
           onBlock: false,
           dist: minTrT,
-          prompt: `[좌클릭] 절단선 자르기 (${segments}토막 · HP ${Math.ceil(cutLeft)}/${Math.ceil(cutHp)}) · [E] 운반 (${p.carryTrunks.length}/${trunkCap})`,
+          prompt: '[좌클릭] 절단 [E] 운반',
         };
       }
     }
@@ -1392,14 +1378,12 @@ export class GameController {
         if (t < bestScore) {
           bestScore = t;
           const spec = getTreeSpeciesSpec(tree.species || 'pine');
-          const label = tree.isGoldenGiant
-            ? '거대 황금 고목'
-            : `${spec.rare ? '[희귀] ' : ''}${(tree.tier >= 2 && spec.tier2Name) || spec.name}`;
+          const label = tree.isGoldenGiant ? '황금 고목' : (tree.tier >= 2 && spec.tier2Name) || spec.name;
           bestTarget = {
             kind: 'tree',
             id: tree.id,
             dist: t,
-            prompt: `[좌클릭] ${label} 벌목 (HP ${Math.ceil(tree.hp)}/${Math.ceil(tree.maxHp)})`,
+            prompt: `[좌클릭] ${label}`,
           };
         }
       } else if (tree.state === 'stump') {
@@ -1407,15 +1391,11 @@ export class GameController {
         const t = raySphereHit(ox, oy, oz, dx, dy, dz, tree.x, tGy + getTreeNotchY(tree) * 0.5, tree.z, 0.46, reach);
         if (t < bestScore) {
           bestScore = t;
-          const spec = getTreeSpeciesSpec(tree.species || 'pine');
-          const label = tree.isGoldenGiant ? '거대 황금 고목' : spec.name;
-          const maxStump = tree.maxStumpHp || getStumpMaxHp(tree.tier, tree.isGoldenGiant, tree.species || 'pine');
-          const curStump = tree.stumpHp ?? maxStump;
           bestTarget = {
             kind: 'stump',
             id: tree.id,
             dist: t,
-            prompt: `[좌클릭] ${label} 그루터기 제거 (HP ${Math.ceil(curStump)}/${Math.ceil(maxStump)})`,
+            prompt: '[좌클릭] 그루터기',
           };
         }
       }
@@ -1429,17 +1409,7 @@ export class GameController {
       const t = raySphereHit(ox, oy, oz, dx, dy, dz, prop.x, prGy + 0.3, prop.z, 0.72, reach);
       if (t < bestScore) {
         bestScore = t;
-        let prompt = '';
-        if (prop.type === 'stone') {
-          prompt = `[좌클릭] 화강암 돌 채굴 (HP ${Math.ceil(prop.hp)}/${Math.ceil(prop.maxHp)})`;
-        } else if (prop.type === 'scrap') {
-          prompt = `[좌클릭] 고철 채굴 (HP ${Math.ceil(prop.hp)}/${Math.ceil(prop.maxHp)})`;
-        } else if (prop.type === 'crate') {
-          prompt = '[E] 생존 보급상자 열기 (유물 3택)';
-        } else {
-          const blastR = (6.0 + mods.canisterRadiusBonus).toFixed(1);
-          prompt = `[좌클릭] 매몰 가스통 기폭! (반경 ${blastR}m 폭파)`;
-        }
+        const prompt = { stone: '[좌클릭] 돌', scrap: '[좌클릭] 고철', crate: '[E] 보급상자' }[prop.type] || '[좌클릭] 가스통';
         bestTarget = {
           kind: 'prop',
           propType: prop.type,
@@ -1458,16 +1428,14 @@ export class GameController {
           kind: 'block',
           id: 'block',
           dist: 0,
-          prompt: '[E] 모탕 위에 토막 올리기',
+          prompt: '[E] 모탕',
         };
       } else {
         bestTarget = {
           kind: 'drop_hint',
           id: null,
           dist: 0,
-          prompt: p.carryTrunks.length > 0
-            ? `[E / G] 원목 ${p.carryTrunks.length}개 앞에 내려놓기`
-            : `[E / G] 토막 ${p.carryRounds.length}개 앞에 내려놓기`,
+          prompt: '[E] 내려놓기',
         };
       }
     }
@@ -3657,6 +3625,11 @@ export class GameController {
         }
       }
       this.events.push({ type: 'zone_unlocked', zone });
+    }
+
+    const { foundMaterials } = this.state.stats;
+    for (const [id, amount] of Object.entries(getMaterialCounts(this.state))) {
+      if (amount > 0 && !foundMaterials.includes(id)) foundMaterials.push(id);
     }
 
     // 7. 크로스헤어 레이캐스트 업데이트

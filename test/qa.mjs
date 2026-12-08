@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=36';
+import { GameController } from '../src/game.js?v=37';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -55,9 +55,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=36';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=36';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=36';
+} from '../src/data/balance.js?v=37';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=37';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=37';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -351,7 +351,7 @@ function runQA() {
   st.player.z = WORLD.hearthPos.z + 1.0;
   lookAt(game, WORLD.hearthPos.x, WORLD.hearthPos.z, 0.6);
   const s1Target = game.updateTargetRaycast();
-  assert.ok(s1Target?.prompt.includes('작은 모닥불에 장작 넣기'), `Stage 1 prompt dynamic check: ${s1Target?.prompt}`);
+  assert.ok(s1Target?.prompt === '[E] 화로', `Stage 1 prompt dynamic check: ${s1Target?.prompt}`);
 
   const fuelBefore = st.hearth.currentFuel;
   const fwBefore = st.resources.firewood;
@@ -366,7 +366,7 @@ function runQA() {
   assert.ok(game.rebuildHearth(), 'Rebuilt to Stage 2 Stone Hearth');
   st.player.carryFirewood.push({ tier: 1, fuel: 4, isCrit: false, isGolden: false });
   const s2Target = game.updateTargetRaycast();
-  assert.ok(s2Target?.prompt.includes('돌 화덕에 장작 넣기'), `Stage 2 prompt dynamic check: ${s2Target?.prompt}`);
+  assert.ok(s2Target?.prompt === '[E] 화로', `Stage 2 prompt dynamic check: ${s2Target?.prompt}`);
 
   // 7. 해빙 진행 검증
   const thawBefore = st.world.thawRatio;
@@ -627,7 +627,7 @@ function runQA() {
   const trkGy = getGroundElevation(groundTrunkX, groundTrunkZ);
   lookAt(game, groundTrunkX, groundTrunkZ, trkGy + 0.3);
   const trunkRay = game.updateTargetRaycast();
-  assert.ok(trunkRay?.prompt.includes('HP 8/8'), `Trunk prompt displays aimed cut HP (24 HP / 3 cuts): ${trunkRay?.prompt}`);
+  assert.ok(trunkRay?.prompt === '[좌클릭] 절단 [E] 운반', `Trunk prompt: ${trunkRay?.prompt}`);
 
   game.state.player.carryFirewood.push({ tier: 1, fuel: 4, isCrit: false, isGolden: false });
   game.state.player.x = WORLD.hearthPos.x + 1.4;
@@ -650,7 +650,7 @@ function runQA() {
   game.state.player.z = stone0.z + 1.25;
   lookAt(game, stone0.x, stone0.z, stGy + 0.3);
   const stoneRay = game.updateTargetRaycast();
-  assert.ok(stoneRay?.prompt.includes('화강암 돌 채굴 (HP'), `Stone prompt shows axe mining HP: ${stoneRay?.prompt}`);
+  assert.ok(stoneRay?.prompt === '[좌클릭] 돌', `Stone prompt: ${stoneRay?.prompt}`);
   assert.equal(game.performInteract(), null, 'Stone cannot be picked up directly with [E]');
   for (let i = 0; i < 6 && !stone0.collected; i++) {
     swingAndImpact(game);
@@ -666,7 +666,7 @@ function runQA() {
   lookAt(game, WORLD.anvilPos.x, WORLD.anvilPos.z, fGy + 0.95);
   const s1ForgeRay = game.updateTargetRaycast();
   assert.equal(s1ForgeRay?.kind, 'forge_station', 'Stage 1 Forge Station reachable and interactive');
-  assert.ok(s1ForgeRay?.prompt.includes('[E] 강화소 열기'), `Forge prompt check: ${s1ForgeRay?.prompt}`);
+  assert.ok(s1ForgeRay?.prompt === '[E] 강화소', `Forge prompt check: ${s1ForgeRay?.prompt}`);
   assert.equal(game.performInteract()?.action, 'open_forge_modal');
 
   assert.ok(game.state.world.totalSnowAreaM2 > 0, `Total snow area calculated (${game.state.world.totalSnowAreaM2.toFixed(1)} m2)`);
@@ -1432,7 +1432,7 @@ function runQA() {
   game.state.player.pitch = Math.atan2((bGy + 0.58) - pEye, 1.5);
   const bHit = game.updateTargetRaycast();
   assert.equal(bHit?.kind, 'bellows', 'Aiming at left-side bellows selects bellows target');
-  assert.ok(bHit?.prompt.includes('(0/6)'), 'Initial bellows prompt shows (0/6)');
+  assert.equal(bHit?.prompt, '[E] 풀무');
 
   game.consumeEvents();
   const pump1 = game.performInteract();
