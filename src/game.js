@@ -46,10 +46,18 @@ import {
   getFuelPerPiece,
   getResinDrop,
   getHearthStageSpec,
-  getTotalHeatPower,
   getTotalHeatRadius,
   getSnowMeltRateAtDistance,
   getBellowsMeltMultiplier,
+  getCombustionModifiers,
+  getHearthHeat,
+  getLogBurnSec,
+  getLogIgniteSec,
+  getOxygenDevice,
+  getPinePopIntervalSec,
+  getPinePopWaveGain,
+  getSmolderingLogs,
+  getWoodTraits,
   getFuelBurnRate,
   getOverdriveGainPerPiece,
   getBeaconRadius,
@@ -57,13 +65,28 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=21';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=21';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=21';
+} from './data/balance.js?v=22';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=22';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=22';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
 const CURRENT_SAVE_VERSION = 3;
+
+/** 들고 있던 장작을 수종별로 번갈아 섞음 (수종 안에서는 원래 순서 유지) */
+function mixFirewoodBySpecies(pieces) {
+  const groups = new Map();
+  for (const piece of pieces) {
+    const key = piece.species || 'pine';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(piece);
+  }
+  const mixed = [];
+  for (let i = 0; mixed.length < pieces.length; i++) {
+    for (const group of groups.values()) if (i < group.length) mixed.push(group[i]);
+  }
+  return mixed;
+}
 
 const SAVE_MIGRATIONS = Object.freeze({
   1: (payload) => {
@@ -200,6 +223,11 @@ export function createInitialState() {
       bellowsAnimTimer: 0,
       igniteTimer: 0,        // 자작나무 껍질 점화 부스트
       tinderTimer: 0,        // 마른 불쏘시개 연소 효율 부스트
+      logs: [],              // 화구 속 장작 { id, species, fuel, ignite, igniteSec, burn, age }, 배열 순서 = 적재 슬롯
+      speciesQueue: [],      // 자리가 나면 올라갈 장작의 수종
+      pinePopCharge: 0,
+      resinSurgeTimer: 0,
+      oakAfterglowTimer: 0,
       yardStonesCollected: 0,
       radiusClearedRatio: 0,
       beacons: [],
@@ -1086,30 +1114,37 @@ export class GameController {
       hRadius, 1.9, reach
     );
     const bellowsPos = this.getBellowsWorldPos();
-    const tBellows = this.state.hearth.stage >= 2
-      ? raySphereHit(ox, oy, oz, dx, dy, dz, bellowsPos.x, bellowsPos.y + 0.58, bellowsPos.z, 0.65, reach)
-      : Infinity;
+    const tBellows = raySphereHit(ox, oy, oz, dx, dy, dz, bellowsPos.x, bellowsPos.y + 0.58, bellowsPos.z, 0.65, reach);
 
     const rebuildCheck = this.canRebuildHearth();
     const stageSpec = getHearthStageSpec(this.state.hearth.stage);
     const smeltRecipe = getSmeltRecipe(this.state.hearth.stage, this.state.relics);
 
-    if (tBellows < Infinity && (tBellows <= tHearth || (p.carryFirewood.length === 0 && !rebuildCheck.can && this.state.hearth.stage < 4))) {
-      const h = this.state.hearth;
+    const h = this.state.hearth;
+    const canBlast = h.bellowsTimer <= 0 && h.bellowsCooldown <= 0 && getSmolderingLogs(h).length > 0;
+    const aimsAtDevice = tBellows < Infinity
+      && (tBellows <= tHearth || (p.carryFirewood.length === 0 && !rebuildCheck.can && h.stage < 4));
+    // 장작을 넣은 직후에는 화구를 보던 그대로 [E]를 한 번 더 눌러도 장치가 작동함
+    const blastFromHearth = canBlast && tHearth < Infinity && p.carryFirewood.length === 0;
+    if (aimsAtDevice || blastFromHearth) {
+      const device = getOxygenDevice(h.stage);
       const fuelRatio = stageSpec.maxFuel > 0 ? h.currentFuel / stageSpec.maxFuel : 0;
-      let prompt = `[E] 풀무질로 화력 증폭 (${h.bellowsPumps}/${BALANCE.hearth.bellowsRequiredPumps})`;
-      if (h.bellowsTimer > 0) {
-        prompt = `백열 연소 가동 중! (${Math.ceil(h.bellowsTimer)}s · 해빙 ${BALANCE.hearth.bellowsMeltMult.toFixed(1)}x)`;
+      const hasFuel = fuelRatio >= BALANCE.hearth.bellowsMinFuelRatio;
+      let prompt = `[E] ${device.action}로 화력 증폭 (${h.bellowsPumps}/${BALANCE.hearth.bellowsRequiredPumps})`;
+      if (canBlast) {
+        prompt = `[E] ${device.action} → 완전 연소!`;
+      } else if (h.bellowsTimer > 0) {
+        prompt = `완전 연소 중! (${Math.ceil(h.bellowsTimer)}s · 해빙 ${BALANCE.hearth.bellowsMeltMult.toFixed(1)}x)`;
       } else if (h.bellowsCooldown > 0) {
-        prompt = `풀무 냉각 중 (${Math.ceil(h.bellowsCooldown)}s)`;
-      } else if (fuelRatio < BALANCE.hearth.bellowsMinFuelRatio) {
-        prompt = `풀무질 불가 (연료 ${Math.round(BALANCE.hearth.bellowsMinFuelRatio * 100)}% 이상 필요)`;
+        prompt = `${device.name} 식히는 중 (${Math.ceil(h.bellowsCooldown)}s)`;
+      } else if (!hasFuel) {
+        prompt = `장작을 넣거나 연료가 ${Math.round(BALANCE.hearth.bellowsMinFuelRatio * 100)}% 이상이면 ${device.name} 사용 가능`;
       }
       bestTarget = {
         kind: 'bellows',
         id: 'bellows',
-        dist: tBellows,
-        critReady: h.bellowsTimer > 0 || (h.bellowsCooldown <= 0 && fuelRatio >= BALANCE.hearth.bellowsMinFuelRatio),
+        dist: Math.min(tBellows, tHearth),
+        critReady: canBlast || h.bellowsTimer > 0 || (h.bellowsCooldown <= 0 && hasFuel),
         prompt,
       };
       p.targetInfo = bestTarget;
@@ -2450,16 +2485,20 @@ export class GameController {
 
   getHearthFeedTarget(stage = this.state.hearth.stage) {
     const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
-    if (stage === 3) {
-      return { x: WORLD.hearthPos.x + 0.32, y: hGy + 0.76, z: WORLD.hearthPos.z + 0.74, arc: 0.55 };
-    }
-    if (stage === 4) {
-      return { x: WORLD.hearthPos.x + 0.45, y: hGy + 0.65, z: WORLD.hearthPos.z + 1.02, arc: 0.55 };
-    }
-    if (stage >= 5) {
-      return { x: WORLD.hearthPos.x + 0.32, y: hGy + 0.65, z: WORLD.hearthPos.z + 1.12, arc: 0.55 };
-    }
+    if (stage === 3) return { x: WORLD.hearthPos.x, y: hGy + 1.0, z: WORLD.hearthPos.z + 0.5, arc: 0.3 };
+    if (stage === 4) return { x: WORLD.hearthPos.x, y: hGy + 1.4, z: WORLD.hearthPos.z + 0.1, arc: 0.6 };
+    if (stage >= 5) return { x: WORLD.hearthPos.x, y: hGy + 0.85, z: WORLD.hearthPos.z + 0.95, arc: 0.4 };
     return { x: WORLD.hearthPos.x, y: hGy + 0.36, z: WORLD.hearthPos.z, arc: 1.22 };
+  }
+
+  _openFirebox(throwSec) {
+    const { hearth } = this.state;
+    hearth.fireboxDoorTimer = Math.max(
+      hearth.fireboxDoorTimer || 0,
+      BALANCE.hearth.fireboxDoorOpenMinSec,
+      throwSec + BALANCE.hearth.fireboxDoorHoldSec
+    );
+    hearth.fireboxWasOpen = true;
   }
 
   /**
@@ -2483,15 +2522,9 @@ export class GameController {
 
     // 1. 열원에 들고 있는 땔감 던져 넣기 (화구 문 열림 + 화구 정중앙 포물선 연속 투척)
     if (target && target.kind === 'hearth' && p.carryFirewood.length > 0) {
-      const batch = p.carryFirewood.splice(0, p.carryFirewood.length);
+      const batch = mixFirewoodBySpecies(p.carryFirewood.splice(0, p.carryFirewood.length));
       const feedTarget = this.getHearthFeedTarget(this.state.hearth.stage);
-      const totalThrowDur = batch.length * BALANCE.hearth.tossIntervalSec + 0.45;
-      this.state.hearth.fireboxDoorTimer = Math.max(
-        this.state.hearth.fireboxDoorTimer || 0,
-        BALANCE.hearth.fireboxDoorOpenMinSec,
-        totalThrowDur
-      );
-      this.state.hearth.fireboxWasOpen = true;
+      this._openFirebox(batch.length * BALANCE.hearth.tossIntervalSec + 0.28);
       this._useKindling();
 
       batch.forEach((piece, idx) => {
@@ -2509,6 +2542,7 @@ export class GameController {
           rotZ: 0,
           pieceCount: 4,
           tier: piece.tier,
+          species: piece.species,
           fuel: piece.fuel,
           isCrit: piece.isCrit,
           isGolden: piece.isGolden,
@@ -2530,7 +2564,7 @@ export class GameController {
       return { action: 'feed_hearth', count: batch.length };
     }
 
-    // 1-0. Stage 2+ 난로 풀무질 (3회 펌핑 -> 10초 백열 연소, 해빙 2.0x)
+    // 1-0. 산소 공급 장치 (착화 대기 중이면 즉시, 아니면 3회 조작 -> 10초 완전 연소, 해빙 2.0x)
     if (target && target.kind === 'bellows') {
       return this.pumpBellows();
     }
@@ -2710,6 +2744,7 @@ export class GameController {
           this.state.entities.woodPieces.splice(i, 1);
           p.carryFirewood.push({
             tier: wp.tier,
+            species: wp.species,
             fuel: wp.fuel,
             isCrit: wp.isCrit,
             isGolden: wp.isGolden,
@@ -2754,7 +2789,9 @@ export class GameController {
     const fuelGain = piece.fuel;
     const firewoodGain = Math.max(1, Math.round(fuelGain));
 
-    this.state.hearth.currentFuel = Math.min(spec.maxFuel, this.state.hearth.currentFuel + fuelGain);
+    const fuelBefore = this.state.hearth.currentFuel;
+    this.state.hearth.currentFuel = Math.min(spec.maxFuel, fuelBefore + fuelGain);
+    this._stackFirewood(piece.species || 'pine', this.state.hearth.currentFuel - fuelBefore);
     this.state.hearth.stokePulseTimer = BALANCE.hearth.stokePulseDurationSec;
     this.state.resources.firewood += firewoodGain;
     this.state.stats.totalFirewoodEarned += firewoodGain;
@@ -2766,6 +2803,7 @@ export class GameController {
 
     this.events.push({
       type: 'piece_stoked',
+      species: piece.species || 'pine',
       isCrit: piece.isCrit,
       firewoodGain,
       fuelAdded: fuelGain,
@@ -2775,8 +2813,85 @@ export class GameController {
     });
   }
 
+  /** 화구에 장작 하나를 쌓음. 자리가 없으면 연료는 착화 중인 장작에 얹고 수종만 대기열로 */
+  _stackFirewood(species, fuel) {
+    const { hearth } = this.state;
+    if (hearth.logs.length < BALANCE.combustion.maxLogs) {
+      this._addFireLog(species, fuel, false);
+      return;
+    }
+    const smoldering = getSmolderingLogs(hearth).pop();
+    if (smoldering) {
+      // 이미 나오고 있던 화력이 줄지 않도록, 얹은 연료만큼만 앞으로 더 오르게 함
+      const pending = smoldering.fuel * (1 - smoldering.ignite) + fuel;
+      smoldering.fuel = pending / (1 - smoldering.ignite);
+    }
+    if (hearth.speciesQueue.length < BALANCE.combustion.maxQueue) hearth.speciesQueue.push(species);
+  }
+
+  _addFireLog(species, fuel, onHotBed) {
+    const log = {
+      id: this.nextEntityId++,
+      species,
+      fuel,
+      ignite: 0,
+      igniteSec: getLogIgniteSec(species, onHotBed),
+      burn: 0,
+      age: 0,
+    };
+    this.state.hearth.logs.push(log);
+    if (this.state.hearth.bellowsTimer > 0) this._igniteLog(log); // 완전 연소 중에는 넣자마자 붙음
+  }
+
+  _igniteLog(log) {
+    log.ignite = 1;
+    log.burn = BALANCE.combustion.phases.smolder;
+  }
+
+  /** 장작의 착화·연소·소멸과 수종 특성 */
+  _updateFireLogs(dt) {
+    const { hearth } = this.state;
+    const { maxLogs, phases, traits } = BALANCE.combustion;
+    hearth.resinSurgeTimer = Math.max(0, hearth.resinSurgeTimer - dt);
+    hearth.oakAfterglowTimer = Math.max(0, hearth.oakAfterglowTimer - dt);
+
+    for (let i = hearth.logs.length - 1; i >= 0; i--) {
+      const log = hearth.logs[i];
+      log.age += dt;
+      if (log.ignite < 1) {
+        log.ignite = Math.min(1, log.ignite + dt / log.igniteSec);
+        log.burn = phases.smolder * log.ignite;
+        continue;
+      }
+      log.burn += ((1 - phases.smolder) * dt) / getLogBurnSec(log.species);
+      if (log.burn < 1) continue;
+      hearth.oakAfterglowTimer = Math.max(hearth.oakAfterglowTimer, getWoodTraits(log.species).afterglowSec || 0);
+      // 맨 위 장작이 빈자리로 내려앉음
+      const top = hearth.logs.pop();
+      if (top !== log) hearth.logs[i] = top;
+    }
+    while (hearth.logs.length < maxLogs && hearth.speciesQueue.length > 0) {
+      this._addFireLog(hearth.speciesQueue.shift(), 0, true);
+    }
+
+    const burningPine = hearth.logs.filter((l) => l.species === 'pine' && l.ignite >= 1 && l.burn < phases.ember).length;
+    if (burningPine === 0) return;
+    hearth.pinePopCharge += dt / getPinePopIntervalSec(burningPine);
+    if (hearth.pinePopCharge < 1) return;
+    hearth.pinePopCharge = (Math.random() - 0.5) * traits.pine.popJitter;
+    hearth.resinSurgeTimer = traits.pine.surgeSec;
+    const deviceCut = Math.min(hearth.bellowsCooldown, traits.pine.basePopCdReduce);
+    hearth.bellowsCooldown -= deviceCut;
+    let waveGain = 0;
+    if (hearth.stage >= 2 && hearth.heatWaveTimer <= 0) {
+      waveGain = Math.min(100 - hearth.overdriveGauge, getPinePopWaveGain());
+      hearth.overdriveGauge += waveGain;
+    }
+    this.events.push({ type: 'resin_pop', deviceCut, waveGain });
+  }
+
   /**
-   * Stage 2+ 난로 옆 3D 풀무 월드 좌표 반환
+   * 열원 옆 산소 공급 장치의 월드 좌표
    */
   getBellowsWorldPos() {
     const off = WORLD.bellowsOffset || { x: -1.38, z: 0.38 };
@@ -2786,13 +2901,11 @@ export class GameController {
   }
 
   /**
-   * [E] 풀무질 실행: Stage 2+ & 연료 20% 이상 & 쿨다운 0 시 3회 펌핑 -> 10초 백열 연소(해빙 2.0x, 쿨타임 25초)
+   * [E] 산소 공급: 10초 완전 연소(해빙 2.0x, 쿨타임 25초).
+   * 착화 대기 장작이 있으면 한 번에 발동하고 전부 불이 붙음. 없으면 연료 20% 이상에서 3회 조작
    */
   pumpBellows() {
     const hearth = this.state.hearth;
-    if (hearth.stage < 2) {
-      return { ok: false, action: 'bellows_blocked', reason: 'stage_locked' };
-    }
     if (hearth.bellowsTimer > 0) {
       return { ok: false, action: 'bellows_blocked', reason: 'active', remaining: hearth.bellowsTimer };
     }
@@ -2801,7 +2914,8 @@ export class GameController {
     }
     const spec = getHearthStageSpec(hearth.stage);
     const fuelRatio = spec.maxFuel > 0 ? hearth.currentFuel / spec.maxFuel : 0;
-    if (fuelRatio < BALANCE.hearth.bellowsMinFuelRatio) {
+    const smoldering = getSmolderingLogs(hearth);
+    if (smoldering.length === 0 && fuelRatio < BALANCE.hearth.bellowsMinFuelRatio) {
       this.events.push({ type: 'bellows_blocked', reason: 'low_fuel', minRatio: BALANCE.hearth.bellowsMinFuelRatio });
       return { ok: false, action: 'bellows_blocked', reason: 'low_fuel' };
     }
@@ -2809,13 +2923,16 @@ export class GameController {
     hearth.bellowsPumps = (hearth.bellowsPumps || 0) + 1;
     hearth.bellowsAnimTimer = BALANCE.hearth.bellowsPumpAnimSec;
     const bPos = this.getBellowsWorldPos();
+    const device = getOxygenDevice(hearth.stage).id;
 
-    if (hearth.bellowsPumps >= BALANCE.hearth.bellowsRequiredPumps) {
+    if (smoldering.length > 0 || hearth.bellowsPumps >= BALANCE.hearth.bellowsRequiredPumps) {
       hearth.bellowsPumps = 0;
+      smoldering.forEach((log) => this._igniteLog(log));
       hearth.bellowsTimer = BALANCE.hearth.bellowsDurationSec;
       hearth.bellowsCooldown = BALANCE.hearth.bellowsCooldownSec;
       this.events.push({
         type: 'bellows_pumped',
+        device,
         pumpCount: BALANCE.hearth.bellowsRequiredPumps,
         triggered: true,
         x: bPos.x,
@@ -2824,6 +2941,7 @@ export class GameController {
       });
       this.events.push({
         type: 'bellows_overburn_start',
+        ignited: smoldering.length,
         duration: BALANCE.hearth.bellowsDurationSec,
         meltMult: BALANCE.hearth.bellowsMeltMult,
         cooldown: BALANCE.hearth.bellowsCooldownSec,
@@ -2841,6 +2959,7 @@ export class GameController {
 
     this.events.push({
       type: 'bellows_pumped',
+      device,
       pumpCount: hearth.bellowsPumps,
       triggered: false,
       x: bPos.x,
@@ -2872,8 +2991,8 @@ export class GameController {
     hearth.heatWaveDirAngle = dirAngle;
     this.state.player.flameAxeFeverTimer = BALANCE.hearth.feverDurationSec;
 
-    const pTotal = getTotalHeatPower(hearth.stage, this.state.upgrades.heat_output, hearth.currentFuel, this.state.relics);
-    const rTotal = getTotalHeatRadius(hearth.stage, this.state.upgrades.heat_radius, true, hearth.currentFuel);
+    const { power: pTotal, fuel: heatFuel } = getHearthHeat(this.state);
+    const rTotal = getTotalHeatRadius(hearth.stage, this.state.upgrades.heat_radius, true, heatFuel);
     this.snowGrid.applyDirectionalPulse(WORLD.hearthPos.x, WORLD.hearthPos.z, dirAngle, rTotal * 1.15, pTotal * 4.2);
 
     // 폭염 파동 부채꼴 내부 매몰 가스통 자동 기폭
@@ -3260,6 +3379,7 @@ export class GameController {
           if (p.carryFirewood.length < firewoodCap) {
             p.carryFirewood.push({
               tier: wp.tier,
+              species: wp.species,
               fuel: wp.fuel,
               isCrit: wp.isCrit,
               isGolden: wp.isGolden,
@@ -3402,7 +3522,8 @@ export class GameController {
     }
     const stageSpec = getHearthStageSpec(hearth.stage);
     const kindlingMods = getKindlingModifiers(hearth);
-    hearth.currentFuel = Math.max(0, hearth.currentFuel - getFuelBurnRate(hearth.stage) * kindlingMods.burnMult * clampedDt);
+    hearth.currentFuel = Math.max(0, hearth.currentFuel - getFuelBurnRate(hearth.stage) * kindlingMods.burnMult * getCombustionModifiers(hearth).decayMult * clampedDt);
+    this._updateFireLogs(clampedDt);
     hearth.igniteTimer = Math.max(0, hearth.igniteTimer - clampedDt);
     hearth.tinderTimer = Math.max(0, hearth.tinderTimer - clampedDt);
 
@@ -3445,18 +3566,14 @@ export class GameController {
           wp.tossStartX = wp.x;
           wp.tossStartY = wp.y;
           wp.tossStartZ = wp.z;
+          const feed = this.getHearthFeedTarget();
+          Object.assign(wp, { targetX: feed.x, targetY: feed.y, targetZ: feed.z, arcHeight: 0.95 });
+          this._openFirebox(0.28);
         }
       }
     }
 
-    const pTotal = getTotalHeatPower(hearth.stage, this.state.upgrades.heat_output, hearth.currentFuel, this.state.relics);
-    const rTotal = getTotalHeatRadius(
-      hearth.stage,
-      this.state.upgrades.heat_radius,
-      isWaveActive,
-      hearth.currentFuel,
-      hearth.stokePulseTimer
-    );
+    const { power: pTotal, radius: rTotal } = getHearthHeat(this.state);
     const waveMult = isWaveActive ? stageSpec.waveMult : 1.0;
     const bellowsMult = getBellowsMeltMultiplier(hearth.bellowsTimer) * kindlingMods.meltMult;
 
@@ -3649,7 +3766,7 @@ export class GameController {
         }
       }
       // 불러온 엔티티와 새로 생기는 엔티티의 id가 겹치지 않게 함
-      const savedIds = Object.values(this.state.entities).flat().map((e) => e.id || 0);
+      const savedIds = [...Object.values(this.state.entities).flat(), ...this.state.hearth.logs].map((e) => e.id || 0);
       this.nextEntityId = Math.max(this.nextEntityId, ...savedIds.map((id) => id + 1));
       const templateTrees = createInitialEntities(this.state.world.unlockedZone).trees;
       // 희귀 수종이 없던 시절의 세이브에는 희귀 나무를 새로 심음

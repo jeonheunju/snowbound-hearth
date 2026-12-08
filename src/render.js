@@ -5,13 +5,16 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=21';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=22';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
+  getHearthHeat,
   getHearthStageSpec,
-  getTotalHeatRadius,
+  getOxygenDevice,
+  getSmolderingLogs,
+  getWoodTraits,
   getAxeVisualTier,
   getAxeSwingProfile,
   getImpactHitstopSec,
@@ -20,7 +23,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=21';
+} from './data/balance.js?v=22';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -86,6 +89,47 @@ const SPECIES_CHIPS = {
   charred: [PALETTE.charredBark, 0x2c241e, 0x3d342d],
   ironwood: [PALETTE.ironwoodBark, 0x8ba3b8, PALETTE.frostCrystal],
 };
+
+// 열원 단계별 화구: 잉걸불 층 위치·크기, 장작 크기, 불기둥이 솟는 곳 (모두 hearthRoot 기준)
+const FIREBOX_LAYOUT = {
+  1: { bed: [0, 0, 0], bedScale: [1, 1, 1], logScale: 1, top: [0, 0.35, 0] },
+  2: { bed: [0, 0.04, 0], bedScale: [1.7, 1, 1.7], logScale: 1.12, top: [0, 0.4, 0] },
+  3: { bed: [0, 0.71, 0.3], bedScale: [0.68, 0.55, 0.68], logScale: 0.64, top: [0, 2.86, 0] },
+  4: { bed: [0, 1.08, 0], bedScale: [1.12, 0.8, 1.12], logScale: 0.92, top: [0, 1.3, 0] },
+  5: { bed: [0, 0.36, 0.62], bedScale: [1.35, 0.8, 1.5], logScale: 1.05, top: [0, 4.5, 0] },
+};
+const LOG_LENGTH = 0.62;
+const LOG_THICK = 0.13;
+
+/** 장작 i번째 슬롯의 위치와 방향(장작 축). 1단계는 원뿔형, 나머지는 층층이 교차 */
+function getFireLogSlot(stage, i) {
+  const layout = FIREBOX_LAYOUT[stage];
+  const s = layout.logScale;
+  if (stage === 1) {
+    const ang = i * 2.4; // 황금각: 몇 개만 있어도 사방에 고르게 섬
+    const lean = 0.62 + (i % 3) * 0.07;
+    const r = 0.21 + (i % 3) * 0.035;
+    return {
+      pos: [Math.cos(ang) * r, 0.31, Math.sin(ang) * r],
+      axis: [-Math.cos(ang) * Math.sin(lean), Math.cos(lean), -Math.sin(ang) * Math.sin(lean)],
+    };
+  }
+  const perLayer = stage === 5 ? 4 : 3;
+  const layer = Math.floor(i / perLayer);
+  const k = [0, -1, 1, 2][i % perLayer] - (perLayer === 4 ? 0.5 : 0);
+  const gap = (stage === 5 ? 0.2 : 0.17) * s;
+  // 정면에서 길이가 보이도록 첫 층은 가로로 눕힘
+  const a = (layer % 2 === 0 ? 0 : Math.PI * 0.5) + Math.sin(i * 12.9) * 0.14 + (stage === 3 ? 0 : 0.25);
+  const dir = [Math.cos(a), Math.sin(a)];
+  return {
+    pos: [
+      layout.bed[0] - dir[1] * k * gap,
+      layout.bed[1] + 0.12 * layout.bedScale[1] + LOG_THICK * s * (0.5 + layer * 0.92),
+      layout.bed[2] + dir[0] * k * gap,
+    ],
+    axis: [dir[0], Math.sin(i * 7.3) * 0.06, dir[1]],
+  };
+}
 
 export class GameRenderer {
   constructor(canvas, game) {
@@ -163,12 +207,20 @@ export class GameRenderer {
     this._projVec = new THREE.Vector3();
     this._tmpVec = new THREE.Vector3();
     this._overburnBlend = 0;
+    this._rareFireBlend = 0;
     this._overburnFlameBlue = new THREE.Color(0xdcf4ff);
     this._overburnFlameGold = new THREE.Color(0xfff6b8);
     this._overburnLightCol = new THREE.Color(0xe6f6ff);
     this._hearthLightBaseCol = new THREE.Color(PALETTE.hearthPointLight);
     this._tmpColA = new THREE.Color();
     this._sharedResources = new Set();
+    this.fireboxLiningMats = [];
+    this.smolderSmokeAccum = 0;
+    this.valveSteamAccum = 0;
+    this.oxygenOpen = 0;
+    this._logCol = new THREE.Color();
+    this._logUp = new THREE.Vector3(0, 1, 0);
+    this._logAxis = new THREE.Vector3();
     this.hearthGlbLoaded = {};
     this.hearthGlbEmissiveMats = {};
     this.axeGlbLoaded = {};
@@ -726,11 +778,10 @@ export class GameRenderer {
 
     const s1 = new THREE.Group();
     for (let i = 0; i < 6; i++) {
-      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.15, 6), charWoodMat);
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.5, 6), charWoodMat);
       const ang = (i / 6) * Math.PI * 2;
-      stick.position.set(Math.cos(ang) * 0.22, 0.18, Math.sin(ang) * 0.22);
-      stick.rotation.z = 0.95;
-      stick.rotation.y = ang;
+      stick.position.set(Math.cos(ang) * 0.4, 0.07, Math.sin(ang) * 0.4);
+      stick.rotation.set(0, -ang, 1.42);
       stick.castShadow = true;
       s1.add(stick);
     }
@@ -911,9 +962,23 @@ export class GameRenderer {
 
     // Stage 5: 산업용 증기 보일러 용광로 (압력 탱크 + 구리 파이프라인 + 압력계 + 붉은 화구)
     const s5 = new THREE.Group();
-    const boilerTank = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.24, 2.75, 12), castIronMat);
-    boilerTank.position.y = 1.38;
-    boilerTank.castShadow = true;
+    const boilerTank = new THREE.Group();
+    const mouthHalf = 0.46; // 화구가 뚫린 앞면의 반각 (rad)
+    for (const [y0, y1, open] of [[0, 0.34, false], [0.34, 1.04, true], [1.04, 2.75, false]]) {
+      const radiusAt = (y) => 1.24 - (0.06 * y) / 2.75;
+      const ring = new THREE.Mesh(
+        open
+          ? new THREE.CylinderGeometry(radiusAt(y1), radiusAt(y0), y1 - y0, 12, 1, true, mouthHalf, Math.PI * 2 - mouthHalf * 2)
+          : new THREE.CylinderGeometry(radiusAt(y1), radiusAt(y0), y1 - y0, 12),
+        castIronMat
+      );
+      ring.position.y = (y0 + y1) * 0.5;
+      ring.castShadow = true;
+      boilerTank.add(ring);
+    }
+    const boilerStack = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.34, 0.95, 8), castIronMat);
+    boilerStack.position.y = 4.1;
+    boilerStack.castShadow = true;
     const boilerDome = new THREE.Mesh(new THREE.SphereGeometry(1.18, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), castIronMat);
     boilerDome.position.y = 2.75;
     const pipeRing = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.11, 6, 14), copperMat);
@@ -924,19 +989,10 @@ export class GameRenderer {
     const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 10), this._matteMat(0xfff3b0, { emissive: 0xffb703, emissiveIntensity: 0.5 }));
     gauge.rotation.x = Math.PI * 0.5;
     gauge.position.set(0.3, 2.15, 1.18);
-    const bellyGlow = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.55, 0.28), moltenMat);
-    bellyGlow.position.set(0.32, 0.65, 1.12);
-    bellyGlow.rotation.y = 0.28;
-    const door5Pivot = new THREE.Group();
-    door5Pivot.position.set(-0.12, 0.65, 1.28);
-    const door5Panel = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.58, 0.08), castIronMat);
-    door5Panel.position.set(0.45, 0, 0);
-    const door5Handle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.1), copperMat);
-    door5Handle.position.set(0.78, 0, 0.05);
-    door5Pivot.add(door5Panel, door5Handle);
-    door5Pivot.rotation.y = 0.28;
-    this.fireboxDoorPivots[5] = { pivot: door5Pivot, baseRotY: 0.28 };
-    s5.add(boilerTank, boilerDome, pipeRing, pipeSide, gauge, bellyGlow, door5Pivot);
+    s5.add(
+      boilerTank, boilerDome, boilerStack, pipeRing, pipeSide, gauge,
+      this._buildFirebox(5, { width: 1.04, height: 0.66, depth: 1.25, x: 0, y: 0.36, z: 1.2 }, castIronMat, copperMat)
+    );
     s5.visible = false;
     this.stageMeshes[5] = s5;
     this.hearthRoot.add(s5);
@@ -990,7 +1046,7 @@ export class GameRenderer {
     this.heatReflectorGroup.add(...this.reflectorPanels);
     this.hearthRoot.add(this.heatReflectorGroup);
 
-    // Stage 2+ 난로 옆 저폴리 풀무(Bellows) 오브젝트 (화덕 좌측 -X, 송풍 노즐이 열원 중심을 향함)
+    // 1~2단계 열원 옆 저폴리 풀무(Bellows) 오브젝트 (화덕 좌측 -X, 송풍 노즐이 열원 중심을 향함)
     const bOff = WORLD.bellowsOffset || { x: -1.38, z: 0.38 };
     this.bellowsGroup = new THREE.Group();
     this.bellowsGroup.position.set(bOff.x, 0, bOff.z);
@@ -1061,8 +1117,9 @@ export class GameRenderer {
     this.bellowsTopPivot.add(upperPaddle, upperStrip, upperHandle, handleGrip);
     this.bellowsGroup.add(this.bellowsTopPivot);
 
-    this.bellowsGroup.visible = false;
     this.hearthRoot.add(this.bellowsGroup);
+    this._initOxygenDevices(bOff, castIronMat, copperMat);
+    this._initFireLogs();
 
     this.lastRenderedStage = 1;
 
@@ -1084,9 +1141,9 @@ export class GameRenderer {
     this.stageFlameConfigs = {
       1: { pos: [0, 0.16, 0], scale: [0.95, 1.0, 0.95], sparksY: 0.45, sparksSpread: 0.34 },
       2: { pos: [0, 0.24, 0], scale: [1.24, 1.28, 1.24], sparksY: 0.55, sparksSpread: 0.44 },
-      3: { pos: [0, 0.54, 0.42], scale: [0.58, 0.62, 0.42], sparksY: 0.72, sparksSpread: 0.16 },
+      3: { pos: [0, 0.76, 0.3], scale: [0.5, 0.36, 0.4], sparksY: 0.72, sparksSpread: 0.16 },
       4: { pos: [0, 0.86, 0], scale: [1.26, 1.36, 1.26], sparksY: 1.38, sparksSpread: 0.38 },
-      5: { pos: [0.28, 0.58, 1.06], scale: [0.76, 0.68, 0.56], sparksY: 0.75, sparksSpread: 0.24 },
+      5: { pos: [0, 0.42, 0.62], scale: [0.95, 0.46, 0.7], sparksY: 0.75, sparksSpread: 0.24 },
     };
 
     const flameVert = /* glsl */ `
@@ -1275,6 +1332,353 @@ export class GameRenderer {
     }
 
     this.hearthRoot.add(this.flameGroup);
+
+    const column = new THREE.Group();
+    const columnGeom = new THREE.PlaneGeometry(0.8, 1, 4, 12);
+    columnGeom.translate(0, 0.5, 0);
+    for (let i = 0; i < 3; i++) {
+      const sheet = new THREE.Mesh(columnGeom, makeFlameMaterial(4.4 + i * 1.9, false));
+      sheet.rotation.y = (i * Math.PI) / 3;
+      column.add(sheet);
+    }
+    column.visible = false;
+    this.hearthRoot.add(column);
+    this.fireColumn = { group: column, t: 1, size: 0 };
+  }
+
+  /**
+   * 모델에 통째로 붙어 있는 장작·불꽃·창살 조각을 걷어내 실제 장작이 들어갈 자리를 만듦.
+   * 3단계는 뚫린 자리에 화구 내부와 여닫이 창살 문을 끼움
+   */
+  _openGlbFirebox(stage, root, hostGroup) {
+    const isCut = {
+      2: (x, y, z) => y > 0.09 && Math.hypot(x, z) < 0.64,
+      3: (x, y, z) => z > 0.35 && Math.abs(x) < 0.275 && y > 0.7 && y < 1.21,
+      4: (x, y, z) => y > 1.1 && y < 1.62 && Math.hypot(x, z) < 0.47,
+    }[stage];
+    const centroid = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    this.hearthRoot.updateMatrixWorld(true);
+    const toHearth = new THREE.Matrix4().copy(this.hearthRoot.matrixWorld).invert();
+    root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const geom = obj.geometry;
+      const matrix = new THREE.Matrix4().multiplyMatrices(toHearth, obj.matrixWorld);
+      const count = geom.index ? geom.index.count : geom.attributes.position.count;
+      const kept = [];
+      for (let i = 0; i < count; i += 3) {
+        const tri = [0, 1, 2].map((k) => (geom.index ? geom.index.getX(i + k) : i + k));
+        centroid.set(0, 0, 0);
+        for (const vi of tri) centroid.add(v.fromBufferAttribute(geom.attributes.position, vi));
+        centroid.multiplyScalar(1 / 3).applyMatrix4(matrix);
+        if (!isCut(centroid.x, centroid.y, centroid.z)) kept.push(...tri);
+      }
+      geom.setIndex(kept);
+    });
+    delete this.fireboxDoorPivots[stage];
+    if (stage === 3) {
+      const iron = this._matteMat(0x2c3137, { roughness: 0.84, metalness: 0.16 });
+      const copper = this._matteMat(0x9e5834, { roughness: 0.84, metalness: 0.16 });
+      hostGroup.add(this._buildFirebox(3, { width: 0.56, height: 0.52, depth: 0.66, x: 0, y: 0.7, z: 0.575 }, iron, copper));
+    }
+  }
+
+  /** 앞이 트인 화구: 달아오른 내벽 + 테두리 + 경첩 달린 창살 문 (x, y = 입구 아래 중앙, z = 입구 앞면) */
+  _buildFirebox(stage, { width: w, height: h, depth: d, x, y, z }, ironMat, handleMat) {
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    const liningMat = this._matteMat(0x3a1c12, { emissive: 0xff4a14, emissiveIntensity: 0.4, roughness: 0.95 });
+    this.fireboxLiningMats.push(liningMat);
+    const addBox = (parent, sx, sy, sz, px, py, pz, mat = ironMat) => {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+      box.position.set(px, py, pz);
+      parent.add(box);
+    };
+    addBox(group, w, 0.02, d, 0, 0, -d * 0.5, liningMat);
+    addBox(group, w, 0.02, d, 0, h, -d * 0.5, liningMat);
+    addBox(group, w, h, 0.02, 0, h * 0.5, -d, liningMat);
+    for (const side of [-1, 1]) addBox(group, 0.02, h, d, side * w * 0.5, h * 0.5, -d * 0.5, liningMat);
+
+    const rim = 0.07;
+    for (const side of [-1, 1]) addBox(group, rim, h + rim, 0.14, side * (w * 0.5 + 0.02), h * 0.5, 0);
+    addBox(group, w + rim, rim, 0.14, 0, h + 0.01, 0);
+    addBox(group, w + rim, rim, 0.14, 0, -0.01, 0);
+
+    const pivot = new THREE.Group();
+    pivot.position.set(-w * 0.5, 0, 0.09);
+    for (const px of [0.02, w - 0.02]) addBox(pivot, 0.045, h, 0.04, px, h * 0.5, 0);
+    for (const py of [0.02, h * 0.55, h - 0.02]) addBox(pivot, w, 0.04, 0.035, w * 0.5, py, 0);
+    const bars = Math.round(w / 0.12);
+    for (let i = 1; i < bars; i++) addBox(pivot, 0.024, h, 0.024, (w * i) / bars, h * 0.5, 0);
+    addBox(pivot, 0.05, 0.13, 0.07, w - 0.02, h * 0.5, 0.05, handleMat);
+    group.add(pivot);
+    this.fireboxDoorPivots[stage] = { pivot, baseRotY: 0, openRotY: -2.0 };
+    return group;
+  }
+
+  /** 화구 속 장작 오브젝트 풀 (12개). 장작마다 타는 정도가 달라 머티리얼을 따로 가짐 */
+  _initFireLogs() {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#242424';
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = '#ffffff';
+    // 숯이 갈라진 틈: 길이 방향 금 + 짧은 가로 금
+    for (let i = 0; i < 26; i++) {
+      const isLong = i < 9;
+      let px = isLong ? (i / 9) * size + Math.random() * 6 : Math.random() * size;
+      let py = isLong ? 0 : Math.random() * size;
+      ctx.lineWidth = 1 + Math.random() * 2;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      for (let k = 0; k < (isLong ? 9 : 3); k++) {
+        px += isLong ? (Math.random() - 0.5) * 12 : 7 + Math.random() * 5;
+        py += isLong ? size / 8 : (Math.random() - 0.5) * 10;
+        ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    const crackMap = new THREE.CanvasTexture(canvas);
+    crackMap.colorSpace = THREE.SRGBColorSpace;
+    for (const mat of this.emberMats) mat.emissiveMap = crackMap;
+
+    // 쪼갠 장작: 어두운 껍질 면 + 밝은 속살 면
+    const geom = new THREE.CylinderGeometry(LOG_THICK * 0.56, LOG_THICK * 0.62, LOG_LENGTH, 5).toNonIndexed();
+    const pos = geom.attributes.position;
+    const tint = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i += 3) {
+      const mz = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
+      const isBark = mz < -LOG_THICK * 0.12;
+      for (let k = 0; k < 3; k++) tint.set(isBark ? [0.5, 0.42, 0.36] : [1, 1, 1], (i + k) * 3);
+    }
+    geom.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+    geom.computeVertexNormals();
+
+    this.fireLogs = Array.from({ length: BALANCE.combustion.maxLogs }, () => {
+      const mat = this._matteMat(0xffffff, { roughness: 0.92, vertexColors: true });
+      mat.emissiveMap = crackMap;
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.castShadow = true;
+      mesh.visible = false;
+      this.hearthRoot.add(mesh);
+      return {
+        mesh,
+        logId: 0,
+        slotKey: '',
+        t: 1,
+        fromPos: new THREE.Vector3(),
+        fromQuat: new THREE.Quaternion(),
+        toPos: new THREE.Vector3(),
+        toQuat: new THREE.Quaternion(),
+      };
+    });
+  }
+
+  /** burnProgress에 따른 색: 생목 -> 숯(붉은 틈) -> 잉걸불 -> 재 */
+  _paintFireLog(mesh, log, flicker) {
+    const { smolder, char, ember } = BALANCE.combustion.phases;
+    const phase = (from, to) => Math.min(1, Math.max(0, (log.burn - from) / (to - from)));
+    const charring = phase(smolder, smolder + (char - smolder) * 0.35);
+    const glowing = phase(smolder, char);
+    const embering = phase(char, char + (ember - char) * 0.4);
+    const ashing = phase(ember, 1);
+    const { color, emissive } = mesh.material;
+    const wood = (SPECIES_CHIPS[log.species] || SPECIES_CHIPS.pine)[1];
+    color.setHex(wood)
+      .lerp(this._logCol.setHex(0x14100e), Math.max(0.3 * phase(0, smolder), charring))
+      .lerp(this._logCol.setHex(0xa03410), embering)
+      .lerp(this._logCol.setHex(0x2b2826), ashing);
+    // 생목은 어두운 화구 안에서도 보이도록 나무색으로 살짝 밝힘
+    emissive.setHex(wood)
+      .lerp(this._logCol.setHex(0xff2c08), phase(smolder * 0.6, smolder + 0.05))
+      .lerp(this._logCol.setHex(0xff5a14), embering);
+    let heat = 0.35 + (0.5 * charring + 1.3 * glowing + 9 * embering) * flicker;
+    if (getWoodTraits(log.species).glowPower) {
+      const hot = phase(0, smolder * 0.5);
+      emissive.lerp(this._logCol.setHex(log.species === 'ironwood' ? 0x9fdcff : 0xfff0c8), hot * 0.85);
+      heat += 2.2 * hot;
+    }
+    mesh.material.emissiveIntensity = heat * (1 - 0.96 * ashing);
+    mesh.scale.setScalar(FIREBOX_LAYOUT[this.game.state.hearth.stage].logScale * (1 - 0.82 * ashing));
+  }
+
+  _syncFireLogs(dt) {
+    const { hearth } = this.game.state;
+    const { stage, logs } = hearth;
+    const free = this.fireLogs.filter((item) => !logs.some((l) => l.id === item.logId));
+    for (const item of free) {
+      item.logId = 0;
+      item.mesh.visible = false;
+    }
+    logs.forEach((log, slot) => {
+      let item = this.fireLogs.find((f) => f.logId === log.id);
+      const isNew = !item;
+      if (isNew) {
+        item = free.pop();
+        item.logId = log.id;
+        const feed = this.game.getHearthFeedTarget(stage);
+        item.mesh.position.set(feed.x, feed.y + 0.1, feed.z).sub(this.hearthRoot.position);
+        item.mesh.rotation.set(Math.random() * 6, Math.random() * 6, 0);
+        item.mesh.visible = true;
+      }
+      const slotKey = `${stage}:${slot}`;
+      if (isNew || item.slotKey !== slotKey) {
+        item.slotKey = slotKey;
+        const { pos, axis } = getFireLogSlot(stage, slot);
+        item.fromPos.copy(item.mesh.position);
+        item.fromQuat.copy(item.mesh.quaternion);
+        item.toPos.set(...pos);
+        item.toQuat.setFromUnitVectors(this._logUp, this._logAxis.set(...axis).normalize());
+        item.t = isNew && log.age > 0.5 ? 1 : 0; // 불러온 게임의 장작은 이미 놓인 상태로
+      }
+      item.t = Math.min(1, item.t + dt / 0.2);
+      const fall = item.t * item.t;
+      item.mesh.position.lerpVectors(item.fromPos, item.toPos, fall);
+      item.mesh.quaternion.slerpQuaternions(item.fromQuat, item.toQuat, fall);
+      this._paintFireLog(item.mesh, log, 0.88 + 0.16 * Math.sin(this.game.state.elapsedSec * 5.3 + log.id * 2.1));
+    });
+
+    // 착화 대기 중인 장작의 흰 연기 (화구 앞 + 연통)
+    let smoke = 0;
+    for (const log of getSmolderingLogs(hearth)) {
+      smoke += (getWoodTraits(log.species).smokeMult ?? 1) * (1 - 0.6 * log.ignite);
+    }
+    this.smolderSmokeAccum += Math.min(60, smoke * 14) * dt;
+    const { bed, top } = FIREBOX_LAYOUT[stage];
+    const hasChimney = stage === 3 || stage === 5;
+    while (this.smolderSmokeAccum >= 1) {
+      this.smolderSmokeAccum -= 1;
+      const fromChimney = hasChimney && Math.random() < 0.7;
+      const mouthZ = hasChimney ? (stage === 5 ? 1.35 : 0.68) : bed[2];
+      this.spawnParticle({
+        x: this.hearthRoot.position.x + (Math.random() - 0.5) * (hasChimney ? 0.22 : 0.5),
+        y: this.hearthRoot.position.y + (fromChimney ? top[1] : bed[1] + 0.45 + Math.random() * 0.15),
+        z: this.hearthRoot.position.z + (fromChimney ? 0 : mouthZ) + (Math.random() - 0.5) * (hasChimney ? 0.1 : 0.5),
+        vx: 0.15 + (Math.random() - 0.5) * 0.45,
+        vy: 1.0 + Math.random() * 0.8,
+        vz: (Math.random() - 0.5) * 0.4,
+        gravity: 0.15,
+        scale: (fromChimney || !hasChimney ? 0.55 : 0.35) + Math.random() * 0.5,
+        maxLife: 1.5 + Math.random() * 0.6,
+        color: Math.random() < 0.5 ? 0xf7fafd : 0xe3eaf1,
+        isSmoke: true,
+      });
+    }
+  }
+
+  /** 화구(또는 연통) 위로 솟는 불기둥. size 1 = 완전 연소, 작을수록 짧고 낮음 */
+  _shootFireColumn(size) {
+    if (size < this.fireColumn.size && this.fireColumn.t < 1) return;
+    this.fireColumn.size = size;
+    this.fireColumn.t = 0;
+  }
+
+  _updateFireColumn(dt) {
+    const col = this.fireColumn;
+    const { stage } = this.game.state.hearth;
+    col.t = Math.min(1, col.t + dt / (0.35 + 0.75 * col.size));
+    col.group.visible = col.t < 1;
+    if (!col.group.visible) return;
+    const rise = Math.min(1, col.t / 0.16);
+    const fade = 1 - Math.pow(Math.max(0, (col.t - 0.35) / 0.65), 2);
+    col.group.position.set(...FIREBOX_LAYOUT[stage].top);
+    const width = (stage === 3 ? 0.8 : 1.15) * (0.5 + 0.5 * col.size) * fade;
+    col.group.scale.set(width, Math.max(0.01, 2.6 * col.size * rise * (0.35 + 0.65 * fade)), width);
+  }
+
+  /** 3단계 통풍구 댐퍼, 4~5단계 증기 송풍 밸브 (1~2단계 풀무와 같은 자리) */
+  _initOxygenDevices(offset, ironMat, brassMat) {
+    const place = () => {
+      const group = new THREE.Group();
+      group.position.set(offset.x, 0, offset.z);
+      group.rotation.y = Math.atan2(offset.z, -offset.x); // +X가 열원 쪽
+      group.visible = false;
+      this.hearthRoot.add(group);
+      return group;
+    };
+    const add = (parent, geom, mat, x, y, z, rz = 0) => {
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.z = rz;
+      mesh.castShadow = true;
+      parent.add(mesh);
+      return mesh;
+    };
+    const redMat = this._matteMat(0xa8321f, { roughness: 0.7, metalness: 0.1 });
+
+    this.damperGroup = place();
+    add(this.damperGroup, new THREE.BoxGeometry(0.3, 0.07, 0.34), ironMat, 0, 0.035, 0);
+    add(this.damperGroup, new THREE.BoxGeometry(0.16, 0.5, 0.18), ironMat, 0, 0.3, 0);
+    add(this.damperGroup, new THREE.BoxGeometry(0.34, 0.3, 0.3), ironMat, 0.02, 0.66, 0);
+    add(this.damperGroup, new THREE.CylinderGeometry(0.11, 0.11, 0.8, 8), ironMat, 0.55, 0.66, 0, Math.PI * 0.5);
+    add(this.damperGroup, new THREE.CylinderGeometry(0.14, 0.14, 0.06, 8), brassMat, 0.24, 0.66, 0, Math.PI * 0.5);
+    // 바깥쪽 흡기구: 레버를 당기면 덮개가 들리고 안쪽 불빛이 보임
+    this.damperGlowMat = this._matteMat(0x24100a, { emissive: 0xff5a14, emissiveIntensity: 1 });
+    add(this.damperGroup, new THREE.BoxGeometry(0.02, 0.22, 0.22), this.damperGlowMat, -0.15, 0.66, 0);
+    this.damperFlap = new THREE.Group();
+    this.damperFlap.position.set(-0.17, 0.79, 0);
+    add(this.damperFlap, new THREE.BoxGeometry(0.03, 0.26, 0.26), brassMat, 0, -0.13, 0);
+    this.damperLever = new THREE.Group();
+    this.damperLever.position.set(0.02, 0.74, 0.19);
+    add(this.damperLever, new THREE.BoxGeometry(0.035, 0.46, 0.035), ironMat, 0, 0.23, 0);
+    add(this.damperLever, new THREE.SphereGeometry(0.06, 8, 6), redMat, 0, 0.48, 0);
+    this.damperGroup.add(this.damperFlap, this.damperLever);
+
+    this.valveGroup = place();
+    add(this.valveGroup, new THREE.CylinderGeometry(0.17, 0.2, 0.08, 8), ironMat, 0, 0.04, 0);
+    add(this.valveGroup, new THREE.CylinderGeometry(0.085, 0.085, 0.82, 8), brassMat, 0, 0.45, 0);
+    add(this.valveGroup, new THREE.SphereGeometry(0.15, 8, 6), brassMat, 0, 0.82, 0);
+    add(this.valveGroup, new THREE.CylinderGeometry(0.07, 0.07, 0.75, 8), brassMat, 0.4, 0.66, 0, Math.PI * 0.5);
+    add(this.valveGroup, new THREE.CylinderGeometry(0.04, 0.055, 0.22, 8), ironMat, 0, 1.02, 0);
+    this.valveWheel = new THREE.Group();
+    this.valveWheel.position.set(-0.24, 0.82, 0);
+    add(this.valveWheel, new THREE.TorusGeometry(0.17, 0.025, 6, 14), redMat, 0, 0, 0).rotation.y = Math.PI * 0.5;
+    for (let i = 0; i < 2; i++) {
+      add(this.valveWheel, new THREE.BoxGeometry(0.025, 0.32, 0.03), redMat, 0, 0, 0).rotation.x = i * Math.PI * 0.5;
+    }
+    add(this.valveWheel, new THREE.CylinderGeometry(0.03, 0.03, 0.16, 6), ironMat, 0.06, 0, 0, Math.PI * 0.5);
+    this.valveGroup.add(this.valveWheel);
+  }
+
+  _syncOxygenDevice(dt) {
+    const { hearth } = this.game.state;
+    const { id } = getOxygenDevice(hearth.stage);
+    this.bellowsGroup.visible = id === 'bellows';
+    this.damperGroup.visible = id === 'damper';
+    this.valveGroup.visible = id === 'valve';
+    const animLeft = hearth.bellowsAnimTimer / BALANCE.hearth.bellowsPumpAnimSec;
+    const squeeze = animLeft > 0 ? Math.sin((1 - animLeft) * Math.PI) : 0;
+    this.bellowsTopPivot.rotation.z = -0.38 * squeeze;
+    this.bellowsBag.scale.set(1 + 0.08 * squeeze, 1 - 0.50 * squeeze, 1 + 0.14 * squeeze);
+
+    // 조작할 때마다 한 칸씩, 완전 연소 중에는 활짝 열림
+    const open = hearth.bellowsTimer > 0 ? 1 : hearth.bellowsPumps / BALANCE.hearth.bellowsRequiredPumps;
+    this.oxygenOpen += (open - this.oxygenOpen) * Math.min(1, dt * (open > this.oxygenOpen ? 26 : 5));
+    this.damperLever.rotation.z = -0.55 + 1.3 * this.oxygenOpen + 0.12 * squeeze;
+    this.damperFlap.rotation.z = -1.35 * this.oxygenOpen;
+    this.damperGlowMat.emissiveIntensity = 0.3 + 2.6 * this.oxygenOpen;
+    this.valveWheel.rotation.x = -Math.PI * 2 * this.oxygenOpen;
+    if (id === 'valve' && hearth.bellowsTimer > 0) this._emitValveSteam(dt * 16);
+  }
+
+  _emitValveSteam(amount) {
+    this.valveSteamAccum += amount;
+    for (; this.valveSteamAccum >= 1; this.valveSteamAccum--) {
+      this.spawnParticle({
+        x: this.hearthRoot.position.x + this.valveGroup.position.x,
+        y: this.hearthRoot.position.y + 1.15,
+        z: this.hearthRoot.position.z + this.valveGroup.position.z,
+        vx: (Math.random() - 0.5) * 0.7,
+        vy: 2.6 + Math.random() * 1.6,
+        vz: (Math.random() - 0.5) * 0.7,
+        gravity: -1.6,
+        scale: 0.5 + Math.random() * 0.6,
+        maxLife: 0.6,
+        color: 0xf4f9fd,
+      });
+    }
   }
 
   _loadHearthGlbModels() {
@@ -1335,13 +1739,11 @@ export class GameRenderer {
               hostGroup.remove(hostGroup.children[0]);
             }
             hostGroup.add(root);
+            this._openGlbFirebox(spec.stage, root, hostGroup);
           }
 
           this.hearthGlbLoaded[spec.stage] = true;
           this.hearthGlbEmissiveMats[spec.stage] = emissives;
-          if (spec.stage === 3 || spec.stage === 4) {
-            delete this.fireboxDoorPivots[spec.stage];
-          }
           this.lastRenderedStage = -1;
         },
         undefined,
@@ -1983,6 +2385,7 @@ export class GameRenderer {
     p.scale = opts.scale ?? 1.0;
     p.life = 0;
     p.maxLife = opts.maxLife ?? 0.7;
+    p.isSmoke = Boolean(opts.isSmoke);
     p.color.setHex(opts.color ?? 0xffffff);
   }
 
@@ -3018,6 +3421,8 @@ export class GameRenderer {
           ? this.pieceCharcoalMat
           : (wp.isCrit || wp.isGolden ? this.pieceCritMat : this.pieceNormalMat);
         mesh.visible = true;
+        // 화구로 던진 장작은 쌓이는 장작 크기에 맞춰 작아짐
+        mesh.scale.setScalar(BALANCE.chop.pieceVisualScale * (wp.state === 'tossed' ? 1 - 0.4 * wp.tossT : 1));
         mesh.position.set(wp.x, wp.y, wp.z);
         mesh.rotation.set(wp.rotX, wp.rotY, wp.rotZ);
       } else {
@@ -3650,8 +4055,8 @@ export class GameRenderer {
         const spd = 0.6 + Math.random() * 2.2;
         this.spawnParticle({
           x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.5,
-          y: hGy + (stg >= 3 ? 0.72 : 0.75),
-          z: WORLD.hearthPos.z + (stg >= 3 ? 0.72 : 0) + (Math.random() - 0.5) * 0.4,
+          y: hGy + (stg === 4 ? 1.3 : stg === 3 ? 0.95 : 0.75),
+          z: WORLD.hearthPos.z + (stg === 3 || stg === 5 ? 0.72 : 0) + (Math.random() - 0.5) * 0.4,
           vx: Math.cos(ang) * spd,
           vy: 2.6 + Math.random() * 3.0,
           vz: Math.sin(ang) * spd,
@@ -3665,7 +4070,7 @@ export class GameRenderer {
         for (let i = 0; i < 8; i++) {
           this.spawnParticle({
             x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.4,
-            y: hGy + (stg >= 5 ? 3.2 : 3.05),
+            y: hGy + (stg >= 5 ? 4.55 : 3.05),
             z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.4,
             vx: (Math.random() - 0.5) * 1.1,
             vy: 2.4 + Math.random() * 1.8,
@@ -3677,25 +4082,31 @@ export class GameRenderer {
           });
         }
       }
-      if (this.elWorldFloatLayer) {
-        if (this.worldFloaters.length >= 24) {
-          const old = this.worldFloaters.shift();
-          old.el.remove();
-        }
-        const el = document.createElement('div');
-        el.className = `world-float-text${ev.isCrit ? ' is-crit' : ''}`;
-        el.textContent = `+${ev.firewoodGain} 장작`;
-        this.elWorldFloatLayer.appendChild(el);
-        this.worldFloaters.push({
-          el,
-          x: (ev.x ?? WORLD.hearthPos.x) + (Math.random() - 0.5) * 0.45,
-          y: ev.y ?? hGy + 1.25,
-          z: (ev.z ?? WORLD.hearthPos.z) + (Math.random() - 0.5) * 0.45,
-          life: 0,
-          maxLife: 0.95,
+      this._floatHearthText(`+${ev.firewoodGain} 장작`, ev.isCrit);
+    } else if (ev.type === 'resin_pop') {
+      this._shootFireColumn(0.38);
+      this.hearthFlareTimer = Math.max(this.hearthFlareTimer, BALANCE.hearth.flareDurationSec * 0.6);
+      const [tx, ty, tz] = FIREBOX_LAYOUT[this.game.state.hearth.stage].top;
+      for (let i = 0; i < 26; i++) {
+        this.spawnParticle({
+          x: this.hearthRoot.position.x + tx + (Math.random() - 0.5) * 0.25,
+          y: this.hearthRoot.position.y + ty + Math.random() * 0.2,
+          z: this.hearthRoot.position.z + tz + (Math.random() - 0.5) * 0.25,
+          vx: (Math.random() - 0.5) * 1.7,
+          vy: 3.2 + Math.random() * 3.4,
+          vz: (Math.random() - 0.5) * 1.7,
+          gravity: -1.3,
+          scale: 0.22 + Math.random() * 0.22,
+          maxLife: 0.9 + Math.random() * 0.8,
+          color: i % 3 === 0 ? PALETTE.fireCore : PALETTE.fireMid,
         });
       }
+      const p = this.game.state.player;
+      if ((ev.deviceCut > 0 || ev.waveGain > 0) && Math.hypot(p.x - WORLD.hearthPos.x, p.z - WORLD.hearthPos.z) < 9) {
+        this._floatHearthText(`타닥! 쿨타임 -${BALANCE.combustion.traits.pine.basePopCdReduce}초`, true);
+      }
     } else if (ev.type === 'bellows_pumped') {
+      if (ev.device === 'valve') this._emitValveSteam(ev.triggered ? 30 : 12);
       const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
       const bOff = WORLD.bellowsOffset || { x: -1.38, z: 0.38 };
       const nozzleX = WORLD.hearthPos.x + bOff.x * 0.56;
@@ -3726,6 +4137,15 @@ export class GameRenderer {
       this.pitchKick = Math.min(this.pitchKick, -0.018);
     } else if (ev.type === 'bellows_overburn_start') {
       this.hearthFlareTimer = BALANCE.hearth.flareDurationSec * 1.4;
+      this._shootFireColumn(1);
+      const { bed } = FIREBOX_LAYOUT[this.game.state.hearth.stage];
+      this._flashAt(this.hearthRoot.position.x + bed[0], this.hearthRoot.position.y + bed[1] + 0.3, this.hearthRoot.position.z + bed[2]);
+      // 떠 있던 흰 연기가 불길에 빨려 올라가며 순식간에 걷힘
+      for (const pt of this.particles) {
+        if (!pt.active || !pt.isSmoke) continue;
+        pt.vy += 6;
+        pt.maxLife = Math.min(pt.maxLife, pt.life + 0.2);
+      }
       this.addCameraTrauma(0.36);
       this.fovPunch = Math.max(this.fovPunch, 3.2);
       const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
@@ -3747,7 +4167,7 @@ export class GameRenderer {
       }
     } else if (ev.type === 'firebox_closed') {
       const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
-      const chimY = ev.stage >= 5 ? 3.25 : 3.05;
+      const chimY = ev.stage >= 5 ? 4.55 : ev.stage >= 3 ? 3.05 : 0.9;
       for (let i = 0; i < 16; i++) {
         this.spawnParticle({
           x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.38,
@@ -4124,6 +4544,23 @@ export class GameRenderer {
   }
 
   /** 백열 섬광 (조명을 추가하지 않고 빛 번짐 스프라이트 한 장으로 처리) */
+  _floatHearthText(text, isCrit) {
+    if (!this.elWorldFloatLayer) return;
+    if (this.worldFloaters.length >= 24) this.worldFloaters.shift().el.remove();
+    const el = document.createElement('div');
+    el.className = `world-float-text${isCrit ? ' is-crit' : ''}`;
+    el.textContent = text;
+    this.elWorldFloatLayer.appendChild(el);
+    this.worldFloaters.push({
+      el,
+      x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.45,
+      y: getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z) + 1.25,
+      z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.45,
+      life: 0,
+      maxLife: 0.95,
+    });
+  }
+
   _flashAt(x, y, z) {
     if (!this.strikeFlash) {
       const canvas = document.createElement('canvas');
@@ -4694,7 +5131,7 @@ export class GameRenderer {
     for (const sKey of [3, 4, 5]) {
       const dInfo = this.fireboxDoorPivots[sKey];
       if (!dInfo) continue;
-      const targetRot = doorOpen && stage === sKey ? dInfo.baseRotY - 1.45 : dInfo.baseRotY;
+      const targetRot = doorOpen && stage === sKey ? (dInfo.openRotY ?? dInfo.baseRotY - 1.45) : dInfo.baseRotY;
       dInfo.pivot.rotation.y += (targetRot - dInfo.pivot.rotation.y) * Math.min(1, clampedDt * 16);
     }
 
@@ -4733,7 +5170,8 @@ export class GameRenderer {
     const flareScale = 1 + (BALANCE.hearth.flareFlameScale - 1) * Math.sin(flareNorm * Math.PI * 0.5);
 
     const stageSpec = getHearthStageSpec(stage);
-    const fuelRatio = Math.min(1, Math.max(0, state.hearth.currentFuel / stageSpec.maxFuel));
+    const { fuel: heatFuel, radius: rTotal } = getHearthHeat(state);
+    const fuelRatio = Math.min(1, heatFuel / stageSpec.maxFuel);
     const isWave = state.hearth.heatWaveTimer > 0;
     const isOverburn = (state.hearth.bellowsTimer || 0) > 0;
     const targetOverburn = isOverburn ? 1 : 0;
@@ -4742,24 +5180,14 @@ export class GameRenderer {
     const tSec = state.elapsedSec;
     const pulse = 1 + 0.08 * Math.sin(tSec * 11.5) + 0.05 * Math.cos(tSec * 17.3);
 
-    // Stage 2+ 난로 옆 3D 풀무 압축/팽창 애니메이션
-    if (this.bellowsGroup) {
-      this.bellowsGroup.visible = stage >= 2;
-      if (this.bellowsGroup.visible) {
-        const animRem = state.hearth.bellowsAnimTimer || 0;
-        let squeeze = 0;
-        if (animRem > 0) {
-          const p = Math.max(0, Math.min(1, 1 - animRem / Math.max(0.01, BALANCE.hearth.bellowsPumpAnimSec)));
-          squeeze = Math.sin(p * Math.PI);
-        }
-        if (this.bellowsTopPivot) {
-          this.bellowsTopPivot.rotation.z = -0.38 * squeeze;
-        }
-        if (this.bellowsBag) {
-          this.bellowsBag.scale.set(1 + 0.08 * squeeze, 1 - 0.50 * squeeze, 1 + 0.14 * squeeze);
-        }
-      }
-    }
+    this._syncOxygenDevice(clampedDt);
+    this._syncFireLogs(clampedDt);
+    this._updateFireColumn(clampedDt);
+
+    // 희귀 장작이 타는 동안 화구가 청백색으로 달아오름
+    const hasRareFire = state.hearth.logs.some((l) => l.ignite > 0.15 && getWoodTraits(l.species).glowPower);
+    this._rareFireBlend += ((hasRareFire ? 0.75 : 0) - this._rareFireBlend) * Math.min(1, clampedDt * 4);
+    const whiteHot = Math.max(ob, this._rareFireBlend);
 
     // 스타일라이즈드 GLSL 활활 타오르는 불꽃 (Stage 1~5 공용) + 다이아몬드 불티 + GLB 숯불 발광 맥동
     const doorSurge = doorOpen && stage >= 3 ? 0.35 : 0;
@@ -4768,8 +5196,14 @@ export class GameRenderer {
     const heightScale = Math.min(1.42, (0.64 + 0.46 * fuelRatio + doorSurge) * (isWave ? 1.18 : 1.0) * overburnScale) * flareScale;
 
     this.flameGroup.visible = true;
-    const useLegacyEmberBed = stage === 1 || (stage === 2 && !this.hearthGlbLoaded?.[2]);
-    this.emberBedGroup.visible = useLegacyEmberBed;
+    const layout = FIREBOX_LAYOUT[stage];
+    this.emberBedGroup.position.set(...layout.bed);
+    this.emberBedGroup.scale.set(...layout.bedScale);
+    const liningHeat = (0.12 + 0.5 * fuelRatio + 0.06 * Math.sin(tSec * 7.1) + 0.5 * flareNorm) * (1 + 1.2 * whiteHot);
+    for (const mat of this.fireboxLiningMats) {
+      mat.emissiveIntensity = liningHeat;
+      mat.emissive.setHex(0xff4a14).lerp(this._overburnFlameGold, whiteHot * 0.6);
+    }
 
     if (this.moltenMat && this._moltenBaseCol && this._moltenBaseEmissive) {
       this.moltenMat.color.copy(this._moltenBaseCol).lerp(this._overburnFlameGold, ob);
@@ -4777,14 +5211,13 @@ export class GameRenderer {
       this.moltenMat.emissiveIntensity = 2.1 * (1 + 0.85 * ob);
     }
 
-    if (useLegacyEmberBed) {
-      for (let i = 0; i < this.emberMats.length; i++) {
-        const mat = this.emberMats[i];
-        const baseEm = this._emberBaseEmissives[i];
-        const targetEm = i % 2 === 0 ? this._overburnFlameBlue : this._overburnFlameGold;
-        mat.emissive.copy(baseEm).lerp(targetEm, ob);
-        mat.emissiveIntensity = (1.2 + 1.6 * fuelRatio + 0.25 * Math.sin(tSec * 6.5 + i)) * (isWave ? 1.4 : 1.0) * (1 + 0.5 * flareNorm) * (1 + 0.65 * ob);
-      }
+    // 참나무 잔열이 남아 있으면 바닥 잉걸불이 더 밝음
+    const afterglow = state.hearth.oakAfterglowTimer > 0 ? 0.6 : 0;
+    for (let i = 0; i < this.emberMats.length; i++) {
+      const mat = this.emberMats[i];
+      const targetEm = i % 2 === 0 ? this._overburnFlameBlue : this._overburnFlameGold;
+      mat.emissive.copy(this._emberBaseEmissives[i]).lerp(targetEm, whiteHot);
+      mat.emissiveIntensity = (1.6 + 1.6 * fuelRatio + 1.6 * afterglow + 0.25 * Math.sin(tSec * 6.5 + i)) * (isWave ? 1.4 : 1.0) * (1 + 0.5 * flareNorm) * (1 + 0.65 * whiteHot);
     }
 
     // GLB 화로 내부 숯불/화구 emissive 반응
@@ -4815,7 +5248,7 @@ export class GameRenderer {
       u.uIntensity.value = flameIntensity;
       u.uSpeed.value = flameSpeed;
       u.uHeatWave.value = isWave ? 1.0 : 0.0;
-      u.uOverburn.value = ob;
+      u.uOverburn.value = whiteHot;
     }
 
     // 다이아몬드 상승 불티 모션
@@ -4841,20 +5274,13 @@ export class GameRenderer {
       }
     }
 
-    const rTotal = getTotalHeatRadius(
-      stage,
-      state.upgrades.heat_radius,
-      isWave,
-      state.hearth.currentFuel,
-      state.hearth.stokePulseTimer
-    );
     const lightSway = Math.sin(tSec * 13.7) * 0.04;
     this.hearthLight.position.set(
       WORLD.hearthPos.x + lightSway,
       1.25 + Math.cos(tSec * 19.1) * 0.04,
       WORLD.hearthPos.z + Math.cos(tSec * 11.3) * 0.04
     );
-    this.hearthLight.color.copy(this._hearthLightBaseCol).lerp(this._overburnLightCol, ob * 0.9);
+    this.hearthLight.color.copy(this._hearthLightBaseCol).lerp(this._overburnLightCol, whiteHot * 0.9);
     this.hearthLight.intensity = (3.4 + fuelRatio * 3.4 + stage * 0.7) * (isWave ? 1.55 : 1.0) * pulse * (1 + 0.85 * flareNorm + doorSurge * 0.5) * (1 + 0.55 * ob);
     this.hearthLight.distance = Math.max(15, rTotal * 2.25);
     this.heatRadiusRing.scale.setScalar(rTotal);
@@ -4872,7 +5298,7 @@ export class GameRenderer {
         : (stage >= 3 ? 0xcfd8e3 : (Math.random() < 0.3 ? PALETTE.goldenResin : PALETTE.fireMid));
       this.spawnParticle({
         x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.52,
-        y: hGy + (stage >= 3 ? 2.6 : 0.45 + Math.random() * 0.35),
+        y: hGy + (stage >= 5 ? 4.5 : stage >= 3 ? 2.6 : 0.45 + Math.random() * 0.35),
         z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.52,
         vx: (Math.random() - 0.5) * (isOverburn ? 0.95 : 0.65),
         vy: (1.4 + Math.random() * 1.5) * emberRiseMult,
@@ -4885,9 +5311,9 @@ export class GameRenderer {
       // 열원 상단 연기 / Stage 5 증기 배출
       if (Math.random() < (stage >= 5 ? 0.72 : 0.48)) {
         this.spawnParticle({
-          x: WORLD.hearthPos.x + (Math.random() - 0.5) * (stage >= 5 ? 0.85 : 0.4),
-          y: hGy + (stage >= 5 ? 2.95 : stage >= 3 ? 2.9 : 0.95),
-          z: WORLD.hearthPos.z + (Math.random() - 0.5) * (stage >= 5 ? 0.85 : 0.4),
+          x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.4,
+          y: hGy + (stage >= 5 ? 4.5 : stage >= 3 ? 2.9 : 0.95),
+          z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.4,
           vx: (Math.random() - 0.5) * (stage >= 5 ? 1.1 : 0.35),
           vy: (stage >= 5 ? 1.65 : 1.05) + Math.random() * 0.65,
           vz: (Math.random() - 0.5) * (stage >= 5 ? 1.1 : 0.35),

@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md
  */
 
-import { WORLD } from './config.js?v=21';
+import { WORLD } from './config.js?v=22';
 import {
   BALANCE,
   getAxePower,
@@ -19,15 +19,18 @@ import {
   getBeaconRadius,
   getAutoWedgePeriod,
   getBellowsMeltMultiplier,
-} from './data/balance.js?v=21';
+  getHearthHeat,
+  getOxygenDevice,
+  getSmolderingLogs,
+} from './data/balance.js?v=22';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=21';
-import { audio } from './audio.js?v=21';
+} from './data/upgrades.js?v=22';
+import { audio } from './audio.js?v=22';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
@@ -467,12 +470,12 @@ export class GameUI {
       this.spawnBanner(`ZONE ${ev.zone} 해금!`, true);
     } else if (ev.type === 'bellows_pumped') {
       if (!ev.triggered) {
-        this.showCrosshairFeedback(`풀무질 (${ev.pumpCount}/${BALANCE.hearth.bellowsRequiredPumps})`);
+        this.showCrosshairFeedback(`${getOxygenDevice(this.game.state.hearth.stage).action} (${ev.pumpCount}/${BALANCE.hearth.bellowsRequiredPumps})`);
       }
     } else if (ev.type === 'bellows_overburn_start') {
-      this.spawnBanner('백열 연소 발동! 10초간 해빙 속도 2.0배', true, 3600);
+      this.spawnBanner(`완전 연소! ${ev.duration}초간 해빙 속도 ${ev.meltMult.toFixed(1)}배`, true, 3600);
     } else if (ev.type === 'bellows_blocked') {
-      this.showCrosshairFeedback('연료 20% 이상일 때 풀무질 가능');
+      this.showCrosshairFeedback('장작을 넣거나 연료 20% 이상일 때 사용 가능');
     } else if (ev.type === 'heat_wave_triggered') {
       this.spawnBanner('HEAT WAVE! 폭염 충격파 방출', true);
     } else if (ev.type === 'beacon_placed') {
@@ -871,14 +874,7 @@ export class GameUI {
     const stage = state.hearth.stage;
     const stageSpec = getHearthStageSpec(stage);
     const isWave = state.hearth.heatWaveTimer > 0;
-    const pTotal = getTotalHeatPower(stage, state.upgrades.heat_output, state.hearth.currentFuel, state.relics);
-    const rTotal = getTotalHeatRadius(
-      stage,
-      state.upgrades.heat_radius,
-      isWave,
-      state.hearth.currentFuel,
-      state.hearth.stokePulseTimer
-    );
+    const { power: pTotal, radius: rTotal } = getHearthHeat(state);
 
     const heatWaveReady = stage >= 2 && state.hearth.overdriveGauge >= 100 && !isWave;
     const radiusCleared =
@@ -893,7 +889,7 @@ export class GameUI {
     }
     if (this.elActionCallout) {
       if (isOverburn) {
-        this.elActionCallout.textContent = `🔥 백열 연소 가동 중 ${bellowsTimer.toFixed(1)}s — 해빙 속도 ${getBellowsMeltMultiplier(bellowsTimer).toFixed(1)}배`;
+        this.elActionCallout.textContent = `🔥 완전 연소 중 ${bellowsTimer.toFixed(1)}s — 해빙 속도 ${getBellowsMeltMultiplier(bellowsTimer).toFixed(1)}배`;
         this.elActionCallout.classList.add('is-visible', 'is-wave');
       } else if (feverTimer > 0) {
         this.elActionCallout.textContent = `🔥 화염 도끼 피버 ${feverTimer.toFixed(1)}s — 타격 +50% · 숯불 장작 1.5x`;
@@ -921,10 +917,12 @@ export class GameUI {
       this.elHearthTitle.textContent = `STAGE ${stage} · ${stageSpec.name}`;
     }
     if (this.elHearthStats) {
-      const overburnTag = isOverburn ? ` · 백열 ${bellowsTimer.toFixed(1)}s (2.0x)` : '';
+      const overburnTag = isOverburn ? ` · 완전 연소 ${bellowsTimer.toFixed(1)}s (2.0x)` : '';
       const igniteTag = state.hearth.igniteTimer > 0 ? ` · 점화 ${Math.ceil(state.hearth.igniteTimer)}s` : '';
       const tinderTag = state.hearth.tinderTimer > 0 ? ` · 연료 절약 ${Math.ceil(state.hearth.tinderTimer)}s` : '';
-      this.elHearthStats.textContent = `반경 ${rTotal.toFixed(1)}m · 화력 ${pTotal.toFixed(1)}${overburnTag}${igniteTag}${tinderTag}`;
+      const smolderTag = getSmolderingLogs(state.hearth).length > 0 ? ' · 불붙는 중' : '';
+      const afterglowTag = state.hearth.oakAfterglowTimer > 0 ? ` · 참나무 잔열 ${Math.ceil(state.hearth.oakAfterglowTimer)}s` : '';
+      this.elHearthStats.textContent = `반경 ${rTotal.toFixed(1)}m · 화력 ${pTotal.toFixed(1)}${overburnTag}${smolderTag}${igniteTag}${tinderTag}${afterglowTag}`;
     }
     if (this.elFuelFill) {
       const fRatio = Math.min(100, (state.hearth.currentFuel / stageSpec.maxFuel) * 100);

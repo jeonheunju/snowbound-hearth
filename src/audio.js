@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 4)
  */
 
-import { getTreeSpeciesSpec } from './data/balance.js?v=21';
+import { getTreeSpeciesSpec } from './data/balance.js?v=22';
 
 // 실제 녹음 효과음 (assets/sfx/<이름><번호>.wav). 로드 전이거나 실패하면 기존 합성음으로 재생
 const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, clatter: 4, thump: 3 };
@@ -1027,6 +1027,17 @@ class SoundEngine {
     this._playSample('fall', 0.22, 0.7);
   }
 
+  /** 소나무 송진이 터지는 '타닥!' */
+  playResinPop(distance = 0) {
+    if (!this.ctx || this.muted) return;
+    const vol = Math.max(0, 1 - distance / 16);
+    if (vol <= 0) return;
+    const now = this.ctx.currentTime;
+    this._noiseBurst({ at: now, dur: 0.03, vol: 0.75 * vol, from: 2900, q: 2.5 });
+    this._noiseBurst({ at: now + 0.07 + Math.random() * 0.03, dur: 0.045, vol: 0.9 * vol, from: 1900, to: 800, q: 2 });
+    this._noiseBurst({ at: now + 0.19 + Math.random() * 0.05, dur: 0.02, vol: 0.35 * vol, from: 3800, q: 3 });
+  }
+
   /** 버티던 섬유가 끊어지는 '뚝-쩍!' */
   playFiberSnap() {
     if (!this.ctx || this.muted) return;
@@ -1122,11 +1133,19 @@ class SoundEngine {
   /**
    * 11. 풀무질 송풍 ('쉭—' 필터링 바람 소리 + 3회차 백열 연소 점화 포효)
    */
-  playBellowsWhoosh(pumpCount = 1, triggeredOverburn = false) {
+  playBellowsWhoosh(pumpCount = 1, triggeredOverburn = false, device = 'bellows') {
     this.init();
     if (!this.ctx || this.muted || !this.whiteNoiseBuffer) return;
 
     const now = this.ctx.currentTime;
+    if (device === 'damper') {
+      // 쇠 레버가 걸리는 '딸깍'
+      this._noiseBurst({ at: now, dur: 0.025, vol: 0.7, from: 2600, q: 7 });
+      this._noiseBurst({ at: now + 0.06, dur: 0.05, vol: 0.8, from: 1250, q: 9 });
+    } else if (device === 'valve') {
+      // 김이 뿜어져 나오는 '치이익'
+      this._noiseBurst({ at: now, dur: triggeredOverburn ? 0.9 : 0.35, vol: 0.4, from: 5200, to: 3000, q: 0.9 });
+    }
     const pitchBoost = 1 + Math.max(0, pumpCount - 1) * 0.14;
     const dur = triggeredOverburn ? 0.36 : 0.24;
 

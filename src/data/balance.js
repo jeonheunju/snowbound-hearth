@@ -358,6 +358,39 @@ export const BALANCE = Object.freeze({
     bellowsMeltMult: 2.0,
     bellowsEmberSpeedMult: 2.0,
     bellowsPumpAnimSec: 0.34,
+    fireboxDoorHoldSec: 1.1, // 마지막 장작이 들어간 뒤 안을 볼 수 있게 문을 열어두는 시간
+    // 열원 단계에 맞춰 바뀌는 산소 공급 장치
+    oxygenDevices: {
+      bellows: { name: '가죽 풀무', action: '풀무질', fromStage: 1 },
+      damper: { name: '통풍구 댐퍼', action: '댐퍼 열기', fromStage: 3 },
+      valve: { name: '증기 송풍 밸브', action: '밸브 돌리기', fromStage: 4 },
+    },
+  },
+
+  // 화구에 실제로 쌓여 타는 장작. 연료량은 넣는 즉시 전부 들어가고, 수종 특성은 보너스만 있음
+  combustion: {
+    maxLogs: 12,            // 화구에 보이는 장작 수 (오브젝트 풀 크기)
+    maxQueue: 24,           // 자리가 나면 이어서 올라갈 대기 장작 (speciesQueue)
+    igniteSec: 3.5,         // 착화 대기: 화력이 최대까지 오르는 시간
+    hotBedIgniteMult: 0.25, // 대기열에서 이글거리는 불 위로 올라간 장작은 금방 붙음
+    burnSec: 36,            // 불이 붙은 뒤 재가 될 때까지
+    phases: { smolder: 0.15, char: 0.55, ember: 0.88 }, // burnProgress 구간 경계
+    waveFullChargeSec: 40,  // 폭염 게이지 0 -> 100%를 쿨타임 몇 초로 볼지 (송진 파열 단축 환산)
+    traits: {
+      pine: {
+        popIntervalSec: 6,
+        popRatePerExtraLog: 0.08,
+        popJitter: 0.5,
+        surgeSec: 1.5,
+        surgePower: 0.20,
+        basePopCdReduce: 0.8,
+      },
+      birch: { igniteMult: 0.5, smokeMult: 0.15 },
+      oak: { afterglowSec: 30, decayMult: 0.65 },
+      deadwood: { burnMult: 0.55, peakPower: 0.30, peakSec: 4 },
+      charred: { burnMult: 1.5, glowPower: 0.30 },
+      ironwood: { burnMult: 1.6, glowPower: 0.40 },
+    },
   },
 
   beacon: {
@@ -963,6 +996,80 @@ export function getSnowMeltRateAtDistance(distance, pTotal, rTotal, waveMult = 1
   if (rTotal <= 0 || distance >= rTotal) return 0;
   const falloff = Math.pow(Math.max(0, 1 - distance / rTotal), BALANCE.hearth.falloffExponent);
   return BALANCE.hearth.meltRateCoeff * pTotal * falloff * waveMult * relicMult * bellowsMult;
+}
+
+export function getOxygenDevice(stage = 1) {
+  const list = Object.entries(BALANCE.hearth.oxygenDevices).filter(([, d]) => stage >= d.fromStage);
+  const [id, spec] = list[list.length - 1];
+  return { id, ...spec };
+}
+
+export function getWoodTraits(species = 'pine') {
+  return BALANCE.combustion.traits[species] || {};
+}
+
+/** T_ignite = igniteSec * igniteMult(수종) * (이미 타는 불 위면 hotBedIgniteMult) */
+export function getLogIgniteSec(species = 'pine', onHotBed = false) {
+  const { igniteSec, hotBedIgniteMult } = BALANCE.combustion;
+  return igniteSec * (getWoodTraits(species).igniteMult ?? 1) * (onHotBed ? hotBedIgniteMult : 1);
+}
+
+/** T_burn = burnSec * burnMult(수종) */
+export function getLogBurnSec(species = 'pine') {
+  return BALANCE.combustion.burnSec * (getWoodTraits(species).burnMult ?? 1);
+}
+
+/** 송진 파열 간격 = popIntervalSec / (1 + popRatePerExtraLog * (n - 1)) */
+export function getPinePopIntervalSec(burningPineLogs = 0) {
+  if (burningPineLogs <= 0) return Infinity;
+  const { popIntervalSec, popRatePerExtraLog } = BALANCE.combustion.traits.pine;
+  return popIntervalSec / (1 + popRatePerExtraLog * (burningPineLogs - 1));
+}
+
+/** 송진 파열 1회가 채우는 폭염 게이지(%) = 100 * 단축 초 / 게이지 전체를 환산한 초 */
+export function getPinePopWaveGain() {
+  const { traits, waveFullChargeSec } = BALANCE.combustion;
+  return (100 * traits.pine.basePopCdReduce) / waveFullChargeSec;
+}
+
+export function getSmolderingLogs(hearth) {
+  return hearth.logs.filter((log) => log.ignite < 1);
+}
+
+/**
+ * 타는 장작에서 나오는 보너스 (같은 효과는 중첩되지 않음).
+ * powerMult = 1 + 고사목 피크 + 송진 서지 + 희귀목 고열, decayMult = 참나무 잔열
+ */
+export function getCombustionModifiers(hearth) {
+  const { traits } = BALANCE.combustion;
+  let peak = 0;
+  let glow = 0;
+  for (const log of hearth.logs) {
+    const t = getWoodTraits(log.species);
+    if (t.peakPower && log.age < t.peakSec) peak = Math.max(peak, t.peakPower);
+    if (t.glowPower) glow = Math.max(glow, t.glowPower);
+  }
+  const surge = hearth.resinSurgeTimer > 0 ? traits.pine.surgePower : 0;
+  return {
+    powerMult: 1 + peak + surge + glow,
+    decayMult: hearth.oakAfterglowTimer > 0 ? traits.oak.decayMult : 1,
+  };
+}
+
+/** 화력으로 나오고 있는 연료 = 현재 연료 - sum(아직 불이 덜 붙은 장작의 연료 * (1 - 착화 진행도)) */
+export function getHeatFuel(hearth) {
+  const pending = hearth.logs.reduce((sum, log) => sum + log.fuel * (1 - log.ignite), 0);
+  return Math.max(0, hearth.currentFuel - pending);
+}
+
+/** 지금 열원이 내는 화력과 반경 (착화 진행도와 수종 보너스 포함) */
+export function getHearthHeat({ hearth, upgrades, relics }) {
+  const fuel = getHeatFuel(hearth);
+  return {
+    fuel,
+    power: getTotalHeatPower(hearth.stage, upgrades.heat_output, fuel, relics) * getCombustionModifiers(hearth).powerMult,
+    radius: getTotalHeatRadius(hearth.stage, upgrades.heat_radius, hearth.heatWaveTimer > 0, fuel, hearth.stokePulseTimer),
+  };
 }
 
 export function getFuelBurnRate(stage = 1) {

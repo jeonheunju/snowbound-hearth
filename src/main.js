@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=21';
-import { GameRenderer } from './render.js?v=21';
-import { GameUI } from './ui.js?v=21';
-import { audio } from './audio.js?v=21';
-import { PLAYER } from './config.js?v=21';
-import { getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=21';
+import { GameController } from './game.js?v=22';
+import { GameRenderer } from './render.js?v=22';
+import { GameUI } from './ui.js?v=22';
+import { audio } from './audio.js?v=22';
+import { PLAYER, WORLD } from './config.js?v=22';
+import { getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=22';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -369,7 +369,9 @@ function animate(now) {
       input.forward = input.backward = input.left = input.right = input.sprint = input.jump = false;
       if (document.pointerLockElement) document.exitPointerLock();
     } else if (ev.type === 'bellows_pumped') {
-      audio.playBellowsWhoosh(ev.pumpCount || 1, Boolean(ev.triggered));
+      audio.playBellowsWhoosh(ev.pumpCount || 1, Boolean(ev.triggered), ev.device);
+    } else if (ev.type === 'resin_pop') {
+      audio.playResinPop(Math.hypot(game.state.player.x - WORLD.hearthPos.x, game.state.player.z - WORLD.hearthPos.z));
     } else if (ev.type === 'bellows_overburn_start') {
       audio.playStokeFire(true);
     } else if (ev.type === 'piece_stoked') {

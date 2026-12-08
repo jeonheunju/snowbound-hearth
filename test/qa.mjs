@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=21';
+import { GameController } from '../src/game.js?v=22';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -18,6 +18,15 @@ import {
   getTotalHeatPower,
   getSnowMeltRateAtDistance,
   getBellowsMeltMultiplier,
+  getCombustionModifiers,
+  getHeatFuel,
+  getHearthHeat,
+  getLogBurnSec,
+  getLogIgniteSec,
+  getOxygenDevice,
+  getPinePopIntervalSec,
+  getPinePopWaveGain,
+  getSmolderingLogs,
   getHearthStageSpec,
   getTrunkCutMotion,
   getTreeHardness,
@@ -38,9 +47,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=21';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=21';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=21';
+} from '../src/data/balance.js?v=22';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=22';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=22';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -683,7 +692,7 @@ function runQA() {
   game.consumeEvents();
   assert.equal(game.performInteract()?.action, 'feed_hearth');
   assert.ok(game.state.hearth.fireboxDoorTimer > 0, 'Stage 3 firebox door opens on feed_hearth');
-  stepSim(game, 1.0);
+  stepSim(game, 2.0);
   const doorClosedEv = game.consumeEvents().some((e) => e.type === 'firebox_closed');
   assert.equal(doorClosedEv, true, 'Firebox door closed event emitted after throw completes');
 
@@ -1266,7 +1275,6 @@ function runQA() {
 
   // 25. Milestone 2.7 Step 4/4: Stage 2+ 난로 풀무질(Bellows) 3연타 -> 10초 백열 연소(해빙 2.0x) & 쿨다운 25초 & Step 1~4 통합 검증
   assert.equal(game.state.hearth.stage, 1);
-  assert.equal(game.pumpBellows().reason, 'stage_locked', 'Bellows locked at Stage 1 Campfire');
 
   game.state.resources.firewood = Math.max(game.state.resources.firewood, 120);
   game.state.hearth.yardStonesCollected = Math.max(game.state.hearth.yardStonesCollected, 3);
@@ -1274,6 +1282,7 @@ function runQA() {
   assert.equal(game.state.hearth.stage, 2);
 
   const stage2MaxFuel = getHearthStageSpec(2).maxFuel;
+  Object.assign(game.state.hearth, { logs: [], speciesQueue: [] });
   game.state.hearth.currentFuel = stage2MaxFuel * 0.12; // 20% 미만
   game.consumeEvents();
   const lowFuelRes = game.pumpBellows();
@@ -1342,6 +1351,89 @@ function runQA() {
   assert.equal(game.state.hearth.bellowsCooldown, 0, 'Cooldown finishes 25 seconds after trigger');
   game.state.hearth.currentFuel = stage2MaxFuel * 0.7;
   assert.equal(game.pumpBellows().ok, true, 'Bellows works again after 25s cooldown');
+
+  // 26. Milestone 2.9 Step 1/2: 화구 장작 적재 · 착화 대기 · 산소 공급 · 수종별 연소
+  const { combustion } = BALANCE;
+  const burnGame = (stage = 1, fuel = 20) => {
+    const g = new GameController();
+    Object.assign(g.state.hearth, { stage, currentFuel: fuel });
+    g.consumeEvents();
+    return g;
+  };
+  const feed = (g, species, n = 1, fuel = 5) => {
+    for (let i = 0; i < n; i++) g._stokePieceIntoHearth({ species, fuel, isCrit: false });
+  };
+  assert.deepEqual([1, 2, 3, 4, 5].map((s) => getOxygenDevice(s).id), ['bellows', 'bellows', 'damper', 'valve', 'valve']);
+  near(getLogIgniteSec('birch'), getLogIgniteSec('pine') * 0.5, 'Birch ignites twice as fast');
+
+  // 연료는 즉시 전부 들어가고, 화력은 넣기 전보다 낮아지지 않은 채 착화 시간 동안 100%까지 오름
+  let fg = burnGame();
+  const heatBefore = getHearthHeat(fg.state).power;
+  feed(fg, 'oak', 4);
+  near(fg.state.hearth.currentFuel, 40, 'Fuel is credited at once');
+  near(getHearthHeat(fg.state).power, heatBefore, 'Smoldering never lowers current heat');
+  stepSim(fg, combustion.igniteSec * 0.5);
+  const heatHalf = getHeatFuel(fg.state.hearth);
+  assert.ok(heatHalf > 20 && heatHalf < fg.state.hearth.currentFuel);
+  stepSim(fg, combustion.igniteSec * 0.5 + 0.1);
+  near(getHeatFuel(fg.state.hearth), fg.state.hearth.currentFuel, 'Full output after ignition, nothing lost');
+
+  // 12개까지 쌓이고 나머지는 대기열. 얹은 연료도 화력 손실 없음
+  fg = burnGame();
+  feed(fg, 'oak', combustion.maxLogs + 5, 2);
+  assert.equal(fg.state.hearth.logs.length, combustion.maxLogs);
+  assert.equal(fg.state.hearth.speciesQueue.length, 5);
+  near(getHeatFuel(fg.state.hearth), 20, 'Overflow fuel ramps up with the pile');
+  stepSim(fg, combustion.igniteSec + getLogBurnSec('oak') + 0.3);
+  assert.equal(fg.state.hearth.logs.length, 5, 'Queue refills emptied slots');
+  assert.equal(fg.state.hearth.speciesQueue.length, 0);
+  near(getCombustionModifiers(fg.state.hearth).decayMult, 0.65, 'Oak afterglow slows decay');
+  stepSim(fg, combustion.igniteSec + getLogBurnSec('oak') + 1);
+  assert.equal(fg.state.hearth.logs.length, 0, 'Logs burn to ash and return to the pool');
+
+  // 착화 대기 중 산소 공급: 연료 20% 미만이어도 한 번에 완전 연소 (Stage 1 포함)
+  fg = burnGame(1, 0);
+  feed(fg, 'pine', 2, 2);
+  const blast = fg.pumpBellows();
+  assert.equal(blast.action, 'bellows_overburn');
+  assert.equal(getSmolderingLogs(fg.state.hearth).length, 0);
+  assert.equal(fg.consumeEvents().find((e) => e.type === 'bellows_overburn_start').ignited, 2);
+  feed(fg, 'oak');
+  assert.equal(getSmolderingLogs(fg.state.hearth).length, 0, 'Wood fed during overburn catches at once');
+
+  // 장작을 넣은 자리에서 그대로 [E] 한 번 더
+  fg = burnGame(1);
+  fg.state.player.carryFirewood = ['pine', 'pine', 'oak'].map((species) => ({ tier: 1, species, fuel: 4 }));
+  fg.state.player.x = 0;
+  fg.state.player.z = 2.2;
+  lookAt(fg, WORLD.hearthPos.x, WORLD.hearthPos.z, 0.5);
+  assert.equal(fg.performInteract()?.action, 'feed_hearth');
+  stepSim(fg, 0.6);
+  assert.deepEqual(fg.state.hearth.logs.map((l) => l.species), ['pine', 'oak', 'pine'], 'Carried species are interleaved');
+  assert.equal(fg.performInteract()?.action, 'bellows_overburn', 'Second [E] at the hearth blows the fire up');
+
+  // 수종 보너스
+  fg = burnGame(2, 200);
+  feed(fg, 'deadwood');
+  near(getCombustionModifiers(fg.state.hearth).powerMult, 1.3, 'Deadwood peak');
+  stepSim(fg, combustion.traits.deadwood.peakSec + 0.1);
+  near(getCombustionModifiers(fg.state.hearth).powerMult, 1, 'Peak ends');
+  for (const species of ['charred', 'ironwood']) {
+    const g = burnGame();
+    feed(g, species);
+    assert.ok(getCombustionModifiers(g.state.hearth).powerMult > 1);
+  }
+  fg = burnGame(2, 200);
+  feed(fg, 'pine', 12);
+  assert.ok(getPinePopIntervalSec(12) < getPinePopIntervalSec(1));
+  stepSim(fg, combustion.igniteSec + 0.1);
+  Object.assign(fg.state.hearth, { bellowsCooldown: 20, overdriveGauge: 10, pinePopCharge: 1 });
+  fg.consumeEvents();
+  fg._updateFireLogs(0.01);
+  assert.ok(fg.consumeEvents().some((e) => e.type === 'resin_pop'));
+  near(fg.state.hearth.bellowsCooldown, 20 - combustion.traits.pine.basePopCdReduce, 'Pop cuts device cooldown');
+  near(fg.state.hearth.overdriveGauge, 10 + getPinePopWaveGain(), 'Pop charges heat wave');
+  near(getCombustionModifiers(fg.state.hearth).powerMult, 1.2, 'Resin surge');
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),
