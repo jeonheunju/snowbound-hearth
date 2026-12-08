@@ -3,7 +3,7 @@
  * 배경이 투명하지 않은 그림은 바깥 배경만 지우고, 불러오지 못하면 대체 그림 없이 오류 문구를 띄움
  */
 
-import { VERSION } from '../config.js?v=35';
+import { VERSION } from '../config.js?v=36';
 
 /** 네 모서리가 모두 흰색이거나 모두 검정이면 바깥에서 이어진 같은 색만 지움 (테두리 안쪽의 눈은 그대로) */
 export function clearOuterBackground(px, width, height, extraSeeds = []) {
@@ -26,7 +26,7 @@ export function clearOuterBackground(px, width, height, extraSeeds = []) {
   return true;
 }
 
-/** 우하단 구석의 작은 표식 제거. 액자 세 장 모두 테두리가 닿지 않는 자리 */
+/** 우하단 구석의 작은 표식 제거. 모든 액자에서 테두리가 닿지 않는 자리 */
 function clearCornerMark(px, width, height) {
   let hasMark = false;
   for (let y = Math.ceil(height * 0.84); y < height; y++) {

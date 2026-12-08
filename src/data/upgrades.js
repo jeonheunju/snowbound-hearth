@@ -3,7 +3,7 @@
  * Reference: docs/01_GAME_DESIGN_AND_AGY_SPEC.md, docs/02_BALANCE_AND_FORMULAS.md
  */
 
-import { calcExponentialCost } from './balance.js?v=35';
+import { calcExponentialCost } from './balance.js?v=36';
 
 export const UPGRADE_TABS = Object.freeze([
   { id: 'axe', label: '도끼 & 운반', subLabel: 'AXE & HAUL' },
@@ -219,6 +219,13 @@ export const HEARTH_REBUILDS = Object.freeze({
     costs: { steel: 60, resin: 120 },
   },
 });
+
+/** 최대 레벨이 아니고 지금 자원으로 살 수 있는지 */
+export function canAffordUpgrade(def, { upgrades, resources }) {
+  const level = upgrades[def.id] || 0;
+  return level < def.maxLevel
+    && Object.entries(getUpgradeCost(def, level)).every(([key, amount]) => (resources[key] || 0) >= amount);
+}
 
 export const CURRENCY_LABELS = Object.freeze({
   firewood: '장작',

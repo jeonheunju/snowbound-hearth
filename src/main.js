@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=35';
-import { GameRenderer } from './render.js?v=35';
-import { GameUI } from './ui.js?v=35';
-import { audio } from './audio.js?v=35';
-import { PLAYER, WORLD } from './config.js?v=35';
-import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=35';
+import { GameController } from './game.js?v=36';
+import { GameRenderer } from './render.js?v=36';
+import { GameUI } from './ui.js?v=36';
+import { audio } from './audio.js?v=36';
+import { PLAYER, WORLD } from './config.js?v=36';
+import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=36';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();

@@ -4,9 +4,9 @@
  * 최악의 낭비에서도 열원 개축이 막히지 않는지 확인함. 장작·송진·해빙 속도는 계산하지 않음
  */
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=35';
-import { BALANCE, getAxePower, getAxeSwingProfile, getScrapVeinAmount, getSmeltRecipe } from '../src/data/balance.js?v=35';
-import { HEARTH_REBUILDS, UPGRADES, getUpgradeCost } from '../src/data/upgrades.js?v=35';
+import { GameController } from '../src/game.js?v=36';
+import { BALANCE, getAxePower, getAxeSwingProfile, getScrapVeinAmount, getSmeltRecipe } from '../src/data/balance.js?v=36';
+import { HEARTH_REBUILDS, UPGRADES, getUpgradeCost } from '../src/data/upgrades.js?v=36';
 
 const SCRAP_TIME_SHARE = 0.25; // 플레이 시간 중 고철을 캐러 다니는 비율
 const WALK_SEC = 10;           // 다음 더미까지 걷는 시간

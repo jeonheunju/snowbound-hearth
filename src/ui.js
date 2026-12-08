@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md
  */
 
-import { WORLD } from './config.js?v=35';
+import { WORLD } from './config.js?v=36';
 import {
   BALANCE,
   getAxePower,
@@ -21,18 +21,19 @@ import {
   getAutoWedgePeriod,
   getBellowsMeltMultiplier,
   getHearthHeat,
-  getSmolderingLogs,
-} from './data/balance.js?v=35';
+} from './data/balance.js?v=36';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=35';
-import { audio } from './audio.js?v=35';
-import { loadUiFrames } from './ui/frameImage.js?v=35';
-import { HearthHud } from './ui/hearthHud.js?v=35';
+  canAffordUpgrade,
+} from './data/upgrades.js?v=36';
+import { audio } from './audio.js?v=36';
+import { loadUiFrames } from './ui/frameImage.js?v=36';
+import { HearthHud } from './ui/hearthHud.js?v=36';
+import { TopHud } from './ui/topHud.js?v=36';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
@@ -86,18 +87,9 @@ export class GameUI {
   }
 
   _cacheElements() {
-    this.elThawPct = document.getElementById('hud-thaw-pct');
-    this.elZoneLabel = document.getElementById('hud-zone-label');
-    this.elThawFill = document.getElementById('hud-thaw-fill');
-
-    this.elLogs = document.getElementById('res-logs');
-    this.elLogsLabel = document.getElementById('res-logs-label');
-    this.elFirewood = document.getElementById('res-firewood');
-    this.elFirewoodLabel = document.getElementById('res-firewood-label');
+    this.topHud = new TopHud();
     this.elRareTotal = document.getElementById('res-rare');
     this.elRareDetail = document.getElementById('rare-detail');
-    this.elScrapSteel = document.getElementById('res-scrap-steel');
-    this.elResin = document.getElementById('res-resin');
 
     this.elCrosshairDot = document.getElementById('crosshair-dot');
     this.elCrosshairPrompt = document.getElementById('crosshair-prompt');
@@ -108,10 +100,7 @@ export class GameUI {
     this.elHeatVignette = document.getElementById('screen-heat-vignette');
     this.elActionCallout = document.getElementById('hearth-action-callout');
 
-    this.elHearthTitle = document.getElementById('hearth-stage-title');
-    this.elHearthStats = document.getElementById('hearth-live-stats');
     this.hearthHud = new HearthHud(document.getElementById('hearth-hud'));
-    this.elWaveHint = document.getElementById('hearth-wave-hint');
 
     this.elForgeModal = document.getElementById('forge-modal');
     this.elForgeResBar = document.getElementById('forge-res-bar');
@@ -119,7 +108,6 @@ export class GameUI {
     this.elRebuildCard = document.getElementById('drawer-rebuild-card');
     this.elSmeltCard = document.getElementById('drawer-smelt-card');
     this.elDrawerRareStrip = document.getElementById('drawer-rare-strip');
-    this.elRareItems = document.getElementById('hud-rare-items');
     this.elDrawerRelicStrip = document.getElementById('drawer-relic-strip');
     this.elUpgradeList = document.getElementById('drawer-upgrade-list');
 
@@ -776,10 +764,9 @@ export class GameUI {
       const isMax = curLv >= def.maxLevel;
       const costs = getUpgradeCost(def, curLv);
 
-      let affordable = !isMax;
+      const affordable = canAffordUpgrade(def, state);
       const costTags = Object.entries(costs).map(([k, amt]) => {
         const have = state.resources[k] || 0;
-        if (have < amt) affordable = false;
         return `<span class="cost-chip ${have >= amt ? 'ok' : 'lack'}">${CURRENCY_LABELS[k]} ${amt}</span>`;
       });
 
@@ -825,48 +812,13 @@ export class GameUI {
   update() {
     const state = this.game.state;
     const p = state.player;
-    const zoneSpec = BALANCE.zones[Math.max(0, Math.min(3, state.world.unlockedZone - 1))];
 
-    // 1. 좌상단 자원 바 4칸과 보조 배지
-    const pct = (state.world.thawRatio * 100).toFixed(1);
-    if (this.elThawPct) this.elThawPct.textContent = `${pct}%`;
-    if (this.elZoneLabel) {
-      const shortName = zoneSpec.name.split(' & ')[0];
-      this.elZoneLabel.textContent = `Zone ${zoneSpec.id} · ${shortName}`;
-    }
-    if (this.elThawFill) {
-      this.elThawFill.style.width = `${(state.world.thawRatio * 100).toFixed(2)}%`;
-    }
-
-    const roundCount = p.carryRounds?.length || 0;
-    if (this.elLogs) {
-      const trunkCap = getMaxCarryTrunks(state.upgrades.haul_capacity, state.relics);
-      this.elLogs.textContent = roundCount > 0 ? `${roundCount}/1` : `${p.carryTrunks.length}/${trunkCap}`;
-      this.elLogsLabel.textContent = roundCount > 0 ? '토막' : '원목';
-      this.elLogs.classList.toggle('is-held', roundCount > 0 || p.carryTrunks.length > 0);
-    }
-    if (this.elFirewood) {
-      const woodCap = getMaxCarryFirewood(state.upgrades.haul_capacity, state.relics);
-      this.elFirewood.textContent = Math.floor(state.resources.firewood).toLocaleString();
-      this.elFirewoodLabel.textContent = `장작 · 손 ${p.carryFirewood.length}/${woodCap}`;
-      this.elFirewoodLabel.classList.toggle('is-held', p.carryFirewood.length > 0);
-    }
-    if (this.elScrapSteel) {
-      const scrap = `고철 ${Math.floor(state.resources.scrap).toLocaleString()}`;
-      this.elScrapSteel.textContent = state.hearth.stage >= 4 || state.resources.steel > 0
-        ? `${scrap} · 강철 ${Math.floor(state.resources.steel).toLocaleString()}`
-        : scrap;
-    }
-    if (this.elResin) this.elResin.textContent = `송진 ${Math.floor(state.resources.resin).toLocaleString()}`;
+    // 1. 희귀 재료 (나머지 상단 HUD는 topHud)
     const rareKey = Object.values(state.rareItems).join();
-    if (this.elRareItems && rareKey !== this._lastRareKey) {
+    if (rareKey !== this._lastRareKey) {
       this._lastRareKey = rareKey;
       const items = Object.entries(state.rareItems);
       this.elRareTotal.textContent = items.reduce((sum, [, count]) => sum + count, 0);
-      this.elRareItems.innerHTML = items
-        .filter(([, count]) => count > 0)
-        .map(([id, count]) => `<span class="rare-chip">${rareItemIcon(id)}${count}</span>`)
-        .join('');
       this.elRareDetail.innerHTML = items
         .map(([id, count]) => {
           const item = BALANCE.rareItems[id];
@@ -923,7 +875,7 @@ export class GameUI {
     const stage = state.hearth.stage;
     const stageSpec = getHearthStageSpec(stage);
     const isWave = state.hearth.heatWaveTimer > 0;
-    const { power: pTotal, radius: rTotal } = getHearthHeat(state);
+    const heat = getHearthHeat(state);
 
     const heatWaveReady = stage >= 2 && state.hearth.overdriveGauge >= 100 && !isWave;
     const radiusCleared =
@@ -962,17 +914,7 @@ export class GameUI {
       }
     }
 
-    if (this.elHearthTitle) {
-      this.elHearthTitle.textContent = `STAGE ${stage} · ${stageSpec.name}`;
-    }
-    if (this.elHearthStats) {
-      const overburnTag = isOverburn ? ` · 백열 연소 ${bellowsTimer.toFixed(1)}s` : '';
-      const igniteTag = state.hearth.igniteTimer > 0 ? ` · 점화 ${Math.ceil(state.hearth.igniteTimer)}s` : '';
-      const tinderTag = state.hearth.tinderTimer > 0 ? ` · 연료 절약 ${Math.ceil(state.hearth.tinderTimer)}s` : '';
-      const smolderTag = getSmolderingLogs(state.hearth).length > 0 ? ' · 불붙는 중' : '';
-      const afterglowTag = state.hearth.oakAfterglowTimer > 0 ? ` · 참나무 잔열 ${Math.ceil(state.hearth.oakAfterglowTimer)}s` : '';
-      this.elHearthStats.textContent = `반경 ${rTotal.toFixed(1)}m · 화력 ${pTotal.toFixed(1)}${overburnTag}${smolderTag}${igniteTag}${tinderTag}${afterglowTag}`;
-    }
+    this.topHud.update(state, heat, this.game.canRebuildHearth());
     this.hearthHud.update({
       currentHeat: state.hearth.currentHeat,
       targetHeat: state.hearth.targetHeat,
@@ -982,16 +924,5 @@ export class GameUI {
       isOverburn,
       areaM2: Math.max(0, Math.round(state.world.remainingSnowAreaM2 || 0)),
     });
-    if (this.elWaveHint) {
-      if (stage < 2) {
-        this.elWaveHint.textContent = `돌 화덕 개축 필요: 장작 ${Math.floor(state.resources.firewood)}/60 · 앞마당 돌 ${state.hearth.yardStonesCollected}/3`;
-      } else if (stage >= 5 && !state.world.escaped && state.world.gateIceRatio <= 0.12) {
-        this.elWaveHint.textContent = '북쪽 설산 관문 해빙 완료! 관문 너머(북쪽)로 도보 탈출하세요!';
-      } else if (isWave) {
-        this.elWaveHint.textContent = `폭염 파동 가동 중 (${state.hearth.heatWaveTimer.toFixed(1)}s)`;
-      } else {
-        this.elWaveHint.textContent = '';
-      }
-    }
   }
 }

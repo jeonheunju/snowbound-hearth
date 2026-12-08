@@ -1,5 +1,7 @@
 /* SNOWBOUND HEARTH v2 — First-Person Minimal Crosshair, Boxless HUD & Forge Drawer */
 :root {
+  --top-center-w: clamp(360px, 34vw, 520px);
+  --top-center-h: calc(var(--top-center-w) * 9 / 21); /* 아래 안내 줄들이 이 밑에서 시작 */
   --hearth-hud: min(340px, 36vh, 36vw); /* 하단 화로 HUD 한 변 */
   --text-main: #fff3dc;
   --text-sub: #d8c8b4;
@@ -68,7 +70,7 @@ html, body {
 
 /* 무쇠 명판: 안내·알림·카드 공용 바탕 */
 :is(.crosshair-prompt, .crosshair-feedback, .hearth-action-callout, .snow-wall-hint, .pointer-overlay,
-  .floating-banner, .strike-result, .resource-badges, .hearth-caption, .rare-detail, .upgrade-card, .drawer-rebuild-card,
+  .floating-banner, .strike-result, .rare-detail, .upgrade-card, .drawer-rebuild-card,
   .drawer-smelt-card, .drawer-relic-strip, .rare-slot, .drawer-tab-btn, .relic-choice-card,
   .choice-modal-panel, .settings-keybinds, .ghost-action-btn, .drawer-close-btn) {
   background: var(--iron);
@@ -105,7 +107,7 @@ html, body {
 
 .hearth-action-callout {
   position: fixed;
-  top: max(13%, 156px);
+  top: calc(var(--top-center-h) + 16px);
   left: 50%;
   transform: translateX(-50%);
   pointer-events: none;
@@ -328,7 +330,7 @@ html, body {
 
 .strike-result {
   position: fixed;
-  top: 196px; /* 안내 줄 아래, 모탕 위 토막은 가리지 않는 높이 */
+  top: calc(var(--top-center-h) + 16px); /* 안내 줄 아래, 모탕 위 토막은 가리지 않는 높이 */
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -430,98 +432,187 @@ html, body {
   pointer-events: none;
 }
 
-/* 좌상단 손그림 자원 바 */
-.hud-resources {
+/* 상단 손그림 HUD 2종. 칸 위치는 그림 속 숯색 철판의 실제 자리, 글자 크기는 액자 너비 기준 */
+.top-left-hud,
+.top-center-hud {
   position: fixed;
-  top: -8px;
-  left: -8px;
-  width: 540px;
+  container-type: inline-size;
   pointer-events: none;
   z-index: 10;
-}
-
-.hud-resources:has(.is-rare:hover) {
-  z-index: 21; /* 펼친 희귀 재료 목록이 안내 줄에 가리지 않게 */
-}
-
-.resource-bar {
-  position: relative;
-  aspect-ratio: 4;
-}
-
-/* 그림 속 네 칸의 실제 자리. 칸막이 두께만큼 간격을 둠 */
-.resource-slots {
-  position: absolute;
-  inset: 35% 8.3%;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  column-gap: 2.6%;
-}
-
-.res-slot {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  line-height: 1;
-  white-space: nowrap;
-  text-shadow: 0 1px 2px #000000, 0 0 4px #000000;
-}
-
-.res-slot > b {
-  font-size: 1.12rem;
-  font-weight: 900;
-  color: var(--ivory);
+  color: #fff3dc;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
   font-variant-numeric: tabular-nums;
 }
 
-.res-slot > small {
-  font-size: 0.69rem;
+.top-left-hud {
+  top: 14px;
+  left: 16px;
+  width: clamp(320px, 28vw, 440px);
+  aspect-ratio: 4 / 1;
+}
+
+.top-left-hud:has(.is-rare:hover) {
+  z-index: 21; /* 펼친 희귀 재료 목록이 안내 줄에 가리지 않게 */
+}
+
+.top-center-hud {
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: var(--top-center-w);
+  aspect-ratio: 21 / 9;
+}
+
+.top-left-hud [data-fit],
+.top-center-hud [data-fit] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: center;
   font-weight: 700;
-  color: #ffd17a;
+  font-size: calc(var(--size) * var(--fit, 1));
 }
 
-.res-slot > .is-held {
-  color: #ffffff;
-  text-shadow: 0 0 8px #ff9a3c, 0 1px 2px #000000;
+.top-left-hud b,
+.top-center-hud b {
+  font-weight: 900;
+  color: #ffc864;
 }
 
-.res-slot:has(.thaw-track) {
-  padding-bottom: 5px;
-  gap: 2px;
-}
-
-.thaw-track {
+.top-resources,
+.top-carry,
+.top-forge,
+.top-title,
+.top-goal {
   position: absolute;
-  inset: auto 4px 0;
-  height: 3px;
-  background: #000000;
+  display: flex;
+  align-items: center;
+  justify-content: safe center;
 }
 
-#hud-thaw-fill {
-  height: 100%;
-  width: 0;
-  background: #ffd17a;
-  transition: width 0.2s ease-out;
+.top-resources {
+  --size: clamp(10px, 2.9cqw, 13px);
+  inset: 26.4% 10% 44%;
+  justify-content: space-around;
+  gap: 0.6em;
 }
 
-.res-slot.is-rare {
+.top-resources b {
+  margin-left: 0.15em;
+  font-size: 1.5em;
+}
+
+.top-resources > span {
+  display: flex;
+  align-items: baseline;
+}
+
+.top-resources .is-rare {
   pointer-events: auto;
+}
+
+.top-carry {
+  --size: clamp(9.5px, 2.75cqw, 12px);
+  inset: 68% 44.5% 17.5% 10.5%;
+  gap: 0.8em;
+}
+
+.top-carry b {
+  color: inherit;
+}
+
+.top-carry b.is-held {
+  color: #ffc864;
+}
+
+.top-forge {
+  --size: clamp(9.5px, 2.75cqw, 12px);
+  inset: 68% 10.5% 17.5% 68.5%;
+}
+
+.top-forge.is-ready {
+  color: #ffc864;
+  animation: forgeReadyPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes forgeReadyPulse {
+  50% { color: #fff0b8; text-shadow: 0 0 8px #ffae35, 0 1px 3px rgba(0, 0, 0, 0.95); }
+}
+
+.top-title {
+  --size: 2.9cqw;
+  inset: 9.6% 34% 78.6%;
+  color: #ffe8b8;
+}
+
+.top-center-hud .top-title {
+  font-weight: 900;
+}
+
+.top-thaw {
+  position: absolute;
+  inset: 32.8% 7.7% 38.1%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.4cqw;
+  padding: 0 4%;
+  clip-path: polygon(4.2% 0, 95.8% 0, 100% 28%, 100% 71%, 95.8% 100%, 4.2% 100%, 0 71%, 0 28%);
+}
+
+/* 얼음에서 열기로. 색은 칸 전체 너비에 고정되고 채워진 만큼만 드러남 */
+.top-thaw-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, #2f6f9c, #5a7f8e 35%, #b8642a 70%, #f0912c) 0 0 / 84.6cqw 100% no-repeat;
+  box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.45), inset -2px 0 0 #ffe0a0;
+  opacity: 0.85;
+  transition: width 0.4s ease-out;
+}
+
+.top-area,
+.top-rate {
+  position: relative;
+  line-height: 1.25;
+  paint-order: stroke;
+  -webkit-text-stroke: 3px rgba(12, 9, 7, 0.85);
+}
+
+.top-area {
+  --size: 4cqw;
+}
+
+.top-center-hud .top-area {
+  font-weight: 900;
+}
+
+.top-rate {
+  --size: 2.9cqw;
+}
+
+.top-rate b {
+  margin-right: 0.5em;
+  color: color-mix(in srgb, #ff9a2e var(--heat, 0%), #fff3dc);
+}
+
+.top-goal {
+  --size: 2.75cqw;
+  inset: 72% 11% 13%;
+}
+
+.top-goal.is-event {
+  color: #ffc864;
 }
 
 .rare-detail {
   display: none;
   position: absolute;
-  top: calc(100% + 26px);
-  left: 50%;
-  translate: -50% 0;
+  top: calc(100% + 4px);
+  right: 0;
   padding: 8px 12px;
   z-index: 2;
 }
 
-.res-slot.is-rare:hover .rare-detail {
+.top-left-hud:has(.is-rare:hover) .rare-detail {
   display: grid;
   gap: 8px;
 }
@@ -549,18 +640,6 @@ html, body {
   font-style: normal;
   font-weight: 600;
   color: var(--text-sub);
-}
-
-.resource-badges {
-  display: flex;
-  gap: 14px;
-  width: max-content;
-  margin: -18px 0 0 34px;
-  padding: 4px 12px;
-  font-size: 0.75rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .ghost-action-btn {
@@ -592,23 +671,6 @@ html, body {
 /* 모탕 작업 중에는 충전 게이지 아래로 작게 물러남 */
 .is-block-work .hud-bottom-center {
   --hearth-hud: 125px;
-}
-
-/* 화면 맨 위 가운데: 화로 단계·반경·화력 */
-.hearth-caption {
-  position: fixed;
-  top: 14px;
-  left: max(50%, 740px); /* 좁은 화면에서는 왼쪽 자원 바를 피해 비켜남 */
-  transform: translateX(-50%);
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 18px;
-  pointer-events: none;
-  text-align: center;
-  white-space: nowrap;
-  text-shadow: var(--shadow-strong);
 }
 
 .hearth-hud {
@@ -715,29 +777,10 @@ html, body {
   font-size: 76px;
 }
 
-.hearth-stage-name {
-  font-size: 1.15rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-
-.hearth-live-stats {
-  font-size: 0.92rem;
-  font-weight: 600;
-  color: var(--text-sub);
-}
-
-.wave-hint-text {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: var(--text-sub);
-  text-shadow: var(--shadow-strong);
-}
-
 /* 플로팅 배너 */
 .toast-layer {
   position: fixed;
-  top: max(17%, 190px);
+  top: calc(var(--top-center-h) + 56px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -1151,26 +1194,6 @@ html, body {
   flex: 1;
 }
 
-.rare-chips {
-  display: flex;
-  gap: 10px;
-}
-
-.rare-chips:empty {
-  display: none;
-}
-
-.rare-chip svg {
-  width: 14px;
-  height: 14px;
-}
-
-.rare-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 .drawer-rare-strip {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1403,7 +1426,7 @@ html, body {
 }
 
 /* 번쩍임 줄이기: 반복해서 깜빡이는 빛을 고정된 빛으로 바꿈 */
-.reduce-flash :is(.screen-heat-vignette, .charge-zone, .hh-socket, .hh-wave, .hh-wave-text, .upgrade-card) {
+.reduce-flash :is(.screen-heat-vignette, .charge-zone, .hh-socket, .hh-wave, .hh-wave-text, .upgrade-card, .top-forge) {
   animation: none !important;
 }
 

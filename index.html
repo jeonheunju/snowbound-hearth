@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=35" />
+  <link rel="stylesheet" href="./style.css?v=36" />
   <script type="importmap">
     {
       "imports": {
@@ -46,48 +46,34 @@
     화면을 클릭해 설산으로 들어가기 (WASD 이동 · 좌클릭 벌목/채굴/분할 · E 들기/투입/강화소 · ESC 일시정지)
   </button>
 
-  <!-- 좌상단 손그림 자원 바 4칸 + 보조 배지 -->
-  <header class="hud-resources">
-    <div class="resource-bar">
-      <img class="ui-frame" data-ui-frame="ui_resource_bar.png" alt="" />
-      <div class="resource-slots">
-        <div class="res-slot">
-          <b id="res-logs">0/1</b>
-          <small id="res-logs-label">원목</small>
-        </div>
-        <div class="res-slot">
-          <b id="res-firewood">0</b>
-          <small id="res-firewood-label">장작 · 손 0/6</small>
-        </div>
-        <div class="res-slot is-rare">
-          <b id="res-rare">0</b>
-          <small>희귀 재료</small>
-          <div id="rare-detail" class="rare-detail"></div>
-        </div>
-        <div class="res-slot">
-          <b id="hud-thaw-pct">0.0%</b>
-          <small>해빙 진행률</small>
-          <div class="thaw-track"><div id="hud-thaw-fill"></div></div>
-        </div>
-      </div>
+  <!-- 좌상단 손그림 자원 HUD (src/ui/topHud.js) -->
+  <header class="top-left-hud">
+    <img class="ui-frame" data-ui-frame="ui_top_left_hud.png" alt="" />
+    <div class="top-resources" data-fit>
+      <span>원목 <b data-top="trunks">0</b></span>
+      <span>토막 <b data-top="rounds">0</b></span>
+      <span>장작 <b data-top="firewood">0</b></span>
+      <span class="is-rare">희귀 <b id="res-rare">0</b></span>
     </div>
-    <div class="resource-badges">
-      <span id="hud-zone-label"></span>
-      <span id="res-scrap-steel"></span>
-      <span id="res-resin"></span>
-      <span id="hud-rare-items" class="rare-chips"></span>
-    </div>
+    <div id="rare-detail" class="rare-detail"></div>
+    <div class="top-carry" data-fit><b data-top="carry"></b> <span data-top="materials"></span></div>
+    <div class="top-forge" data-top="forge" data-fit>[E] 강화소</div>
   </header>
+
+  <!-- 상단 중앙 손그림 해빙 진행도 HUD -->
+  <section class="top-center-hud">
+    <img class="ui-frame" data-ui-frame="ui_top_center_hud.png" alt="" />
+    <div class="top-title" data-top="title" data-fit></div>
+    <div class="top-thaw">
+      <div class="top-thaw-fill" data-top="thawFill"></div>
+      <div class="top-area" data-fit><span data-top="area"></span> <b data-top="pct"></b></div>
+      <div class="top-rate" data-fit><b data-top="rate"></b> <span data-top="heat"></span></div>
+    </div>
+    <div class="top-goal" data-top="goal" data-fit></div>
+  </section>
 
   <!-- 플로팅 타격/크리티컬/이벤트 배너 -->
   <div id="toast-layer" class="toast-layer"></div>
-
-  <!-- 상단 중앙: 화로 단계 -->
-  <div class="hearth-caption">
-    <span id="hearth-stage-title" class="hearth-stage-name">STAGE 1 · 작은 모닥불</span>
-    <span id="hearth-live-stats" class="hearth-live-stats">반경 3.2m · 화력 1.0</span>
-    <span id="hearth-wave-hint" class="wave-hint-text"></span>
-  </div>
 
   <!-- 하단 중앙: 손그림 화염관(현재/예고 화력) + 폭염 아크 (src/ui/hearthHud.js) -->
   <section class="hud-bottom-center">
@@ -203,6 +189,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=35"></script>
+  <script type="module" src="./src/main.js?v=36"></script>
 </body>
 </html>
