@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md
  */
 
-import { WORLD } from './config.js?v=28';
+import { WORLD } from './config.js?v=29';
 import {
   BALANCE,
   getAxePower,
@@ -22,17 +22,17 @@ import {
   getBellowsMeltMultiplier,
   getHearthHeat,
   getSmolderingLogs,
-} from './data/balance.js?v=28';
+} from './data/balance.js?v=29';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=28';
-import { audio } from './audio.js?v=28';
-import { loadUiFrames } from './ui/frameImage.js?v=28';
-import { HearthHud } from './ui/hearthHud.js?v=28';
+} from './data/upgrades.js?v=29';
+import { audio } from './audio.js?v=29';
+import { loadUiFrames } from './ui/frameImage.js?v=29';
+import { HearthHud } from './ui/hearthHud.js?v=29';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
@@ -140,6 +140,7 @@ export class GameUI {
     this.elLabelMouseSens = document.getElementById('label-mouse-sens');
     this.elInputShakeStrength = document.getElementById('input-shake-strength');
     this.elLabelShakeStrength = document.getElementById('label-shake-strength');
+    this.elInputReduceFlash = document.getElementById('input-reduce-flash');
     this.elBtnResetSave = document.getElementById('btn-reset-save');
     this.elResetConfirmBox = document.getElementById('settings-reset-confirm');
     this.elBtnResetConfirm = document.getElementById('btn-reset-confirm');
@@ -213,6 +214,15 @@ export class GameUI {
       this.callbacks.onShakeStrengthChange?.(pct / 100);
     });
 
+    this.elInputReduceFlash?.addEventListener('change', (e) => {
+      try {
+        localStorage.setItem('snowbound_reduce_flash', e.target.checked ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      this._setReduceFlash(e.target.checked);
+    });
+
     this.elBtnResetSave?.addEventListener('click', () => {
       if (this.elBtnResetSave) this.elBtnResetSave.style.display = 'none';
       if (this.elResetConfirmBox) this.elResetConfirmBox.style.display = 'flex';
@@ -242,7 +252,22 @@ export class GameUI {
     });
   }
 
+  _setReduceFlash(on) {
+    this.reduceFlash = on;
+    if (this.elInputReduceFlash) this.elInputReduceFlash.checked = on;
+    document.body.classList.toggle('reduce-flash', on);
+    this.callbacks.onReduceFlashChange?.(on);
+  }
+
   _restorePreferences() {
+    let savedFlash = null;
+    try {
+      savedFlash = localStorage.getItem('snowbound_reduce_flash');
+    } catch {
+      // ignore
+    }
+    // 창 애니메이션만 끈 PC에서도 타격감이 줄지 않게, 직접 켰을 때만 적용
+    this._setReduceFlash(savedFlash === '1');
     try {
       const savedShake = localStorage.getItem('snowbound_shake_strength');
       if (savedShake !== null) {
@@ -483,9 +508,9 @@ export class GameUI {
     } else if (ev.type === 'zone_unlocked') {
       this.spawnBanner(`ZONE ${ev.zone} 해금!`, true);
     } else if (ev.type === 'bellows_pumped') {
-      if (!ev.triggered) this.hearthHud.flashHeat(ev.pumpCount);
+      if (!ev.triggered && !this.reduceFlash) this.hearthHud.flashHeat(ev.pumpCount);
     } else if (ev.type === 'resin_pop') {
-      if (ev.waveGain > 0) this.hearthHud.flashWave();
+      if (ev.waveGain > 0 && !this.reduceFlash) this.hearthHud.flashWave();
     } else if (ev.type === 'bellows_overburn_start') {
       this.spawnBanner(`백열 연소! ${ev.duration}초간 해빙 속도 ${ev.meltMult.toFixed(1)}배`, true, 3600);
     } else if (ev.type === 'bellows_blocked') {

@@ -121,6 +121,9 @@ export const BALANCE = Object.freeze({
     },
     treeFallHoldSec: 0.3,   // 마지막 타격 후 쓰러지기 전 정적
     treeFallSec: 0.9,
+    fellTrauma: 0.5,        // 마지막 한 방의 화면 흔들림
+    // 나무가 땅을 때리는 흔들림: 가까울수록 크고 farM 밖에서는 farMult만 남음
+    landShake: { trauma: 0.72, nearM: 4, farM: 18, farMult: 0.3 },
     pieceVisualScale: 0.75, // 장작 조각 표시 크기 (시야 가림 방지)
     splitOpenSec: 0.08, // 도끼가 박힌 뒤 토막이 결 따라 벌어지는 시간 (이후 조각 발사)
     // 모탕 스탠딩 작업: 홀드 게이지 강타
@@ -176,6 +179,7 @@ export const BALANCE = Object.freeze({
       comboStep: 0.10,
       comboMaxBonus: 0.50,
       perfectFovPunchDeg: 4.5,
+      perfectTrauma: 0.6,   // 흔들림은 값의 제곱이라 일반 강타(0.26)보다 확연히 큼
       perfectBounceM: 0.04, // 날이 모탕에 닿은 뒤 튀어 오르는 높이
       // raiseSec: 떼고 나서 들어 올리는(과충전은 처지는) 시간, strikeSec: 내려치는 시간
       // embedSec: 날이 박혀 멈춘 시간, pullSec: 힘주어 뽑는 시간, weight: 카메라 침하·저역음 세기
@@ -183,7 +187,7 @@ export const BALANCE = Object.freeze({
         light: { damageMult: 1.0, minLift: 0.34, raiseSec: 0.06, strikeSec: 0.07, embedSec: 0.06, pullSec: 0.24, weight: 0.4, hitstopSec: 0.03, debrisMult: 0.7 },
         early: { damageMult: 0.55, minLift: 0.5, raiseSec: 0.05, strikeSec: 0.08, embedSec: 0.12, pullSec: 0.46, weight: 0.6, hitstopSec: 0.06, debrisMult: 0.6 },
         good: { minLift: 0, raiseSec: 0, strikeSec: 0.075, embedSec: 0.12, pullSec: 0.48, weight: 1, hitstopSec: 0.06, debrisMult: 1.5 },
-        perfect: { minLift: 0, raiseSec: 0, strikeSec: 0.06, embedSec: 0.05, pullSec: 0.5, weight: 1.25, hitstopSec: 0.08, debrisMult: 1.7 },
+        perfect: { minLift: 0, raiseSec: 0, strikeSec: 0.06, embedSec: 0.05, pullSec: 0.5, weight: 1.25, hitstopSec: 0.11, debrisMult: 1.7 },
         over: { damageMult: 0.55, minLift: 0, raiseSec: 0.17, strikeSec: 0.15, embedSec: 0.12, pullSec: 0.5, weight: 0.5, hitstopSec: 0.06, debrisMult: 0.35 },
       },
     },
@@ -219,7 +223,7 @@ export const BALANCE = Object.freeze({
       hitstopSec: 0.04,
       glanceHitstopSec: 0.02,
       // 타격 종류별 월드 전체 정지 시간 (초)
-      worldHitstop: { hit: 0.045, break: 0.07, fell: 0.09 },
+      worldHitstop: { hit: 0.045, break: 0.07, fell: 0.12 },
     },
     axeTierProfiles: {
       0: { tier: 0, name: '손도끼', shockwaveRadius: 0, fireSparks: false, minSplitPieces: 2, cameraTraumaMult: 0.95 },

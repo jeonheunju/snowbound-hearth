@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=28';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=29';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -27,7 +27,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=28';
+} from './data/balance.js?v=29';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -188,6 +188,7 @@ export class GameRenderer {
     this.cameraTrauma = 0;
     this.shakeTime = 0;
     this.shakeStrength = 1.0;
+    this.reduceFlash = false;
     this.fovPunch = 0;
     // 모탕 작업 모드: 시점 전환 진행도와 양손 도끼 자세
     this.workDip = 0;
@@ -3974,10 +3975,11 @@ export class GameRenderer {
         if (ev.cut?.side) this.rollKick = -ev.cut.side * 0.016;
         const traumaAmt = recoil * (ev.isCrit
           ? 0.34
-          : (ev.type === 'tree_falling' || ev.type === 'trunk_bucked' || ev.type === 'prop_broken' ? 0.28 : (ev.isGlance ? 0.1 : 0.18))) * traumaMult;
+          : ev.type === 'tree_falling' ? BALANCE.chop.fellTrauma
+          : (ev.type === 'trunk_bucked' || ev.type === 'prop_broken' ? 0.28 : (ev.isGlance ? 0.1 : 0.18))) * traumaMult;
         this.addCameraTrauma(traumaAmt);
         if (ev.isCrit || ev.type === 'tree_falling' || ev.type === 'prop_broken') {
-          this.fovPunch = Math.max(this.fovPunch, ev.isCrit ? 2.8 : 2.0);
+          this.fovPunch = Math.max(this.fovPunch, ev.type === 'tree_falling' ? 3.4 : (ev.isCrit ? 2.8 : 2.0));
         }
       } else if (ev.type === 'axe_bounce') {
         this.swingAnim.hitstopTimer = 0.025;
@@ -4071,9 +4073,13 @@ export class GameRenderer {
       this._spawnRareWoodBurst(ev.species, ev.x - dirX * 0.3, ev.y, ev.z - dirZ * 0.3, -dirX * 1.8, -dirZ * 1.8, 1.5);
     } else if (ev.type === 'tree_landed') {
       // 나무 쓰러짐 착지 순간: 묵직한 카메라 진동 + 궤적을 따른 대규모 바닥 눈발·먼지 폭발
-      this.pitchKick = -0.058;
-      this.addCameraTrauma(0.54);
-      this.fovPunch = Math.max(this.fovPunch, 2.4);
+      const { trauma, nearM, farM, farMult } = BALANCE.chop.landShake;
+      const viewer = this.game.state.player;
+      const far = Math.min(1, Math.max(0, (Math.hypot(ev.x - viewer.x, ev.z - viewer.z) - nearM) / (farM - nearM)));
+      const near = 1 - far * (1 - farMult);
+      this.pitchKick = -0.07 * near;
+      this.addCameraTrauma(trauma * near);
+      this.fovPunch = Math.max(this.fovPunch, 3 * near);
       const fCos = Math.cos(ev.fallDir || 0);
       const fSin = Math.sin(ev.fallDir || 0);
       for (let i = 0; i < 36; i++) {
@@ -4178,9 +4184,9 @@ export class GameRenderer {
         });
       }
     } else if (ev.type === 'round_split') {
-      this.addCameraTrauma(0.24 * (ev.cameraTraumaMult || 1.0));
       if (ev.roundId != null) {
-        // 직접 쪼갠 순간은 시야를 좁혀 파고드는 느낌
+        // 직접 쪼갠 순간은 시야를 좁혀 파고드는 느낌 (자동 쐐기는 화면을 흔들지 않음)
+        this.addCameraTrauma(0.24 * (ev.cameraTraumaMult || 1.0));
         this.fovPunch = -2.0;
         this._beginRoundSplit(ev.roundId, this.game.state.player.yaw);
       }
@@ -4748,7 +4754,7 @@ export class GameRenderer {
     if (isSplit) this._beginRoundSplit(ev.roundId, this.workYaw);
     this.workDip = 0.028 * weight;
     this.workPress = { t: 0, deg: spec.camera.impactDipDeg * weight };
-    this.addCameraTrauma(0.26 * weight * Math.min(1.35, ev.cameraTraumaMult || 1));
+    this.addCameraTrauma((isPerfect ? spec.perfectTrauma : 0.26 * weight) * Math.min(1.35, ev.cameraTraumaMult || 1));
     if (isPerfect) this.fovPunch = spec.perfectFovPunchDeg;
 
     // 1겹: 나무 파편 + 톱밥. 카메라가 가까워 갈라지는 장면을 가리지 않게 작게
@@ -4841,7 +4847,7 @@ export class GameRenderer {
       this.scene.add(this.strikeFlash);
     }
     this.strikeFlash.position.set(x, y, z);
-    this.strikeFlash.material.opacity = 1;
+    this.strikeFlash.material.opacity = this.reduceFlash ? 0.25 : 1;
     this.strikeFlash.visible = true;
   }
 
@@ -5135,7 +5141,7 @@ export class GameRenderer {
     const focusTarget = work.charge?.p > workSpec.charge.focusFrom ? workSpec.charge.focusFovDeg : 0;
     this.focusZoom += (focusTarget - this.focusZoom) * Math.min(1, dt * 14);
     const sprintFovBonus = p.onGround && speedHoriz > 5.4 ? 3.5 : 0;
-    const targetFov = this._baseFov + this.fovPunch + this.stuckZoom + this.focusZoom + sprintFovBonus;
+    const targetFov = this._baseFov + this.fovPunch * this.shakeStrength + this.stuckZoom + this.focusZoom + sprintFovBonus;
     if (Math.abs(targetFov - this._lastFov) > 0.05) {
       this._lastFov = targetFov;
       this.camera.fov = targetFov;
@@ -5161,8 +5167,10 @@ export class GameRenderer {
     const fpsY = p.y + PLAYER.eyeHeight + bobY + shakeOffY;
     const fpsZ = p.z;
     const fpsRotY = p.yaw - Math.PI;
-    const fpsRotX = p.pitch + this.pitchKick;
-    const fpsRotZ = this.rollKick + this.fellRoll * this.shakeStrength + shakeRoll;
+    // 흔들림 강도 설정은 타격 반동(킥·기울임·시야 펀치)에도 똑같이 적용
+    const pitchKick = this.pitchKick * this.shakeStrength;
+    const fpsRotX = p.pitch + pitchKick;
+    const fpsRotZ = (this.rollKick + this.fellRoll) * this.shakeStrength + shakeRoll;
 
     if (this.workBlend > 0) {
       const cam = workSpec.camera;
@@ -5174,7 +5182,7 @@ export class GameRenderer {
       const shift = (this.workLook.yaw / maxLook) * cam.parallaxShiftM + shakeOffX * 0.6;
       const workX = WORLD.blockPos.x - fx * cam.backM - fz * shift;
       const workY = getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.62 + cam.heightM
-        + shakeOffY * 0.6 - this.workDip + (this.workLook.pitch / maxLook) * cam.parallaxShiftM * 0.5;
+        + shakeOffY * 0.6 - this.workDip * this.shakeStrength + (this.workLook.pitch / maxLook) * cam.parallaxShiftM * 0.5;
       const workZ = WORLD.blockPos.z - fz * cam.backM + fx * shift;
       this.camera.position.set(
         fpsX + (workX - fpsX) * b,
@@ -5182,7 +5190,7 @@ export class GameRenderer {
         fpsZ + (workZ - fpsZ) * b
       );
       const workRotY = this.workYaw - Math.PI + this.workLook.yaw;
-      const workRotX = (-cam.pitchDeg * Math.PI) / 180 + this.workLook.pitch + this.pitchKick + workPitch;
+      const workRotX = (-cam.pitchDeg * Math.PI) / 180 + this.workLook.pitch + pitchKick + workPitch;
       const yawDiff = Math.atan2(Math.sin(workRotY - fpsRotY), Math.cos(workRotY - fpsRotY));
       this.camera.rotation.y = fpsRotY + yawDiff * b;
       this.camera.rotation.x = fpsRotX + (workRotX - fpsRotX) * b;
@@ -5393,7 +5401,7 @@ export class GameRenderer {
     if (this.hearthFlareTimer > 0) {
       this.hearthFlareTimer = Math.max(0, this.hearthFlareTimer - clampedDt);
     }
-    const flareNorm = this.hearthFlareTimer / Math.max(0.01, BALANCE.hearth.flareDurationSec);
+    const flareNorm = (this.reduceFlash ? 0.3 : 1) * this.hearthFlareTimer / Math.max(0.01, BALANCE.hearth.flareDurationSec);
     const flareScale = 1 + (BALANCE.hearth.flareFlameScale - 1) * Math.sin(flareNorm * Math.PI * 0.5);
 
     const stageSpec = getHearthStageSpec(stage);

@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=28';
+import { GameController } from '../src/game.js?v=29';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -54,9 +54,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=28';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=28';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=28';
+} from '../src/data/balance.js?v=29';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=29';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=29';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -922,7 +922,8 @@ function runQA() {
   assert.ok(stopOf('round_split') < stopOf('tree_falling'));
   assert.equal(stopOf('round_split', { strikeGrade: 'good' }), 0.06);
   assert.equal(stopOf('axe_hit', { strikeGrade: 'good' }), 0.06);
-  assert.equal(stopOf('round_split', { strikeGrade: 'perfect' }), 0.08);
+  assert.equal(stopOf('round_split', { strikeGrade: 'perfect' }), 0.11);
+  assert.equal(stopOf('tree_falling'), 0.12);
   assert.equal(stopOf('axe_whiff'), 0, 'Whiff does not freeze the world');
   assert.equal(getImpactHitstopSec({ type: 'tree_falling', domino: true }), 0, 'Domino does not freeze the world');
   assert.equal(getImpactHitstopSec({ type: 'round_split' }), 0, 'Auto wedge does not freeze the world');

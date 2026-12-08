@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=28';
-import { GameRenderer } from './render.js?v=28';
-import { GameUI } from './ui.js?v=28';
-import { audio } from './audio.js?v=28';
-import { PLAYER, WORLD } from './config.js?v=28';
-import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=28';
+import { GameController } from './game.js?v=29';
+import { GameRenderer } from './render.js?v=29';
+import { GameUI } from './ui.js?v=29';
+import { audio } from './audio.js?v=29';
+import { PLAYER, WORLD } from './config.js?v=29';
+import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=29';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -42,6 +42,9 @@ const ui = new GameUI(game, {
   },
   onShakeStrengthChange: (ratio) => {
     renderer.setShakeStrength(ratio);
+  },
+  onReduceFlashChange: (on) => {
+    renderer.reduceFlash = on;
   },
 });
 
@@ -298,12 +301,12 @@ function animate(now) {
     swingBufferSec = 0;
     game.performPrimarySwing({ auto: true });
   }
-  swingBufferSec = Math.max(0, swingBufferSec - dt);
-
   // 히트스톱: 남은 정지 시간만큼 월드 시간만 멈춤 (카메라 킥·시점 회전은 계속 진행)
   const frozenSec = Math.min(hitstopSec, dt);
   hitstopSec -= frozenSec;
   const worldDt = dt - frozenSec;
+  // 정지 중에 누른 클릭이 사라지지 않게 선입력도 월드 시간으로 셈
+  swingBufferSec = Math.max(0, swingBufferSec - worldDt);
   game.update(worldDt, input);
 
   stokeSoundCooldown = Math.max(0, stokeSoundCooldown - dt);

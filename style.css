@@ -1401,6 +1401,23 @@ html, body {
   cursor: pointer;
 }
 
+.settings-check {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+/* 번쩍임 줄이기: 반복해서 깜빡이는 빛을 고정된 빛으로 바꿈 */
+.reduce-flash :is(.screen-heat-vignette, .charge-zone, .hh-socket, .hh-wave, .hh-wave-text, .upgrade-card) {
+  animation: none !important;
+}
+
+.reduce-flash .charge-gauge[data-zone='perfect'] .charge-zone.is-perfect {
+  background: #ffe680;
+}
+
 .settings-divider {
   border: none;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
