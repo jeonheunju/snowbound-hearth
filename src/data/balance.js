@@ -432,13 +432,6 @@ export const BALANCE = Object.freeze({
     hotBedIgniteMult: 0.25, // 대기열에서 이글거리는 불 위로 올라간 장작은 금방 붙음
     burnSec: 36,            // 불이 붙은 뒤 재가 될 때까지
     phases: { smolder: 0.15, char: 0.55, ember: 0.88 }, // burnProgress 구간 경계
-    heatLevels: [           // 하단 불꽃 게이지의 화력 단계 이름
-      { from: 0, name: '잔불' },
-      { from: 0.2, name: '약불' },
-      { from: 0.45, name: '중불' },
-      { from: 0.7, name: '강불' },
-      { from: 0.9, name: '맹화' },
-    ],
     waveFullChargeSec: 40,  // 폭염 게이지 0 -> 100%를 쿨타임 몇 초로 볼지 (송진 파열 단축 환산)
     traits: {
       pine: {
@@ -459,6 +452,7 @@ export const BALANCE = Object.freeze({
 
   // 화력(heatRatio 0~1)에 반응하는 무쇠 적열 · 경계 수증기 · 불티 · 화로 소리
   heatFx: {
+    topFlameFrom: 0.72, // 이 화력부터 HUD 유리관 꼭대기로 불꽃이 분출
     redHot: {
       fromStage: 3,
       warmAt: 0.35,           // 여기까지는 어두운 무쇠 그대로
@@ -1216,8 +1210,10 @@ export function isFireRising(hearth) {
   return getSmolderingLogs(hearth).length > 0 || getTargetHeat(hearth) - hearth.currentHeat > 0.01;
 }
 
-export function getHeatLevelName(heat = 0) {
-  return BALANCE.combustion.heatLevels.filter((l) => heat >= l.from).pop().name;
+/** HUD 유리관 꼭대기로 불꽃이 솟는 정도 = (화력 - topFlameFrom) / (1 - topFlameFrom) */
+export function getTopFlameRatio(heat = 0) {
+  const { topFlameFrom } = BALANCE.heatFx;
+  return Math.min(1, Math.max(0, (heat - topFlameFrom) / (1 - topFlameFrom)));
 }
 
 /** 화력으로 나오고 있는 연료 = currentHeat * 최대 연료 */
