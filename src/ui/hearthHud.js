@@ -4,8 +4,8 @@
  * 좌표는 모두 그림을 1000x1000으로 본 값
  */
 
-import { getTopFlameRatio } from '../data/balance.js?v=30';
-import { clearOuterBackground, loadUiImage } from './frameImage.js?v=30';
+import { getTopFlameRatio } from '../data/balance.js?v=31';
+import { clearOuterBackground, loadUiImage } from './frameImage.js?v=31';
 
 const SIZE = 1000;
 const TEXTURE_SIZE = 640; // 화면 240px, 고해상도 모니터까지 충분한 크기

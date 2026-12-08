@@ -536,6 +536,14 @@ export const BALANCE = Object.freeze({
     },
   },
 
+  // 캐낸 고철 더미는 시간이 지나면 다시 쌓이고, 캘수록 매장량이 늘어남
+  scrapVein: {
+    respawnSec: 240,
+    playerClearM: 3,       // 플레이어가 이보다 가까우면 비킬 때까지 기다림
+    richnessPerHarvest: 0.15,
+    maxRichness: 2.5,
+    popSec: 0.45,
+  },
   beacon: {
     baseRadius: 4.5,
     radiusPerLevel: 0.6,
@@ -623,6 +631,12 @@ export function getRelicModifiers(relicIds = []) {
     if (def.overdriveBonusMult) mods.overdriveBonusMult += def.overdriveBonusMult;
   }
   return mods;
+}
+
+/** 고철 더미 매장량: floor(base * min(2.5, 1 + 0.15 * 캔 횟수)) */
+export function getScrapVeinAmount(baseAmount, harvests = 0) {
+  const { richnessPerHarvest, maxRichness } = BALANCE.scrapVein;
+  return Math.floor(baseAmount * Math.min(maxRichness, 1 + richnessPerHarvest * harvests));
 }
 
 /**

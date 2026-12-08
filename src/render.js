@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=30';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=31';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -27,7 +27,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=30';
+} from './data/balance.js?v=31';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -3635,6 +3635,7 @@ export class GameRenderer {
       }
       const snowD = this.game.snowGrid.getDepthAtWorld(prop.x, prop.z);
       mesh.visible = snowD < 0.78;
+      mesh.scale.setScalar(1 - Math.pow((prop.popAnim || 0) / BALANCE.scrapVein.popSec, 2));
       const gyProp = getGroundElevation(prop.x, prop.z);
       const shake = prop.hitFlash > 0 ? Math.sin(prop.hitFlash * 55) * 0.06 : 0;
       mesh.position.set(prop.x + shake, gyProp, prop.z - shake * 0.7);

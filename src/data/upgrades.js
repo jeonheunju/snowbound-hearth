@@ -3,7 +3,7 @@
  * Reference: docs/01_GAME_DESIGN_AND_AGY_SPEC.md, docs/02_BALANCE_AND_FORMULAS.md
  */
 
-import { calcExponentialCost } from './balance.js?v=30';
+import { calcExponentialCost } from './balance.js?v=31';
 
 export const UPGRADE_TABS = Object.freeze([
   { id: 'axe', label: '도끼 & 운반', subLabel: 'AXE & HAUL' },
@@ -20,8 +20,9 @@ export const UPGRADES = Object.freeze([
     desc: '도끼 위력·공속 강화',
     primaryCurrency: 'scrap',
     secondaryCurrency: 'steel',
-    baseCost: 12,
-    growth: 1.32,
+    baseCost: 14,
+    growth: 1.20,
+    secondaryGrowth: 1.22,
     maxLevel: 30,
   },
   {
@@ -33,7 +34,7 @@ export const UPGRADES = Object.freeze([
     primaryCurrency: 'scrap',
     secondaryCurrency: 'steel',
     baseCost: 35,
-    growth: 2.60,
+    growth: 2.10,
     maxLevel: 5,
   },
   {
@@ -117,7 +118,7 @@ export const UPGRADES = Object.freeze([
     primaryCurrency: 'scrap',
     secondaryCurrency: 'steel',
     baseCost: 30,
-    growth: 1.55,
+    growth: 1.28,
     maxLevel: 12,
   },
   {
@@ -141,7 +142,7 @@ export const UPGRADES = Object.freeze([
     primaryCurrency: 'steel',
     secondaryCurrency: null,
     baseCost: 10,
-    growth: 1.48,
+    growth: 1.18,
     maxLevel: 15,
   },
   {
@@ -153,7 +154,7 @@ export const UPGRADES = Object.freeze([
     primaryCurrency: 'scrap',
     secondaryCurrency: 'steel',
     baseCost: 25,
-    growth: 1.45,
+    growth: 1.28,
     maxLevel: 12,
   },
   {
@@ -165,7 +166,7 @@ export const UPGRADES = Object.freeze([
     primaryCurrency: 'steel',
     secondaryCurrency: null,
     baseCost: 25,
-    growth: 1.55,
+    growth: 1.25,
     maxLevel: 10,
   },
 ]);
@@ -185,7 +186,7 @@ export function getUpgradeCost(upgradeDef, currentLevel = 0) {
       const tierOffset = currentLevel - midThreshold;
       const baseMap = { scrap: 8, steel: 3, resin: 5 };
       const secBase = baseMap[upgradeDef.secondaryCurrency] ?? 5;
-      cost[upgradeDef.secondaryCurrency] = calcExponentialCost(secBase, 1.35, tierOffset);
+      cost[upgradeDef.secondaryCurrency] = calcExponentialCost(secBase, upgradeDef.secondaryGrowth ?? 1.35, tierOffset);
     }
   }
   return cost;

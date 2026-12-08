@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md
  */
 
-import { WORLD } from './config.js?v=30';
+import { WORLD } from './config.js?v=31';
 import {
   BALANCE,
   getAxePower,
@@ -22,17 +22,17 @@ import {
   getBellowsMeltMultiplier,
   getHearthHeat,
   getSmolderingLogs,
-} from './data/balance.js?v=30';
+} from './data/balance.js?v=31';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=30';
-import { audio } from './audio.js?v=30';
-import { loadUiFrames } from './ui/frameImage.js?v=30';
-import { HearthHud } from './ui/hearthHud.js?v=30';
+} from './data/upgrades.js?v=31';
+import { audio } from './audio.js?v=31';
+import { loadUiFrames } from './ui/frameImage.js?v=31';
+import { HearthHud } from './ui/hearthHud.js?v=31';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
@@ -480,6 +480,10 @@ export class GameUI {
         this.spawnBanner(`화강암 돌 수집 (${this.game.state.hearth.yardStonesCollected}/3)`, false);
       } else if (ev.propType === 'scrap') {
         this.spawnBanner(`고철 +${ev.amount} 채굴`, false);
+        if (!this.scrapHintShown) {
+          this.scrapHintShown = true;
+          this.spawnBanner('고철 더미는 시간이 지나면 더 많이 다시 쌓입니다', false, 3200);
+        }
       } else if (ev.propType === 'crate_bonus') {
         this.spawnBanner(`보급 보너스 · 황금 송진 +${ev.amount} / 강철 +10`, true);
       }

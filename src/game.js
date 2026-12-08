@@ -36,6 +36,7 @@ import {
   getSplitPieces,
   getEffectiveSplitPieces,
   getAxeSwingProfile,
+  getScrapVeinAmount,
   getFellingSwingProfile,
   getDominoImpactDamage,
   getAxePower,
@@ -73,9 +74,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=30';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=30';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=30';
+} from './data/balance.js?v=31';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=31';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=31';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -1952,6 +1953,7 @@ export class GameController {
           return { hit: true, collected: false };
         }
         prop.collected = true;
+        prop.respawnSec = BALANCE.scrapVein.respawnSec;
         const shardCount = 3;
         const baseAmt = Math.floor(prop.amount / shardCount);
         const remAmt = prop.amount - baseAmt * shardCount;
@@ -3694,6 +3696,8 @@ export class GameController {
     // 5. 노출된 돌 / 고철 / 가스통 / 생존 보급상자 상태 갱신
     for (const prop of this.state.entities.props) {
       if (prop.hitFlash > 0) prop.hitFlash = Math.max(0, prop.hitFlash - clampedDt);
+      if (prop.popAnim > 0) prop.popAnim = Math.max(0, prop.popAnim - clampedDt);
+      if (prop.collected && prop.type === 'scrap') this._updateScrapRespawn(prop, clampedDt);
       if (prop.collected) continue;
       const snowD = this.snowGrid.getDepthAtWorld(prop.x, prop.z);
       prop.revealed = snowD <= prop.revealDepth;
@@ -3918,5 +3922,19 @@ export class GameController {
     this.events.length = 0;
     this.events.push({ type: 'game_reset' });
     return true;
+  }
+
+  /** 캐낸 고철 더미를 시간이 지나면 더 많은 매장량으로 되살림 (재생이 없던 세이브도 이어받음) */
+  _updateScrapRespawn(prop, dt) {
+    const { respawnSec, playerClearM, popSec } = BALANCE.scrapVein;
+    const p = this.state.player;
+    prop.respawnSec = Math.max(0, (prop.respawnSec ?? respawnSec) - dt);
+    if (prop.respawnSec > 0 || Math.hypot(prop.x - p.x, prop.z - p.z) < playerClearM) return;
+    prop.baseAmount ??= prop.amount;
+    prop.harvests = (prop.harvests || 0) + 1;
+    prop.amount = getScrapVeinAmount(prop.baseAmount, prop.harvests);
+    prop.hp = prop.maxHp;
+    prop.collected = false;
+    prop.popAnim = popSec;
   }
 }

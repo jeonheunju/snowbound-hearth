@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md, docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-export const VERSION = '30';
+export const VERSION = '31';
 
 export const PALETTE = Object.freeze({
   // Snow & Soil

@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=30';
+import { GameController } from '../src/game.js?v=31';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -55,9 +55,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=30';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=30';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=30';
+} from '../src/data/balance.js?v=31';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=31';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=31';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -436,6 +436,17 @@ function runQA() {
   assert.ok(scrapCollected && scrap0.collected, 'Scrap vein broken by axe');
   stepSim(game, 1.3);
   assert.ok(st.resources.scrap > 0, 'Scrap mineralShards auto-collected and credited');
+
+  // 10-1. 고철 재생: 플레이어가 비키면 240초 뒤 더 많은 매장량으로 되살아남
+  const scrapBase = scrap0.amount;
+  delete scrap0.respawnSec; // 재생이 없던 세이브
+  stepSim(game, 241);
+  assert.ok(scrap0.collected, 'Vein waits while the player stands on it');
+  st.player.x += 4;
+  stepSim(game, 0.1);
+  assert.ok(!scrap0.collected && scrap0.revealed && scrap0.hp === scrap0.maxHp, 'Scrap vein respawned');
+  assert.equal(scrap0.amount, Math.floor(scrapBase * 1.15), 'Respawned vein is richer');
+  scrap0.collected = true;
 
   // 11. Stage 3 주철 난로 + 비콘 & Stage 4 용광로 + 강철 주괴 제련 + 모루 [E] 제련
   st.resources.scrap = Math.max(st.resources.scrap, 260);
