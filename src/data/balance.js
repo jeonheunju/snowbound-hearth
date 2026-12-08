@@ -126,10 +126,21 @@ export const BALANCE = Object.freeze({
     // 모탕 스탠딩 작업: 홀드 게이지 강타
     blockWork: {
       queueRadiusM: 2.5,    // 이 반경 안의 토막을 대기 토막으로 봄
-      refillDelaySec: 0.30, // 분할 -> 다음 토막이 모탕에 '탁' 안착할 때까지
-      refillHopSec: 0.18,   // 그중 토막이 모탕으로 날아오르는 시간
-      exitDelaySec: 0.78,   // 마지막 조각이 땅에 떨어지는 것까지 보여주고 복귀
-      tapBufferSec: 0.15,   // 준비 전에 누른 짧은 클릭을 기억하는 시간
+      // 설비가 해금되면 state.automation의 같은 이름 플래그를 true로 바꿔 홀드 강타 강제를 풂
+      unlocks: {
+        wedgeBypassUnlocked: false, // 강철 쐐기: 짧은 클릭(light)으로도 분할 가능
+        autoSplitUnlocked: false,   // 해빙수 물레방아: 손으로 쪼갤 필요가 없어짐
+      },
+      // 회수·리필 T(L) = max(min, base / (1 + swing.speedPerLevel * L_axe))
+      refillDelaySec: 0.65, // 분할 -> 다음 토막이 모탕에 '탁' 안착할 때까지
+      refillMinSec: 0.30,
+      pullMinSec: 0.18,
+      refillHopSec: 0.22,   // 그중 토막이 모탕으로 날아오르는 시간
+      exitDelaySec: 1.05,   // 마지막 조각이 땅에 떨어지고 도끼를 뽑는 것까지 보여주고 복귀
+      tapBufferSec: 0.15,   // (쐐기 해금 후) 준비 전에 누른 짧은 클릭을 기억하는 시간
+      abortLiftSec: 0.12,   // 너무 빨리 떼면 도끼가 살짝 들렸다 내려오는 시간
+      // early·over는 한 번에 안 쪼개지고 2~3타에 끝나도록 최대 HP 비율로 제한
+      weakHit: { minHpRatio: 0.34, maxHpRatio: 0.6 },
       camera: {
         enterSec: 0.25,
         backM: 1.25,        // 모탕 중심에서 플레이어 쪽으로 물러난 수평 거리
@@ -137,10 +148,16 @@ export const BALANCE = Object.freeze({
         pitchDeg: 52.5,
         parallaxDeg: 6,
         parallaxShiftM: 0.06,
+        chargePitchDeg: 1.5,  // 도끼를 들어 올리며 고개도 따라 올라감
+        impactDipDeg: -3.0,   // 임팩트에 아래로 눌림 (판정별 weight를 곱함)
+        dipPressSec: 0.05,
+        dipHoldSec: 0.1,
+        dipReleaseSec: 0.42,
       },
       charge: {
-        deadSec: 0.16,      // t_dead: 이보다 짧게 떼면 가벼운 스윙
-        chargeSec: 1.15,    // T_charge
+        minReleaseProgress: 0.15, // 이보다 빨리 떼면 스윙이 나가지 않음
+        gripSec: 0.16,      // 누르자마자 도끼가 들리기 시작하는 시간
+        chargeSec: 1.3,     // T_charge
         kBase: 2.0,
         kPerLevel: 0.08,
         kMin: 1.15,
@@ -161,12 +178,13 @@ export const BALANCE = Object.freeze({
       perfectFovPunchDeg: 4.5,
       perfectBounceM: 0.04, // 날이 모탕에 닿은 뒤 튀어 오르는 높이
       // raiseSec: 떼고 나서 들어 올리는(과충전은 처지는) 시간, strikeSec: 내려치는 시간
+      // embedSec: 날이 박혀 멈춘 시간, pullSec: 힘주어 뽑는 시간, weight: 카메라 침하·저역음 세기
       grades: {
-        light: { damageMult: 1.0, minLift: 0.34, raiseSec: 0.06, strikeSec: 0.07, recoverSec: 0.18, hitstopSec: 0.015, debrisMult: 0.7 },
-        early: { damageMult: 1.15, minLift: 0.5, raiseSec: 0.05, strikeSec: 0.08, recoverSec: 0.22, hitstopSec: 0.02, debrisMult: 1.0 },
-        good: { damageMult: 1.5, minLift: 0, raiseSec: 0, strikeSec: 0.075, recoverSec: 0.25, hitstopSec: 0.035, debrisMult: 1.5 },
-        perfect: { damageMult: 2.5, minLift: 0, raiseSec: 0, strikeSec: 0.055, recoverSec: 0.28, hitstopSec: 0.055, debrisMult: 1.5 },
-        over: { damageMult: 0.85, minLift: 0, raiseSec: 0.17, strikeSec: 0.15, recoverSec: 0.34, hitstopSec: 0, debrisMult: 0.35 },
+        light: { damageMult: 1.0, minLift: 0.34, raiseSec: 0.06, strikeSec: 0.07, embedSec: 0.06, pullSec: 0.24, weight: 0.4, hitstopSec: 0.03, debrisMult: 0.7 },
+        early: { damageMult: 0.55, minLift: 0.5, raiseSec: 0.05, strikeSec: 0.08, embedSec: 0.12, pullSec: 0.46, weight: 0.6, hitstopSec: 0.06, debrisMult: 0.6 },
+        good: { minLift: 0, raiseSec: 0, strikeSec: 0.075, embedSec: 0.12, pullSec: 0.48, weight: 1, hitstopSec: 0.06, debrisMult: 1.5 },
+        perfect: { minLift: 0, raiseSec: 0, strikeSec: 0.06, embedSec: 0.05, pullSec: 0.5, weight: 1.25, hitstopSec: 0.08, debrisMult: 1.7 },
+        over: { damageMult: 0.55, minLift: 0, raiseSec: 0.17, strikeSec: 0.15, embedSec: 0.12, pullSec: 0.5, weight: 0.5, hitstopSec: 0.06, debrisMult: 0.35 },
       },
     },
     swing: {
@@ -813,15 +831,39 @@ export function getChargeSpec(level = 0) {
   };
 }
 
-/** p(t) = min(1, ((t - t_dead) / T_charge) ^ k(lv)) */
+/** p(t) = min(1, (t / T_charge) ^ k(lv)) */
 export function getChargeProgress(holdSec, level = 0) {
-  const { deadSec, chargeSec } = BALANCE.chop.blockWork.charge;
-  return Math.min(1, Math.pow(Math.max(0, holdSec - deadSec) / chargeSec, getChargeSpec(level).k));
+  return Math.min(1, Math.pow(Math.max(0, holdSec) / BALANCE.chop.blockWork.charge.chargeSec, getChargeSpec(level).k));
 }
 
-/** 버튼을 뗀 순간의 판정. Good 구간을 지나쳤지만 과충전 전이면 early와 같은 일반 강타 */
+/** 설비가 해금되기 전에는 모탕 분할에 홀드 강타가 필수 */
+export function isManualSplitForced(automation = {}) {
+  return !automation.wedgeBypassUnlocked && !automation.autoSplitUnlocked;
+}
+
+/** 모탕 작업의 회수·리필 시간. 벌목 스윙과 같은 비율로 도끼 레벨에 따라 빨라짐 */
+export function getBlockRhythm(grade, axeLevel = 0) {
+  const spec = BALANCE.chop.blockWork;
+  const speed = 1 + BALANCE.chop.swing.speedPerLevel * Math.max(0, axeLevel);
+  const { embedSec, pullSec } = spec.grades[grade];
+  return {
+    recoverSec: embedSec + Math.max(spec.pullMinSec, pullSec / speed),
+    refillSec: Math.max(spec.refillMinSec, spec.refillDelaySec / speed),
+  };
+}
+
+/** 모탕 강타 피해. Good·Perfect는 한 방, early·over는 위력 x0.55를 최대 HP의 34~60%로 제한 */
+export function getBlockStrikeDamage(grade, axeDamage, maxHp) {
+  if (grade === 'good' || grade === 'perfect') return Infinity;
+  const damage = axeDamage * BALANCE.chop.blockWork.grades[grade].damageMult;
+  if (grade === 'light') return damage;
+  const { minHpRatio, maxHpRatio } = BALANCE.chop.blockWork.weakHit;
+  return Math.min(maxHp * maxHpRatio, Math.max(maxHp * minHpRatio, damage));
+}
+
+/** 버튼을 뗀 순간의 판정. light는 최소 충전 미달, Good 구간을 지나쳤지만 과충전 전이면 early */
 export function getChargeGrade(holdSec, level = 0) {
-  if (holdSec < BALANCE.chop.blockWork.charge.deadSec) return 'light';
+  if (getChargeProgress(holdSec, level) < BALANCE.chop.blockWork.charge.minReleaseProgress) return 'light';
   const spec = getChargeSpec(level);
   const diff = Math.abs(getChargeProgress(holdSec, level) - spec.center);
   if (diff <= spec.perfectHalf) return 'perfect';

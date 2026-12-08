@@ -159,6 +159,16 @@ html, body {
   visibility: hidden;
 }
 
+/* 작업 모드 힌트는 게이지 위에 */
+.is-block-work .crosshair-feedback {
+  position: absolute;
+  bottom: 56px;
+  left: 50%;
+  translate: -50% 0;
+  font-size: 1.15rem;
+  color: #ffe3b0;
+}
+
 .charge-gauge {
   position: fixed;
   left: 50%;
@@ -178,6 +188,17 @@ html, body {
 .charge-gauge.is-visible {
   opacity: 1;
   transition: none;
+}
+
+/* 최소 충전선: 이보다 빨리 떼면 스윙이 나가지 않음 */
+.charge-gauge::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: calc(var(--min, 0.15) * 100%);
+  width: 2px;
+  background: rgba(255, 255, 255, 0.7);
 }
 
 .charge-zone {

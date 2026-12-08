@@ -3,12 +3,13 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md
  */
 
-import { WORLD } from './config.js?v=24';
+import { WORLD } from './config.js?v=25';
 import {
   BALANCE,
   getAxePower,
   getSplitPieces,
   getMaxCarryTrunks,
+  isManualSplitForced,
   getMaxCarryFirewood,
   getWalkSpeed,
   getChargeSpec,
@@ -22,15 +23,15 @@ import {
   getHearthHeat,
   getOxygenDevice,
   getSmolderingLogs,
-} from './data/balance.js?v=24';
+} from './data/balance.js?v=25';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=24';
-import { audio } from './audio.js?v=24';
+} from './data/upgrades.js?v=25';
+import { audio } from './audio.js?v=25';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
@@ -393,9 +394,9 @@ export class GameUI {
   /** 모탕 강타 판정 + Perfect 콤보 팝업 (상단 중앙) */
   showStrikeResult(ev) {
     if (!this.elStrikeResult || ev.strikeGrade === 'light') return;
-    const title = { early: '강타', good: 'GOOD', perfect: 'PERFECT', over: '힘이 빠졌다' }[ev.strikeGrade];
+    const title = { early: '얕게 박혔다', good: 'GOOD', perfect: 'PERFECT', over: '힘이 빠졌다' }[ev.strikeGrade];
     const details = [];
-    if (ev.type === 'round_split') details.push(`${ev.pieceCount}조각`);
+    details.push(ev.type === 'round_split' ? `${ev.pieceCount}조각` : '금이 갔다 · 한 번 더');
     if (ev.combo > 1) details.push(`화력 ×${ev.comboMult.toFixed(1)}`);
     if (ev.resinDrop > 0) details.push(`황금 송진 +${ev.resinDrop}`);
     if (ev.isCharcoal) details.push('숯불 1.5x');
@@ -410,7 +411,7 @@ export class GameUI {
     if (!this.elChargeGauge) return;
     const { active, charge } = this.game.state.blockWork;
     const spec = getChargeSpec(this.game.state.upgrades.charge_mastery);
-    const isCharging = Boolean(active && charge && charge.t >= BALANCE.chop.blockWork.charge.deadSec);
+    const isCharging = Boolean(active && charge);
     // 뗀 뒤에는 멈춘 위치를 잠깐 보여 주고 사라짐 (CSS transition)
     this.elChargeGauge.classList.toggle('is-visible', isCharging);
     if (!isCharging) return;
@@ -419,6 +420,7 @@ export class GameUI {
     this.elChargeGauge.dataset.zone = zone;
     const style = this.elChargeGauge.style;
     style.setProperty('--p', charge.p);
+    style.setProperty('--min', BALANCE.chop.blockWork.charge.minReleaseProgress);
     style.setProperty('--c', spec.center);
     style.setProperty('--perfect', spec.perfectHalf);
     style.setProperty('--good', spec.goodHalf);
@@ -427,6 +429,8 @@ export class GameUI {
   handleGameEvent(ev) {
     if (ev.type === 'axe_bounce') {
       this.showCrosshairFeedback(ev.message || '[E]로 들어 모탕으로 옮기세요');
+    } else if (ev.type === 'block_charge_abort') {
+      this.showCrosshairFeedback('길게 눌러 힘을 모으세요', 1100);
     } else if (ev.strikeGrade) {
       this.showStrikeResult(ev);
     } else if (ev.type === 'stump_cleared') {
@@ -827,7 +831,7 @@ export class GameUI {
         const hpTxt = seated && seated.hp < seated.maxHp ? ` · HP ${Math.ceil(seated.hp)}/${Math.ceil(seated.maxHp)}` : '';
         this.elCrosshairPrompt.textContent = work.exitTimer > 0
           ? '토막을 모두 쪼갰습니다'
-          : `[좌클릭] 톡 · [길게 눌렀다 떼기] 강타${hpTxt} · 대기 ${queued}개 · [E / ESC] 나가기`;
+          : `${isManualSplitForced(state.automation) ? '' : '[좌클릭] 톡 · '}[좌클릭 길게 눌렀다 떼기] 강타${hpTxt} · 대기 ${queued}개 · [E / ESC] 나가기`;
         this.elCrosshairPrompt.classList.add('is-visible');
         this.elCrosshairPrompt.classList.remove('is-crit');
       } else if (p.axeStuck) {

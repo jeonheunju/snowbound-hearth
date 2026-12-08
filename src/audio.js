@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 4)
  */
 
-import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=24';
+import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=25';
 
 // 실제 녹음 효과음 (assets/sfx/<이름><번호>.wav). 로드 전이거나 실패하면 기존 합성음으로 재생
 const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, clatter: 4, thump: 3 };
@@ -981,6 +981,40 @@ class SoundEngine {
   }
 
   /** 과충전으로 힘이 빠진 채 스친 둔탁한 '툭' */
+  /** 모탕 강타의 깊은 저역 '쿠웅' (기존 쪼개지는 소리 아래에 깔림) */
+  playBlockSlam(weight = 1) {
+    this.init();
+    if (!this.ctx || this.muted || !this.brownNoiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.24 + 0.16 * weight;
+    const osc = this.ctx.createOscillator();
+    const oscGain = this.ctx.createGain();
+    osc.frequency.setValueAtTime(112, now);
+    osc.frequency.exponentialRampToValueAtTime(44, now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(34, now + dur);
+    oscGain.gain.setValueAtTime(0.75 * weight, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(oscGain);
+    oscGain.connect(this.sfxBus || this.masterGain);
+    osc.start(now);
+    osc.stop(now + dur + 0.01);
+
+    // 작은 스피커에서도 무게가 들리도록 나무 밑동이 울리는 중저역
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.brownNoiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(420, now);
+    lp.frequency.exponentialRampToValueAtTime(110, now + 0.16);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.85 * weight, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    src.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.sfxBus || this.masterGain);
+    src.start(now, Math.random() * 0.4, 0.19);
+  }
+
   playDullThunk() {
     this.init();
     if (!this.ctx || this.muted || !this.brownNoiseBuffer) return;

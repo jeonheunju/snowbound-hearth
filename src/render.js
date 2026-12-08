@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=24';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=25';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -27,7 +27,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=24';
+} from './data/balance.js?v=25';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -191,6 +191,9 @@ export class GameRenderer {
     this.fovPunch = 0;
     // 모탕 작업 모드: 시점 전환 진행도와 양손 도끼 자세
     this.workDip = 0;
+    this.workTilt = 0;                        // 충전하며 고개가 올라간 정도 0~1
+    this.workPress = { t: Infinity, deg: 0 }; // 임팩트에 카메라가 아래로 눌렸다 복귀
+    this.workNudge = 0;                       // 너무 빨리 뗐을 때 도끼가 들썩이는 남은 시간
     this.workBlend = 0;
     this.workYaw = 0;
     this.workLook = { yaw: 0, pitch: 0 };
@@ -3919,11 +3922,14 @@ export class GameRenderer {
       };
       this.swingAnim.hitstopTimer = 0;
       this.swingAnim.isGlance = false;
+    } else if (ev.type === 'block_charge_abort') {
+      this.workNudge = BALANCE.chop.blockWork.abortLiftSec;
     } else if (ev.type === 'block_strike_start') {
       this.workStrike = {
         grade: ev.grade,
         t: 0,
         impactAt: ev.impactDelay,
+        recoverSec: ev.recoverSec,
         fromLift: this.workLift,
         tipY: 1.14,
       };
@@ -4713,18 +4719,18 @@ export class GameRenderer {
     const grade = ev.strikeGrade;
     const isPerfect = grade === 'perfect';
     const isSplit = ev.type === 'round_split';
-    const { debrisMult } = spec.grades[grade];
-    const weight = { light: 0.5, early: 0.7, good: 1, perfect: 1.45, over: 0.3 }[grade];
+    const { debrisMult, weight } = spec.grades[grade];
 
     const strike = this.workStrike;
     if (strike) {
       strike.t = strike.impactAt;
-      if (isPerfect) strike.tipY = 0.62;
-      else if (grade !== 'over') strike.tipY = isSplit ? 0.74 : 1.06 - ev.damageRatio * 0.12;
+      // 쪼개지면 날이 모탕 윗면(0.62)까지 파고들고, 아니면 토막에 얕게 박힘
+      strike.tipY = isSplit ? 0.58 : 1.06 - ev.damageRatio * 0.12;
+      strike.isSplit = isSplit;
     }
     if (isSplit) this._beginRoundSplit(ev.roundId, this.workYaw);
     this.workDip = 0.028 * weight;
-    this.pitchKick = -0.02 * weight;
+    this.workPress = { t: 0, deg: spec.camera.impactDipDeg * weight };
     this.addCameraTrauma(0.26 * weight * Math.min(1.35, ev.cameraTraumaMult || 1));
     if (isPerfect) this.fovPunch = spec.perfectFovPunchDeg;
 
@@ -4839,8 +4845,9 @@ export class GameRenderer {
     if (!strike) {
       const charge = work.charge;
       const target = charge
-        ? 0.2 * Math.min(1, charge.t / spec.charge.deadSec) + 0.8 * Math.pow(charge.p, 0.7)
-        : 0;
+        ? 0.2 * Math.min(1, charge.t / spec.charge.gripSec) + 0.8 * Math.pow(charge.p, 0.7)
+        : (this.workNudge > 0 ? 0.24 : 0);
+      this.workNudge = Math.max(0, this.workNudge - dt);
       this.workLift += (target - this.workLift) * Math.min(1, dt * (charge ? 24 : 9));
       const droop = charge ? Math.min(1, charge.overSec / spec.charge.overSec) : 0;
       apex.pos.y -= droop * 0.05;
@@ -4855,7 +4862,7 @@ export class GameRenderer {
     }
 
     strike.t += this._worldDt;
-    const { raiseSec, strikeSec, recoverSec, minLift } = spec.grades[strike.grade];
+    const { raiseSec, strikeSec, embedSec, minLift } = spec.grades[strike.grade];
     const isOver = strike.grade === 'over';
     this.camera.updateMatrixWorld();
     const toCam = this.camera.quaternion.clone().invert();
@@ -4863,12 +4870,12 @@ export class GameRenderer {
     const fx = Math.sin(this.workYaw);
     const fz = Math.cos(this.workYaw);
 
-    // 임팩트 후: Perfect는 모탕에 닿았다가 4cm 튀어 오름
+    // 임팩트 후: 박힌 날이 체중에 눌려 조금 더 파고들고, Perfect만 짧게 튀어 오름
     const after = strike.t - strike.impactAt;
-    const bounce = strike.grade === 'perfect' && after > 0 && after < 0.13
-      ? Math.sin((after / 0.13) * Math.PI) * spec.perfectBounceM
-      : 0;
-    const side = isOver ? 0.3 : 0; // 빗나간 강타는 토막 오른쪽 가장자리를 스침
+    const press = after > 0 ? -0.014 * Math.min(1, after / 0.04) : 0;
+    const kick = (after - embedSec) / 0.13;
+    const bounce = press + (strike.grade === 'perfect' && kick > 0 && kick < 1 ? Math.sin(kick * Math.PI) * spec.perfectBounceM : 0);
+    const side = isOver && !strike.isSplit ? 0.17 : 0; // 힘 빠진 강타는 토막 오른쪽에 비껴 박힘
     const tip = this.camera.worldToLocal(v(
       WORLD.blockPos.x - fz * side - fx * 0.05,
       getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + strike.tipY + bounce,
@@ -4899,9 +4906,14 @@ export class GameRenderer {
       const u = (strike.t - raiseSec) / strikeSec;
       this._blendAxePose(from, impact, u * u);
     } else {
-      const hold = 0.13;
-      const u = Math.min(1, Math.max(0, (after - hold) / Math.max(0.05, recoverSec - hold)));
-      this._blendAxePose(impact, rest, smooth(u));
+      // 박힌 채 정지 -> 자루를 비틀며 버티다가 -> 힘주어 뽑아 올림
+      const u = Math.min(1, Math.max(0, (after - embedSec) / (strike.recoverSec - embedSec)));
+      const pry = Math.min(1, u / 0.4);
+      if (u > 0 && pry < 1) {
+        const twist = Math.sin(pry * Math.PI * 2) * 0.05;
+        impact.quat.multiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, twist));
+      }
+      this._blendAxePose(impact, rest, 0.08 * smooth(pry) + 0.92 * smooth(Math.max(0, (u - 0.4) / 0.6)));
       if (u >= 1) this.workStrike = null;
     }
     this.workLift = 0;
@@ -5118,6 +5130,12 @@ export class GameRenderer {
     this.workBlend = Math.min(1, Math.max(0, this.workBlend + (work.active ? blendStep : -blendStep)));
     if (work.active) this.workYaw = work.yaw;
     else this.workStrike = null;
+    this.workTilt += ((work.charge ? Math.min(1, this.workLift / 0.86) : 0) - this.workTilt) * Math.min(1, dt * 16);
+    const { chargePitchDeg, dipPressSec, dipHoldSec, dipReleaseSec } = workSpec.camera;
+    this.workPress.t += dt;
+    const release = Math.min(1, Math.max(0, (this.workPress.t - dipPressSec - dipHoldSec) / dipReleaseSec));
+    const pressed = Math.min(1, this.workPress.t / dipPressSec) * (1 - release * release * (3 - 2 * release));
+    const workPitch = ((this.workTilt * chargePitchDeg + this.workPress.deg * pressed) * this.shakeStrength * Math.PI) / 180;
     const lookRate = Math.min(1, dt * 12);
     this.workLook.yaw += (work.lookYaw - this.workLook.yaw) * lookRate;
     this.workLook.pitch += (work.lookPitch - this.workLook.pitch) * lookRate;
@@ -5147,7 +5165,7 @@ export class GameRenderer {
         fpsZ + (workZ - fpsZ) * b
       );
       const workRotY = this.workYaw - Math.PI + this.workLook.yaw;
-      const workRotX = (-cam.pitchDeg * Math.PI) / 180 + this.workLook.pitch + this.pitchKick;
+      const workRotX = (-cam.pitchDeg * Math.PI) / 180 + this.workLook.pitch + this.pitchKick + workPitch;
       const yawDiff = Math.atan2(Math.sin(workRotY - fpsRotY), Math.cos(workRotY - fpsRotY));
       this.camera.rotation.y = fpsRotY + yawDiff * b;
       this.camera.rotation.x = fpsRotX + (workRotX - fpsRotX) * b;

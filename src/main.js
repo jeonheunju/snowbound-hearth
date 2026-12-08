@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=24';
-import { GameRenderer } from './render.js?v=24';
-import { GameUI } from './ui.js?v=24';
-import { audio } from './audio.js?v=24';
-import { PLAYER, WORLD } from './config.js?v=24';
-import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=24';
+import { GameController } from './game.js?v=25';
+import { GameRenderer } from './render.js?v=25';
+import { GameUI } from './ui.js?v=25';
+import { audio } from './audio.js?v=25';
+import { PLAYER, WORLD } from './config.js?v=25';
+import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=25';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -311,12 +311,14 @@ function animate(now) {
   for (const ev of events) {
     // 타격 프레임 자체도 정지 시간에 포함
     hitstopSec = Math.max(hitstopSec, getImpactHitstopSec(ev) - dt);
+    if (ev.strikeGrade) audio.playBlockSlam(BALANCE.chop.blockWork.grades[ev.strikeGrade].weight);
     if (ev.type === 'axe_swing_start') {
       audio.playSwingWhoosh(ev.mode, ev.impactDelay);
     } else if (ev.type === 'block_strike_start') {
       if (ev.grade !== 'over') audio.playSwingWhoosh('overhead_strike', ev.impactDelay);
     } else if (ev.strikeGrade === 'over') {
       audio.playDullThunk();
+      if (ev.type === 'round_split') audio.playChop(ev.pieceCount, ev);
     } else if (ev.type === 'footstep') {
       audio.playFootstep(ev.surface);
     } else if (ev.type === 'axe_hit') {
