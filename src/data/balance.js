@@ -189,7 +189,7 @@ export const BALANCE = Object.freeze({
       // 회수·리필 T(L) = max(min, base / (1 + swing.speedPerLevel * L_axe))
       refillDelaySec: 0.65, // 분할 -> 다음 토막이 모탕에 '탁' 안착할 때까지
       refillMinSec: 0.30,
-      pullMinSec: 0.18,
+      pullMinSec: 0.14,
       refillHopSec: 0.22,   // 그중 토막이 모탕으로 날아오르는 시간
       exitDelaySec: 1.05,   // 마지막 조각이 땅에 떨어지고 도끼를 뽑는 것까지 보여주고 복귀
       tapBufferSec: 0.15,   // (쐐기 해금 후) 준비 전에 누른 짧은 클릭을 기억하는 시간
@@ -203,11 +203,14 @@ export const BALANCE = Object.freeze({
         pitchDeg: 52.5,
         parallaxDeg: 6,
         parallaxShiftM: 0.06,
-        chargePitchDeg: 1.5,  // 도끼를 들어 올리며 고개도 따라 올라감
-        impactDipDeg: -3.0,   // 임팩트에 아래로 눌림 (판정별 weight를 곱함)
-        dipPressSec: 0.05,
-        dipHoldSec: 0.1,
-        dipReleaseSec: 0.42,
+        // 체중 이동: 충전하며 몸이 펴지고, 임팩트에 무릎이 굽혀지듯 침하
+        chargePitchRad: [(1.0 * Math.PI) / 180, (4.5 * Math.PI) / 180], // 충전 0 → 1
+        chargeRiseM: 0.05,
+        impactPitchRad: -(5.0 * Math.PI) / 180, // 판정별 weight(최대 1)를 곱함
+        impactDropM: 0.11,
+        dipPressSec: 0.03,
+        dipHoldSec: 0.10,     // 히트스톱 + 박힘이 끝날 때까지 눌린 채 유지
+        dipReleaseSec: 0.28,
       },
       charge: {
         minReleaseProgress: 0.15, // 이보다 빨리 떼면 스윙이 나가지 않음
@@ -232,40 +235,87 @@ export const BALANCE = Object.freeze({
       comboMaxBonus: 0.50,
       perfectFovPunchDeg: 4.5,
       perfectTrauma: 0.6,   // 흔들림은 값의 제곱이라 일반 강타(0.26)보다 확연히 큼
-      perfectBounceM: 0.04, // 날이 모탕에 닿은 뒤 튀어 오르는 높이
-      // raiseSec: 떼고 나서 들어 올리는(과충전은 처지는) 시간, strikeSec: 내려치는 시간
-      // embedSec: 날이 박혀 멈춘 시간, pullSec: 힘주어 뽑는 시간, weight: 카메라 침하·저역음 세기
+      // raiseSec: 정점에서 힘이 전환되는(과충전은 처지는) 시간, strikeSec: 내려치는 시간
+      // embedSec: 히트스톱 뒤 날이 박혀 멈춘 시간 (hitstopSec + embedSec = 0.13), pullSec: 뽑아서 대기 자세로 복귀
+      // minLift: 덜 모았어도 이만큼은 들고 침, weight: 카메라 침하·저역음 세기
       grades: {
-        light: { damageMult: 1.0, minLift: 0.34, raiseSec: 0.06, strikeSec: 0.07, embedSec: 0.06, pullSec: 0.24, weight: 0.4, hitstopSec: 0.03, debrisMult: 0.7 },
-        early: { damageMult: 0.55, minLift: 0.5, raiseSec: 0.05, strikeSec: 0.08, embedSec: 0.12, pullSec: 0.46, weight: 0.6, hitstopSec: 0.06, debrisMult: 0.6 },
-        good: { minLift: 0, raiseSec: 0, strikeSec: 0.075, embedSec: 0.12, pullSec: 0.48, weight: 1, hitstopSec: 0.06, debrisMult: 1.5 },
-        perfect: { minLift: 0, raiseSec: 0, strikeSec: 0.06, embedSec: 0.05, pullSec: 0.5, weight: 1.25, hitstopSec: 0.11, debrisMult: 1.7 },
-        over: { damageMult: 0.55, minLift: 0, raiseSec: 0.17, strikeSec: 0.15, embedSec: 0.12, pullSec: 0.5, weight: 0.5, hitstopSec: 0.06, debrisMult: 0.35 },
+        light: { damageMult: 1.0, minLift: 0.34, raiseSec: 0.06, strikeSec: 0.09, embedSec: 0.06, pullSec: 0.24, weight: 0.4, hitstopSec: 0.03, debrisMult: 0.7 },
+        early: { damageMult: 0.55, minLift: 0.3, raiseSec: 0.04, strikeSec: 0.11, embedSec: 0.07, pullSec: 0.28, weight: 0.6, hitstopSec: 0.06, debrisMult: 0.6 },
+        good: { minLift: 0, raiseSec: 0.04, strikeSec: 0.11, embedSec: 0.07, pullSec: 0.28, weight: 1, hitstopSec: 0.06, debrisMult: 1.5 },
+        perfect: { minLift: 0, raiseSec: 0.04, strikeSec: 0.11, embedSec: 0.02, pullSec: 0.28, weight: 1.25, hitstopSec: 0.11, debrisMult: 1.7 },
+        over: { damageMult: 0.55, minLift: 0, raiseSec: 0.17, strikeSec: 0.15, embedSec: 0.07, pullSec: 0.28, weight: 0.5, hitstopSec: 0.06, debrisMult: 0.35 },
       },
     },
     swing: {
       // T(L) = max(min, base / (1 + speedPerLevel * L)). 정점 멈칫과 타격은 레벨과 무관하게 고정
-      windupBaseSec: 0.45,
-      windupMinSec: 0.075,
-      apexHoldSec: 0.06,
+      windupBaseSec: 0.34,
+      windupMinSec: 0.055,
+      apexHoldSec: 0.05,
       strikeSec: 0.10,
-      recoveryBaseSec: 0.32,  // 박힘 + 뽑아 회수
-      recoveryMinSec: 0.055,
+      embedSec: 0.05,         // 히트스톱이 끝난 뒤 박힌 채 멈춘 시간
+      recoveryBaseSec: 0.24,  // 위로 뽑아 올리며 대기 자세 복귀
+      recoveryMinSec: 0.04,
       speedPerLevel: 0.16,
-      biteFrac: 0.4,          // 회수 시간 중 날이 박혀 버티는 비율
-      // 내려찍기: 두 손이 쥔 자루 끝을 중심으로만 회전
-      overhead: {
-        grip: { x: 0.1, y: -0.3, z: -0.52 },
-        alongLogGrip: { x: 0.36, y: -0.26, z: -0.6 }, // 원목과 나란히 섰을 때
-        raiseM: 0.18,         // 들어 올릴 때 손이 수직으로만 올라가는 높이 (앞뒤 이동 없음)
-        leanBackDeg: 24,      // 정점에서 자루가 어깨 뒤로 넘어가는 각도
-        alongLogLeanDeg: 22,  // 원목과 나란히 설 때 오른쪽으로 기우는 각도
-        pryDeg: 14,
+      // 휘두르는 동안의 카메라 (원목 토막내기)
+      camera: {
+        raisePitchRad: (2.5 * Math.PI) / 180,
+        raiseM: 0.03,
+        impactPitchRad: -(3.2 * Math.PI) / 180,
+        impactDropM: 0.07,
       },
-      hitstopSec: 0.04,
+      hitstopSec: 0.05,
       glanceHitstopSec: 0.02,
       // 타격 종류별 월드 전체 정지 시간 (초)
-      worldHitstop: { hit: 0.045, break: 0.07, fell: 0.12 },
+      worldHitstop: { hit: 0.05, break: 0.07, fell: 0.12 },
+    },
+    /**
+     * 수직 오버헤드 강타 리그 (원목 토막내기 + 모탕 쪼개기 공용, 벌목 리그와 별개). 각도 rad, 위치 m
+     * arc(어깨 회전)와 wrist(손목)는 +가 머리 뒤로 들기, -가 아래로 찍기
+     */
+    overheadRig: {
+      rootPos: { x: 0.0, y: -0.22, z: -0.06 },  // verticalChopRigRoot: 양어깨 중앙 회전축
+      gripPos: { x: 0.0, y: -0.06, z: -0.46 },  // verticalGripPivot: 자루 끝을 쥔 손
+      headReachM: 0.55,                         // 자루 끝에서 도끼 머리까지
+      leftHandM: 0.04,                          // 자루 끝에서 왼손까지
+      rightHandM: 0.22,                         // 자루 끝에서 오른손까지
+      rightHandSlideM: 0.10,                    // 임팩트에 오른손이 미끄러져 모이는 곳
+      slideFrom: 0.5,                           // 강타 구간의 이 시점부터 미끄러짐
+      wristSnapFrom: 0.45,
+      armLengthM: 0.42,                         // 장갑 + 소매 고정 길이 (절대 늘어나지 않음)
+      shoulder: { x: 0.62, y: -0.12, z: 0.38 }, // 회전축 기준 좌우 어깨. 팔꿈치가 화면 아래 양쪽으로 빠짐
+      elbowFlare: 0.3,                          // 소매 끝이 보여서 팔꿈치를 화면 밖으로 뺄 때 비스듬히 벌리는 비율
+      highHandM: 0.09,                          // 손이 눈보다 이만큼 높아지면 팔꿈치를 옆으로 빼기 시작
+      sleeveRadiusM: 0.056,
+      shoulderFollow: 0.55,                     // 어깨가 arc를 따라 도는 비율
+      // 들어 올리는 동안 회전축을 옮겨 쥔 손이 화면에 남고 소매 끝은 화면 밖에 있게 함
+      raiseOffset: { from: { y: -0.14, z: 0.16 }, to: { y: -0.11, z: -0.40 } },
+      maxReachM: 2.6,
+      minAimDownRad: (28 * Math.PI) / 180,      // 대상이 없을 때 허공을 찍는 최소 내림각
+      block: {
+        arcRad: [(35 * Math.PI) / 180, (118 * Math.PI) / 180],  // 충전 0 → 1
+        wristRad: [(10 * Math.PI) / 180, (32 * Math.PI) / 180],
+        arcImpactRad: -(14 * Math.PI) / 180,
+        wristImpactRad: -(8 * Math.PI) / 180,
+        tremorFrom: 0.72,
+        tremorRad: (0.6 * Math.PI) / 180,
+        overDroopRad: (12 * Math.PI) / 180,     // 과충전으로 힘이 빠져 처지는 각도
+        tipDistM: 1.12,                         // 임팩트에 눈에서 날끝까지 보이는 거리
+        approachYawRad: 0,
+        pullM: 0.07,                            // 뽑을 때 뒤로 당기는 거리
+        pullFrac: 0.10 / 0.28,
+      },
+      log: {
+        arcRad: [(20 * Math.PI) / 180, (92 * Math.PI) / 180],
+        wristRad: [0, (24 * Math.PI) / 180],
+        coil: (92 - 35) / (118 - 35),           // raiseOffset 비율: 모탕 충전에서 같은 각도일 때와 맞춤
+        arcImpactRad: -(16 * Math.PI) / 180,
+        wristImpactRad: -(6 * Math.PI) / 180,
+        leanRad: (12 * Math.PI) / 180,          // 사선 V-컷이 좌우로 번갈아 기우는 각도
+        tipDistM: 1.12,
+        approachYawRad: (14 * Math.PI) / 180,   // 얕은 각도에서 손이 도끼 머리를 가리지 않게 살짝 비껴 섬
+        pryRad: (12 * Math.PI) / 180,           // 위로 힘주어 뽑아 올리는 각도
+        pullFrac: 0.09 / 0.24,
+      },
     },
     axeTierProfiles: {
       0: { tier: 0, name: '손도끼', shockwaveRadius: 0, fireSparks: false, minSplitPieces: 2, cameraTraumaMult: 0.95 },
@@ -280,7 +330,6 @@ export const BALANCE = Object.freeze({
     dominoImpactRadius: 2.6,
     bucking: {
       sideAngleDeg: 45,   // 시선과 원목 축의 각도가 이 값 이상이면 측면 접근 (사선 V-컷)
-      cutTiltDeg: 35,     // 사선 V-컷 날 기울기
       roundSpinRad: Math.PI * 1.5, // 잘린 토막이 세워지며 착지할 때까지 도는 각도
       roundSpinRadPerSec: 8.4,
     },
@@ -1052,11 +1101,10 @@ export function getAxeSwingProfile(axeLevel = 0) {
   const speed = 1 + spec.speedPerLevel * Math.max(0, axeLevel);
   const { apexHoldSec, strikeSec } = spec;
   const windupSec = Math.max(spec.windupMinSec, spec.windupBaseSec / speed);
-  const pullBackSec = Math.max(spec.recoveryMinSec, spec.recoveryBaseSec / speed);
-  const recoilSec = pullBackSec * spec.biteFrac;
-  const recoverySec = pullBackSec - recoilSec;
+  const recoilSec = spec.embedSec;
+  const recoverySec = Math.max(spec.recoveryMinSec, spec.recoveryBaseSec / speed);
   const impactDelaySec = windupSec + apexHoldSec + strikeSec;
-  const totalDuration = impactDelaySec + pullBackSec;
+  const totalDuration = impactDelaySec + recoilSec + recoverySec;
   return {
     tier,
     tierSpec,

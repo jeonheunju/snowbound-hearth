@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=32';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=33';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -27,7 +27,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=32';
+} from './data/balance.js?v=33';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -194,13 +194,19 @@ export class GameRenderer {
     this.fovPunch = 0;
     // 모탕 작업 모드: 시점 전환 진행도와 양손 도끼 자세
     this.workDip = 0;
-    this.workTilt = 0;                        // 충전하며 고개가 올라간 정도 0~1
-    this.workPress = { t: Infinity, deg: 0 }; // 임팩트에 카메라가 아래로 눌렸다 복귀
+    this.workRise = { pitch: 0, y: 0 };       // 충전하며 몸이 펴진 정도
+    this.workPress = { t: Infinity, weight: 0 }; // 임팩트에 카메라가 아래로 눌렸다 복귀
     this.workNudge = 0;                       // 너무 빨리 뗐을 때 도끼가 들썩이는 남은 시간
     this.workBlend = 0;
     this.workYaw = 0;
     this.workLook = { yaw: 0, pitch: 0 };
-    this.workLift = 0;
+    this.workLift = 0;  // 도끼를 들어 올린 정도 (충전 0~1)
+    this.workReady = 0; // 0 = 대기 자세, 1 = 양손으로 쥐고 든 자세
+    this.chopCam = { pitch: 0, y: 0 }; // 원목 토막내기의 체중 이동
+    this.vertBlend = 0; // 0 = 대기 자세, 1 = 수직 강타 리그
+    this.vertShoulders = new THREE.Vector3();
+    this.vertSlide = 0; // 오른손이 자루 끝으로 미끄러진 정도
+    this.pendingBursts = []; // 박힌 날이 빠질 때 터지는 톱밥 { t, run }
     this.workStrike = null; // { grade, t, impactAt, fromLift, tipY }
     this.focusZoom = 0;
     this._fallAxis = new THREE.Vector3();
@@ -2064,11 +2070,11 @@ export class GameRenderer {
     this.axeViewGroup = new THREE.Group();
     this.axeBaseScale = 0.82;
     this.axeDepth = 1;
-    this._axeTipArm = new THREE.Vector3(0, 0.44 - AXE_GRIP_Y, -0.15); // 쥔 손 → 날끝
     this.axeViewGroup.scale.setScalar(this.axeBaseScale);
     this.camera.add(this.axeViewGroup);
 
     this._initChopRig();
+    this._initOverheadRig();
 
     const handleMat = this._matteMat(0x7c5333, { roughness: 0.88 });
     this.axeBladeMat = this._matteMat(PALETTE.steelRefined, { roughness: 0.82, metalness: 0.14 });
@@ -2232,6 +2238,29 @@ export class GameRenderer {
     const scale = headReachM / (AXE_HEAD_Y - AXE_BUTT_Y);
     this.axeAlignGroup.scale.setScalar(scale);
     this.axeAlignGroup.position.set(0, 0, AXE_BUTT_Y * scale); // 자루 끝이 gripPivot 원점
+  }
+
+  /**
+   * 원목 토막내기·모탕 쪼개기 전용 중첩 피벗 (벌목 리그와 별개)
+   * camera > verticalChopRigRoot > cutLeanPivot(z) > overheadArcPivot(x) > verticalGripPivot(x) > verticalAxeAlignGroup
+   */
+  _initOverheadRig() {
+    const { gripPos, headReachM } = BALANCE.chop.overheadRig;
+    const names = ['verticalChopRigRoot', 'cutLeanPivot', 'overheadArcPivot', 'verticalGripPivot', 'verticalAxeAlignGroup'];
+    let parent = this.camera;
+    for (const name of names) {
+      const node = new THREE.Group();
+      node.name = name;
+      parent.add(node);
+      this[name] = node;
+      parent = node;
+    }
+    this.verticalGripPivot.position.set(gripPos.x, gripPos.y, gripPos.z);
+    // 도끼 원본은 자루 +Y, 날 -Z, 넓은 면 ±X → 자루 -Z(전방), 날 -Y(아래), 넓은 면 ±X(좌우)
+    this.verticalAxeAlignGroup.rotation.x = -Math.PI / 2;
+    const scale = headReachM / (AXE_HEAD_Y - AXE_BUTT_Y);
+    this.verticalAxeAlignGroup.scale.setScalar(scale);
+    this.verticalAxeAlignGroup.position.z = AXE_BUTT_Y * scale; // 자루 끝이 verticalGripPivot 원점
   }
 
   _loadAxeGlbModels() {
@@ -3796,6 +3825,17 @@ export class GameRenderer {
   }
 
   /** 원목 절단 타격 파편: 사선 베기는 날이 움직인 반대쪽으로, 수직 베기는 양쪽으로 */
+  _burstAfterEmbed(run) {
+    this.pendingBursts.push({ t: BALANCE.chop.swing.embedSec, run });
+  }
+
+  _updatePendingBursts(worldDt) {
+    for (const burst of this.pendingBursts) burst.t -= worldDt;
+    const due = this.pendingBursts.filter((b) => b.t <= 0);
+    this.pendingBursts = this.pendingBursts.filter((b) => b.t > 0);
+    for (const { run } of due) run();
+  }
+
   _spawnCutWedges(ev) {
     const { logYaw, side } = ev.cut;
     const { yaw } = this.game.state.player;
@@ -3966,6 +4006,7 @@ export class GameRenderer {
         impactAt: ev.impactDelay,
         recoverSec: ev.recoverSec,
         fromLift: this.workLift,
+        fromReady: this.workReady,
         tipY: 1.14,
       };
     } else if (ev.strikeGrade) {
@@ -4018,6 +4059,8 @@ export class GameRenderer {
         this.rollKick = -0.014;
         this.addCameraTrauma(0.12);
       }
+      // 내려찍기의 침하는 _updateChopCam이 스윙에 맞춰 만듦
+      if (ev.cut) this.pitchKick = 0;
     }
 
     if (ev.type === 'axe_pulled' || ev.type === 'axe_released') {
@@ -4073,7 +4116,7 @@ export class GameRenderer {
         // 나무 중심이 아니라 도끼가 맞은 면에서 파편이 튐
         const faceOff = ev.kind === 'tree' ? 0.3 : 0;
         if (ev.kind === 'tree') this._spawnBranchSnow(ev.x, ev.z, ev.domino ? 22 : 14);
-        this._spawnWoodImpactParticles(ev.x - Math.cos(ev.hitDir || 0) * faceOff, ev.y, ev.z - Math.sin(ev.hitDir || 0) * faceOff, {
+        const burst = () => this._spawnWoodImpactParticles(ev.x - Math.cos(ev.hitDir || 0) * faceOff, ev.y, ev.z - Math.sin(ev.hitDir || 0) * faceOff, {
           outX,
           outZ,
           isCrit: Boolean(ev.isCrit),
@@ -4084,8 +4127,9 @@ export class GameRenderer {
           shockwaveRadius: ev.shockwaveRadius || 0,
           fireSparks: Boolean(ev.fireSparks),
         });
+        if (ev.cut) this._burstAfterEmbed(() => { burst(); this._spawnCutWedges(ev); });
+        else burst();
         this._spawnRareWoodBurst(ev.species, ev.x - Math.cos(ev.hitDir || 0) * faceOff, ev.y, ev.z - Math.sin(ev.hitDir || 0) * faceOff, outX, outZ);
-        if (ev.cut) this._spawnCutWedges(ev);
       }
     } else if (ev.type === 'tree_falling' && ev.hitstopSec != null) {
       const dirX = Math.cos(ev.hitDir || 0);
@@ -4136,21 +4180,20 @@ export class GameRenderer {
         });
       }
     } else if (ev.type === 'trunk_bucked') {
-      this._spawnWoodImpactParticles(ev.x, ev.y, ev.z, {
-        isCrit: false,
-        chunkCount: 12,
-        sawdustCount: 16,
-        species: ev.species,
-        snowCount: 10,
-        shockwaveRadius: ev.shockwaveRadius || 0,
-        fireSparks: Boolean(ev.fireSparks),
+      this._burstAfterEmbed(() => {
+        this._spawnWoodImpactParticles(ev.x, ev.y, ev.z, {
+          isCrit: false,
+          chunkCount: 12,
+          sawdustCount: 16,
+          species: ev.species,
+          snowCount: 10,
+          shockwaveRadius: ev.shockwaveRadius || 0,
+          fireSparks: Boolean(ev.fireSparks),
+        });
+        this._spawnRareWoodBurst(ev.species, ev.x, ev.y, ev.z, 0, 0);
+        this._spawnCutWedges(ev);
       });
-      this._spawnRareWoodBurst(ev.species, ev.x, ev.y, ev.z, 0, 0);
-      this._spawnCutWedges(ev);
-      if (ev.cut.motion === 'cleave') {
-        this.pitchKick = -0.07;
-        this.fovPunch = -3;
-      }
+      if (ev.cut.motion === 'cleave') this.fovPunch = -3;
     } else if (ev.type === 'rare_dropped') {
       const color = new THREE.Color(BALANCE.rareItems[ev.itemId].color).getHex();
       for (let i = 0; i < 18; i++) {
@@ -4518,6 +4561,7 @@ export class GameRenderer {
       this.hearthFlareTimer = 0;
       this.workBlend = 0;
       this.workStrike = null;
+      this.pendingBursts.length = 0;
       this.cameraTrauma = 0;
       this.fovPunch = 0;
       this.fellAxe.phase = null;
@@ -4551,6 +4595,24 @@ export class GameRenderer {
     if (Math.abs(this.fellYaw) < 0.0003) this.fellYaw = 0;
   }
 
+  /** 원목 토막내기의 체중 이동: 들어 올리며 몸이 펴지고, 내려찍으며 침하했다가 뽑으면서 복귀 */
+  _updateChopCam(dt) {
+    const cam = this.chopCam;
+    const { active, mode } = this.swingAnim;
+    if (!active || mode === 'horizontal_chop') {
+      const ease = Math.min(1, dt * 14);
+      cam.pitch -= cam.pitch * ease;
+      cam.y -= cam.y * ease;
+      return;
+    }
+    const spec = BALANCE.chop.swing.camera;
+    const { name, u } = this._getSwingPhase();
+    const raised = name === 'lift' ? 1 - Math.pow(1 - u, 3) : (name === 'strike' ? 1 - u * u * u : 0);
+    const sunk = name === 'lift' ? 0 : (name === 'strike' ? u * u * u : (name === 'bite' ? 1 : 1 - u * u * (3 - 2 * u)));
+    cam.pitch = spec.raisePitchRad * raised + spec.impactPitchRad * sunk;
+    cam.y = spec.raiseM * raised - spec.impactDropM * sunk;
+  }
+
   /** 날 방향(blade)과 자루 방향(handle)으로 도끼 자세를 만들고 날끝을 tip 위치에 둠 (카메라 좌표) */
   _axePose(tip, handle, blade, scale = this.axeBaseScale) {
     const y = handle.clone().normalize();
@@ -4560,43 +4622,6 @@ export class GameRenderer {
     const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
     const pos = new THREE.Vector3(0, 0.44, -0.15).multiplyScalar(scale).applyQuaternion(quat).negate().add(tip);
     return { pos, quat, scale };
-  }
-
-  /**
-   * 손 위치(grip)와 겨눌 방향으로 도끼 자세를 만듦. 손은 고정하고 각도만 바꿔 날끝이 target을 향한 시선 위에 오게 함.
-   * depth는 카메라 기준 확대율: 화면에 보이는 모습은 그대로 두고 날끝만 실제 대상에 박히게 함
-   */
-  _aimGripPose(gripSpec, target, bladeHint, maxReach) {
-    const arm = this._axeTipArm;
-    const len = arm.length() * this.axeBaseScale;
-    const ray = target.clone().normalize();
-    const grip = new THREE.Vector3(gripSpec.x, gripSpec.y, gripSpec.z);
-    // 겨눌 곳이 자루 길이 밖이면(박힌 채 고개를 돌린 경우 등) 손이 따라감
-    const along = grip.dot(ray);
-    const off = grip.clone().addScaledVector(ray, -along);
-    const side = Math.min(off.length(), len * 0.86);
-    off.setLength(side);
-    grip.copy(off).addScaledVector(ray, along);
-    const tip = ray.multiplyScalar(along + Math.sqrt(len * len - side * side));
-
-    const d = tip.clone().sub(grip).normalize();
-    const b = bladeHint.clone().addScaledVector(d, -bladeHint.dot(d)).normalize();
-    const phi = Math.atan2(-arm.z, arm.y);
-    const y = d.clone().multiplyScalar(Math.cos(phi)).addScaledVector(b, -Math.sin(phi));
-    const z = d.multiplyScalar(-Math.sin(phi)).addScaledVector(b, -Math.cos(phi));
-    const x = new THREE.Vector3().crossVectors(y, z);
-    return {
-      grip,
-      quat: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)),
-      depth: Math.max(0.8, Math.min(maxReach, target.length()) / tip.length()),
-    };
-  }
-
-  /** 쥔 손을 중심으로 자세를 axis축으로 회전 */
-  _turnGripPose(pose, axis, deg) {
-    const q = new THREE.Quaternion().setFromAxisAngle(axis, (deg * Math.PI) / 180);
-    pose.quat.premultiply(q);
-    return pose;
   }
 
   _setGripPose(a, b = a, u = 0, depth = 1) {
@@ -4634,6 +4659,7 @@ export class GameRenderer {
     const { phase } = this.fellAxe;
     const inTree = phase === 'stuck' || phase === 'pull' || phase === 'release';
     this.fellBlend = 0;
+    this.vertBlend = 0;
     if (!inTree && !this.swingAnim.active) {
       this._setGripPose(rest);
       return;
@@ -4790,55 +4816,129 @@ export class GameRenderer {
     }
   }
 
+  /** 피벗 각도를 넣고 도끼의 카메라 좌표 자세를 읽음. pull은 자루 방향으로 당긴 거리 (m) */
+  _overheadRigPose(arc, wrist, lean = 0, pull = 0) {
+    const { gripPos } = BALANCE.chop.overheadRig;
+    this.cutLeanPivot.rotation.z = lean;
+    this.overheadArcPivot.rotation.x = arc;
+    this.verticalGripPivot.rotation.x = wrist;
+    this.verticalGripPivot.position.set(gripPos.x, gripPos.y - Math.sin(wrist) * pull, gripPos.z + Math.cos(wrist) * pull);
+    const m = new THREE.Matrix4();
+    for (const node of [this.verticalChopRigRoot, this.cutLeanPivot, this.overheadArcPivot, this.verticalGripPivot, this.verticalAxeAlignGroup]) {
+      node.updateMatrix();
+      m.multiply(node.matrix);
+    }
+    const pose = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+    const scale = new THREE.Vector3();
+    m.decompose(pose.pos, pose.quat, scale);
+    pose.scale = scale.x;
+    return pose;
+  }
+
   /**
-   * 내려찍기 (원목·그루터기·바위·허공): 두 손이 쥔 자루 끝을 중심으로만 회전 (앞으로 뻗지 않음).
-   * 어깨 뒤로 들어 올렸다가 위에서 아래로 꽂고, 사선 V-컷은 회전면을 좌우로 기울임
+   * 임팩트 자세를 정함: 고개 각도와 상관없이 자루는 지면과 수평, 날은 아래, 날끝은 target을 향한 시선 위.
+   * depth는 카메라 기준 확대율 (화면 모습은 그대로, 날끝만 실제 대상에 닿음)
+   */
+  _aimOverheadRig(target, spec, lean = 0) {
+    const root = this.verticalChopRigRoot;
+    const xAxis = new THREE.Vector3(1, 0, 0);
+    const up = THREE.Object3D.DEFAULT_UP;
+    const body = this.camera.quaternion.clone().invert()
+      .multiply(new THREE.Quaternion().setFromAxisAngle(up, this.camera.rotation.y));
+    const goal = target.clone().applyQuaternion(body.clone().invert());
+    const heading = Math.atan2(-goal.x, -goal.z) + spec.approachYawRad;
+    root.position.set(0, 0, 0);
+    root.quaternion.setFromAxisAngle(up, heading)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(xAxis, -(spec.arcImpactRad + spec.wristImpactRad)));
+    const impact = this._overheadRigPose(spec.arcImpactRad, spec.wristImpactRad, lean);
+    const tip = new THREE.Vector3(0, AXE_HEAD_Y, -0.15).multiplyScalar(impact.scale).applyQuaternion(impact.quat).add(impact.pos);
+    const dist = goal.length();
+    root.position.copy(goal).multiplyScalar(spec.tipDistM / dist).sub(tip).applyQuaternion(body);
+    root.quaternion.premultiply(body);
+    return {
+      pos: root.position.clone(),
+      quat: root.quaternion.clone(),
+      depth: Math.max(0.8, Math.min(BALANCE.chop.overheadRig.maxReachM, dist) / spec.tipDistM),
+    };
+  }
+
+  /** 회전축을 들어 올린 자리(w=0)에서 겨눈 자리(w=1)로 옮김. coil은 정점에 가까운 정도 */
+  _turnOverheadRoot(aim, w, coil, lean = 0) {
+    const { rootPos, gripPos, raiseOffset: { from, to } } = BALANCE.chop.overheadRig;
+    const root = this.verticalChopRigRoot;
+    // 회전면이 기울어도 쥔 손은 화면 가운데에 남김
+    root.position.set(rootPos.x - Math.sin(lean) * gripPos.z, rootPos.y + from.y + (to.y - from.y) * coil, rootPos.z + from.z + (to.z - from.z) * coil);
+    root.quaternion.identity();
+    this.vertShoulders.set(rootPos.x, rootPos.y, rootPos.z); // 어깨는 내밀지 않음
+    if (!aim) return;
+    this.vertShoulders.lerp(aim.pos, w);
+    root.position.lerp(aim.pos, w);
+    root.quaternion.slerp(aim.quat, w);
+  }
+
+  /** blend: 대기 → 리그 자세, reach: 실제 대상 깊이까지 늘어난 정도, slide: 오른손이 모인 정도 */
+  _applyOverheadPose(idle, pose, blend, depth = 1, slide = 0) {
+    this._blendAxePose(idle, pose, blend);
+    this.axeDepth = depth;
+    this.axeViewGroup.position.multiplyScalar(depth);
+    this.axeViewGroup.scale.multiplyScalar(depth);
+    this.vertBlend = blend;
+    this.vertSlide = slide;
+  }
+
+  /** 강타 구간 u(0~1)의 자세: 어깨가 t^3으로 떨어지고 손목이 뒤늦게 채찍처럼 펴짐 */
+  _strikeOverhead(idle, aim, spec, from, u, lean = 0) {
+    const rig = BALANCE.chop.overheadRig;
+    const smooth = (k) => k * k * (3 - 2 * k);
+    const after = (start) => smooth(Math.max(0, (u - start) / (1 - start)));
+    const fall = u * u * u;
+    this._turnOverheadRoot(aim, fall, from.coil, lean);
+    const pose = this._overheadRigPose(
+      from.arc + (spec.arcImpactRad - from.arc) * fall,
+      from.wrist + (spec.wristImpactRad - from.wrist) * after(rig.wristSnapFrom),
+      lean
+    );
+    this._applyOverheadPose(idle, pose, from.blend + (1 - from.blend) * u, 1 + (aim.depth - 1) * fall, after(rig.slideFrom));
+  }
+
+  /**
+   * 내려찍기 (원목·그루터기·바위·허공): 머리 위로 넘겼다가 자루가 수평이 되도록 꽂고, 박힌 채 멈춘 뒤 위로 뽑음.
+   * 사선 V-컷은 회전면만 좌우로 번갈아 기울임
    */
   _poseOverheadAxe(rest) {
     const { cut } = this.fellAxe;
-    const spec = BALANCE.chop.swing.overhead;
-    const toCam = this.camera.quaternion.clone().invert();
-    const blade = new THREE.Vector3(0, -1, 0).applyQuaternion(toCam);
-    const target = new THREE.Vector3(-0.02, -0.1, -0.85);
-    const grip = new THREE.Vector3(spec.grip.x, spec.grip.y, spec.grip.z);
-    let lean = 0; // 정점에서 자루가 기우는 각도 (rotZ, 사선 V-컷은 ±35도)
+    const rig = BALANCE.chop.overheadRig;
+    const spec = rig.log;
+    const look = Math.min(-rig.minAimDownRad, this.camera.rotation.x) - this.camera.rotation.x;
+    const target = new THREE.Vector3(0, Math.sin(look), -Math.cos(look)).multiplyScalar(spec.tipDistM);
+    let lean = 0;
     if (cut) {
-      const logAxis = new THREE.Vector3(Math.cos(cut.logYaw), 0, Math.sin(cut.logYaw)).applyQuaternion(toCam);
-      if (logAxis.x < 0) logAxis.negate();
       const bite = cut.motion === 'cleave' ? 0.24 : 0.06 + cut.damageRatio * 0.2;
-      const local = this.camera.worldToLocal(new THREE.Vector3(cut.x, cut.y - bite, cut.z));
-      if (local.z < -0.35) target.copy(local);
-      blade.addScaledVector(logAxis, Math.tan((BALANCE.chop.bucking.cutTiltDeg * Math.PI) / 180) * cut.side);
-      const along = 1 - Math.min(1, logAxis.x / 0.7);
-      grip.lerp(new THREE.Vector3(spec.alongLogGrip.x, spec.alongLogGrip.y, spec.alongLogGrip.z), along);
-      lean = BALANCE.chop.bucking.cutTiltDeg * cut.side - spec.alongLogLeanDeg * along;
+      target.copy(this.camera.worldToLocal(new THREE.Vector3(cut.x, cut.y - bite, cut.z)));
+      lean = spec.leanRad * cut.side;
     }
-    const impact = this._aimGripPose(grip, target, blade, 2.4);
-    const toRad = Math.PI / 180;
-    const apex = {
-      grip: impact.grip.clone().add(new THREE.Vector3(0, spec.raiseM, 0)),
-      quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(spec.leanBackDeg * toRad, 0, lean * toRad, 'ZXY')),
+    const aim = this._aimOverheadRig(target, spec, lean);
+    const idle = {
+      pos: new THREE.Vector3(0, -AXE_GRIP_Y, 0).multiplyScalar(this.axeBaseScale).applyQuaternion(rest.quat).add(rest.grip),
+      quat: rest.quat,
+      scale: this.axeBaseScale,
     };
-    // 뽑을 때는 자루와 날이 이루는 면 안에서만 젖힘
-    const hinge = new THREE.Vector3(1, 0, 0).applyQuaternion(impact.quat);
-    const pried = (deg) => this._turnGripPose({ grip: impact.grip.clone(), quat: impact.quat.clone() }, hinge, deg);
     const smooth = (u) => u * u * (3 - 2 * u);
+    const mix = ([a, b], k) => a + (b - a) * k;
     const { name, u } = this._getSwingPhase();
     if (name === 'lift') {
-      this._setGripPose(rest, apex, smooth(u));
+      const k = 1 - Math.pow(1 - u, 3);
+      this._turnOverheadRoot(null, 0, k * spec.coil, lean * k);
+      this._applyOverheadPose(idle, this._overheadRigPose(mix(spec.arcRad, k), mix(spec.wristRad, k), lean * k), k);
     } else if (name === 'strike') {
-      this._setGripPose(apex, impact, Math.pow(u, 1.8), 1 + (impact.depth - 1) * u);
+      this._strikeOverhead(idle, aim, spec, { arc: spec.arcRad[1], wrist: spec.wristRad[1], coil: spec.coil, blend: 1 }, u, lean);
     } else {
-      const { hitstopTimer } = this.swingAnim;
-      const jitter = hitstopTimer > 0 ? Math.sin(hitstopTimer * 140) * 0.8 : 0;
-      if (name === 'bite') {
-        // 박힌 채 버티다 자루를 젖혀 뽑음
-        const pry = smooth(Math.max(0, (u - 0.5) / 0.5));
-        this._setGripPose(pried(spec.pryDeg * pry + jitter), undefined, 0, impact.depth);
-      } else {
-        const k = smooth(u);
-        this._setGripPose(pried(spec.pryDeg), rest, k, impact.depth + (1 - impact.depth) * k);
-      }
+      const k = name === 'back' ? u : 0;
+      const pry = smooth(Math.min(1, k / spec.pullFrac));
+      const back = smooth(Math.max(0, (k - spec.pullFrac) / (1 - spec.pullFrac)));
+      this._turnOverheadRoot(aim, 1, 0);
+      const pose = this._overheadRigPose(spec.arcImpactRad + spec.pryRad * pry, spec.wristImpactRad, lean);
+      this._applyOverheadPose(idle, pose, 1 - back, 1 + (aim.depth - 1) * (1 - back), 1 - back);
     }
   }
 
@@ -4858,8 +4958,7 @@ export class GameRenderer {
       strike.isSplit = isSplit;
     }
     if (isSplit) this._beginRoundSplit(ev.roundId, this.workYaw);
-    this.workDip = 0.028 * weight;
-    this.workPress = { t: 0, deg: spec.camera.impactDipDeg * weight };
+    this.workPress = { t: 0, weight: Math.min(1, weight) };
     this.addCameraTrauma((isPerfect ? spec.perfectTrauma : 0.26 * weight) * Math.min(1.35, ev.cameraTraumaMult || 1));
     if (isPerfect) this.fovPunch = spec.perfectFovPunchDeg;
 
@@ -4958,94 +5057,70 @@ export class GameRenderer {
   }
 
   /**
-   * 모탕 작업 자세: 양손 도끼를 게이지만큼 머리 위로 들고, 떼면 화면 정중앙으로 수직 강타.
+   * 모탕 작업 자세: 게이지만큼 머리 위·뒤로 넘겨 들고, 떼면 자루가 수평이 되도록 화면 정중앙에 수직 강타.
    * strike 시간은 월드 시간을 따라가므로 히트스톱 동안 날이 박힌 채 멈춤
    */
   _poseBlockWorkAxe(dt) {
-    const spec = BALANCE.chop.blockWork;
     const work = this.game.state.blockWork;
+    const { charge: chargeSpec, grades } = BALANCE.chop.blockWork;
+    const spec = BALANCE.chop.overheadRig.block;
     const v = (x, y, z) => new THREE.Vector3(x, y, z);
     const smooth = (u) => u * u * (3 - 2 * u);
+    const mix = ([a, b], k) => a + (b - a) * k;
     const breath = Math.sin(this.game.state.elapsedSec * 2.2) * 0.006;
     const rest = this._axePose(v(0.34, -0.05 + breath, -0.84), v(0.52, 0.6, -0.16), v(-0.35, 0.1, -1));
-    const apex = this._axePose(v(0, 0.8, -0.9), v(0, 1, 0.1), v(0, 0.15, -1));
+    const raise = (lift, blend, sag = 0) => {
+      this._turnOverheadRoot(null, 0, lift);
+      this._applyOverheadPose(rest, this._overheadRigPose(mix(spec.arcRad, lift) - sag, mix(spec.wristRad, lift)), blend);
+    };
 
     const strike = this.workStrike;
     if (!strike) {
-      const charge = work.charge;
-      const target = charge
-        ? 0.2 * Math.min(1, charge.t / spec.charge.gripSec) + 0.8 * Math.pow(charge.p, 0.7)
-        : (this.workNudge > 0 ? 0.24 : 0);
+      const { charge } = work;
+      const ready = charge ? smooth(Math.min(1, charge.t / chargeSpec.gripSec)) : (this.workNudge > 0 ? 0.3 : 0);
       this.workNudge = Math.max(0, this.workNudge - dt);
-      this.workLift += (target - this.workLift) * Math.min(1, dt * (charge ? 24 : 9));
-      const droop = charge ? Math.min(1, charge.overSec / spec.charge.overSec) : 0;
-      apex.pos.y -= droop * 0.05;
-      if (charge && charge.p > spec.charge.focusFrom) {
-        // 정점에 가까울수록 커지는 고주파 긴장 떨림
-        const amp = 0.0035 * Math.min(1, (charge.p - spec.charge.focusFrom) / 0.2 + 0.35);
-        apex.pos.x += Math.sin(charge.t * 190) * amp;
-        apex.pos.y += Math.sin(charge.t * 233) * amp;
-      }
-      this._blendAxePose(rest, apex, this.workLift);
+      this.workReady += (ready - this.workReady) * Math.min(1, dt * (charge ? 30 : 10));
+      this.workLift += ((charge?.p || 0) - this.workLift) * Math.min(1, dt * (charge ? 40 : 10));
+      let sag = charge ? spec.overDroopRad * 0.4 * Math.min(1, charge.overSec / chargeSpec.overSec) : 0;
+      if (charge && charge.p >= spec.tremorFrom) sag += Math.sin(charge.t * 95) * spec.tremorRad; // 버티는 근력 떨림
+      raise(this.workLift, this.workReady, sag);
       return;
     }
 
     strike.t += this._worldDt;
-    const { raiseSec, strikeSec, embedSec, minLift } = spec.grades[strike.grade];
+    const { raiseSec, strikeSec, embedSec, minLift } = grades[strike.grade];
     const isOver = strike.grade === 'over';
+    const top = Math.max(strike.fromLift, minLift);
+    const droop = isOver ? spec.overDroopRad : 0; // 정점에서 힘이 빠지며 처짐
+    if (strike.t < raiseSec) {
+      const k = smooth(strike.t / raiseSec);
+      raise(strike.fromLift + (top - strike.fromLift) * k, strike.fromReady + (1 - strike.fromReady) * k, droop * (0.4 + 0.6 * k));
+      return;
+    }
     this.camera.updateMatrixWorld();
-    const toCam = this.camera.quaternion.clone().invert();
-    const dir = (x, y, z) => v(x, y, z).applyQuaternion(toCam);
+    const side = isOver && !strike.isSplit ? 0.17 : 0; // 힘 빠진 강타는 토막 오른쪽에 비껴 박힘
     const fx = Math.sin(this.workYaw);
     const fz = Math.cos(this.workYaw);
-
-    // 임팩트 후: 박힌 날이 체중에 눌려 조금 더 파고들고, Perfect만 짧게 튀어 오름
-    const after = strike.t - strike.impactAt;
-    const press = after > 0 ? -0.014 * Math.min(1, after / 0.04) : 0;
-    const kick = (after - embedSec) / 0.13;
-    const bounce = press + (strike.grade === 'perfect' && kick > 0 && kick < 1 ? Math.sin(kick * Math.PI) * spec.perfectBounceM : 0);
-    const side = isOver && !strike.isSplit ? 0.17 : 0; // 힘 빠진 강타는 토막 오른쪽에 비껴 박힘
-    const tip = this.camera.worldToLocal(v(
+    const aim = this._aimOverheadRig(this.camera.worldToLocal(v(
       WORLD.blockPos.x - fz * side - fx * 0.05,
-      getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + strike.tipY + bounce,
+      getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + strike.tipY,
       WORLD.blockPos.z + fx * side - fz * 0.05
-    ));
-    const impact = this._axePose(
-      tip,
-      dir(fx - fz * side, isOver ? -0.25 : -0.08, fz + fx * side),
-      dir(isOver ? fz * 0.6 : 0, -1, isOver ? -fx * 0.6 : 0),
-      this.axeBaseScale * Math.max(1, tip.length() / 0.95)
-    );
-
-    const top = Math.max(strike.fromLift, minLift);
-    const from = {
-      pos: rest.pos.clone().lerp(apex.pos, top),
-      quat: rest.quat.clone().slerp(apex.quat, top),
-      scale: rest.scale,
-    };
-    if (isOver) from.pos.add(v(0.08, -0.13, 0.02)); // 정점에서 힘이 빠지며 처짐
-    if (strike.t < raiseSec) {
-      const start = {
-        pos: rest.pos.clone().lerp(apex.pos, strike.fromLift),
-        quat: rest.quat.clone().slerp(apex.quat, strike.fromLift),
-        scale: rest.scale,
-      };
-      this._blendAxePose(start, from, smooth(strike.t / raiseSec));
-    } else if (strike.t < strike.impactAt) {
-      const u = (strike.t - raiseSec) / strikeSec;
-      this._blendAxePose(from, impact, u * u);
-    } else {
-      // 박힌 채 정지 -> 자루를 비틀며 버티다가 -> 힘주어 뽑아 올림
-      const u = Math.min(1, Math.max(0, (after - embedSec) / (strike.recoverSec - embedSec)));
-      const pry = Math.min(1, u / 0.4);
-      if (u > 0 && pry < 1) {
-        const twist = Math.sin(pry * Math.PI * 2) * 0.05;
-        impact.quat.multiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, twist));
-      }
-      this._blendAxePose(impact, rest, 0.08 * smooth(pry) + 0.92 * smooth(Math.max(0, (u - 0.4) / 0.6)));
-      if (u >= 1) this.workStrike = null;
+    )), spec);
+    if (strike.t < strike.impactAt) {
+      const from = { arc: mix(spec.arcRad, top) - droop, wrist: mix(spec.wristRad, top), coil: top, blend: 1 };
+      this._strikeOverhead(rest, aim, spec, from, Math.max(0, (strike.t - raiseSec) / strikeSec));
+      return;
     }
+    // 박힌 채 완전히 정지 -> 살짝 뒤로 당겨 뽑음 -> 대기 자세
+    const u = Math.min(1, Math.max(0, (strike.t - strike.impactAt - embedSec) / (strike.recoverSec - embedSec)));
+    const pull = smooth(Math.min(1, u / spec.pullFrac));
+    const back = smooth(Math.max(0, (u - spec.pullFrac) / (1 - spec.pullFrac)));
+    this._turnOverheadRoot(aim, 1, 0);
+    const pose = this._overheadRigPose(spec.arcImpactRad, spec.wristImpactRad, 0, spec.pullM * pull);
+    this._applyOverheadPose(rest, pose, 1 - back, 1 + (aim.depth - 1) * (1 - back), 1 - back);
     this.workLift = 0;
+    this.workReady = 0;
+    if (u >= 1) this.workStrike = null;
   }
 
   /** 팔을 hand 위치에 놓고 소매를 shoulder까지 늘임. 주먹은 grasp 방향 막대를 감아쥠 */
@@ -5063,13 +5138,39 @@ export class GameRenderer {
     sleeve.position.z = 0.08 + sleeveLen * 0.5;
   }
 
+  /** 손에서 shoulder 쪽으로 고정 길이만큼 떨어진 소매 끝. 화면 안에 보이면 안 보일 때까지만 몸 쪽으로 돌림 */
+  _getFixedElbow(hand, shoulder, side) {
+    const { armLengthM, elbowFlare, highHandM, sleeveRadiusM } = BALANCE.chop.overheadRig;
+    const dir = shoulder.clone().sub(hand).normalize();
+    const tanY = Math.tan((this.camera.fov * Math.PI) / 360);
+    // 화면 경계를 가장 빨리 벗어나는 방향: 손이 낮으면 아래로, 머리 위로 들면 옆으로
+    const up = Math.max(0, Math.min(1, hand.y / highHandM - 1));
+    const tuck = new THREE.Vector3(side * elbowFlare, -1, tanY).normalize()
+      .lerp(new THREE.Vector3(side, -elbowFlare, tanY * this.camera.aspect).normalize(), up).normalize();
+    const at = (s) => dir.clone().lerp(tuck, s).setLength(armLengthM).add(hand);
+    const isHidden = ({ x, y, z }) => Math.abs(x) - sleeveRadiusM > -z * tanY * this.camera.aspect
+      || Math.abs(y) - sleeveRadiusM > -z * tanY;
+    if (isHidden(at(0))) return at(0);
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 7; i++) {
+      const mid = (lo + hi) / 2;
+      if (isHidden(at(mid))) hi = mid;
+      else lo = mid;
+    }
+    return at(hi);
+  }
+
   /** 두 손을 자루에 붙임. 왼손이 자루 끝, 오른손이 그 위. 땔감을 안고 쉴 때는 왼손을 뗌 */
   _syncAxeArms(visible, isBlockWork, leftBusy, dt) {
     const leftTarget = leftBusy && !isBlockWork ? 0 : 1;
     this.leftGrip += (leftTarget - this.leftGrip) * Math.min(1, dt * 18);
     this.axeViewGroup.updateMatrix();
     const grasp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.axeViewGroup.quaternion);
-    const depth = isBlockWork ? 1 : this.axeDepth;
+    const depth = this.axeDepth;
+    const overhead = BALANCE.chop.overheadRig;
+    const vert = this.vertBlend;
+    const toHandleY = (m) => AXE_BUTT_Y + (m * (AXE_HEAD_Y - AXE_BUTT_Y)) / overhead.headReachM;
     const { rig } = BALANCE.chop.felling;
     const fell = isBlockWork ? 0 : this.fellBlend;
     for (const reach of this.workArms) {
@@ -5078,7 +5179,11 @@ export class GameRenderer {
       if (!arm.visible) continue;
       const baseGripY = side < 0 ? AXE_GRIP_Y : (isBlockWork ? 0.045 : 0.075);
       const fellGripY = AXE_BUTT_Y + ((side < 0 ? rig.leftHandM : rig.rightHandM) * (AXE_HEAD_Y - AXE_BUTT_Y)) / rig.headReachM;
-      const gripY = baseGripY + (fellGripY - baseGripY) * fell;
+      let gripY = baseGripY + (fellGripY - baseGripY) * fell;
+      const vertGripY = toHandleY(side < 0
+        ? overhead.leftHandM
+        : overhead.rightHandM + (overhead.rightHandSlideM - overhead.rightHandM) * this.vertSlide);
+      gripY += (vertGripY - gripY) * vert;
       // 도끼만 대상 깊이까지 확대되고 팔은 손 거리에 남아, 내려다봐도 소매가 땅에 묻히지 않음
       const hand = new THREE.Vector3(0, gripY, 0.004).applyMatrix4(this.axeViewGroup.matrix).divideScalar(depth);
       const raised = Math.max(0, hand.y + 0.35);
@@ -5087,6 +5192,17 @@ export class GameRenderer {
         // 횡베기는 몸통에 고정된 양쪽 어깨에서 뻗음
         shoulder.lerp(new THREE.Vector3(side * rig.shoulder.x, rig.shoulder.y, rig.shoulder.z).applyQuaternion(this.chopBody), fell);
       }
+      if (vert > 0) {
+        // 내려찍기는 어깨가 팔 회전을 일부만 따라 오르내림
+        const { x, y, z } = overhead.shoulder;
+        const anchor = new THREE.Vector3(side * x, y, z)
+          .applyAxisAngle(new THREE.Vector3(1, 0, 0), this.overheadArcPivot.rotation.x * overhead.shoulderFollow)
+          .applyQuaternion(this.verticalChopRigRoot.quaternion)
+          .add(this.vertShoulders);
+        shoulder.lerp(anchor, vert);
+      }
+      // 팔 길이는 상수: 어깨 쪽은 방향만 정하고 소매를 늘이지 않음
+      if (isBlockWork || vert > 0) shoulder.copy(this._getFixedElbow(hand, shoulder, side));
       if (side < 0 && !isBlockWork) hand.lerp(shoulder, (1 - this.leftGrip) * 0.6);
       this._aimArm(reach, hand, shoulder, grasp, this.axeViewGroup.scale.x / depth);
     }
@@ -5263,6 +5379,7 @@ export class GameRenderer {
     }
 
     this._updateFellRoll(dt);
+    this._updateChopCam(dt);
     const zoomTarget = this.fellAxe.phase === 'stuck' ? -4 : 0;
     this.stuckZoom += (zoomTarget - this.stuckZoom) * Math.min(1, dt * 12);
 
@@ -5308,23 +5425,33 @@ export class GameRenderer {
     this.workBlend = Math.min(1, Math.max(0, this.workBlend + (work.active ? blendStep : -blendStep)));
     if (work.active) this.workYaw = work.yaw;
     else this.workStrike = null;
-    this.workTilt += ((work.charge ? Math.min(1, this.workLift / 0.86) : 0) - this.workTilt) * Math.min(1, dt * 16);
-    const { chargePitchDeg, dipPressSec, dipHoldSec, dipReleaseSec } = workSpec.camera;
+    const { chargePitchRad, chargeRiseM, impactPitchRad, impactDropM, dipPressSec, dipHoldSec, dipReleaseSec } = workSpec.camera;
+    const strikeSpec = this.workStrike && workSpec.grades[this.workStrike.grade];
+    if (!strikeSpec) {
+      const rise = work.charge ? this.workReady : 0;
+      const ease = Math.min(1, dt * 20);
+      this.workRise.pitch += ((chargePitchRad[0] + (chargePitchRad[1] - chargePitchRad[0]) * this.workLift) * rise - this.workRise.pitch) * ease;
+      this.workRise.y += (chargeRiseM * this.workLift * rise - this.workRise.y) * ease;
+    }
+    const fallen = strikeSpec ? Math.min(1, Math.max(0, (this.workStrike.t - strikeSpec.raiseSec) / strikeSpec.strikeSec)) : 0;
+    if (fallen >= 1) this.workRise.pitch = this.workRise.y = 0;
+    const raised = 1 - fallen * fallen * fallen;
     this.workPress.t += dt;
     const release = Math.min(1, Math.max(0, (this.workPress.t - dipPressSec - dipHoldSec) / dipReleaseSec));
-    const pressed = Math.min(1, this.workPress.t / dipPressSec) * (1 - release * release * (3 - 2 * release));
-    const workPitch = ((this.workTilt * chargePitchDeg + this.workPress.deg * pressed) * this.shakeStrength * Math.PI) / 180;
+    const pressed = this.workPress.weight * Math.min(1, this.workPress.t / dipPressSec) * (1 - release * release * (3 - 2 * release));
+    const workPitch = (this.workRise.pitch * raised + impactPitchRad * pressed) * this.shakeStrength;
+    const workRiseY = (this.workRise.y * raised - impactDropM * pressed) * this.shakeStrength;
     const lookRate = Math.min(1, dt * 12);
     this.workLook.yaw += (work.lookYaw - this.workLook.yaw) * lookRate;
     this.workLook.pitch += (work.lookPitch - this.workLook.pitch) * lookRate;
 
     const fpsX = p.x + shakeOffX;
-    const fpsY = p.y + PLAYER.eyeHeight + bobY + shakeOffY;
+    const fpsY = p.y + PLAYER.eyeHeight + bobY + shakeOffY + this.chopCam.y * this.shakeStrength;
     const fpsZ = p.z;
     const fpsRotY = p.yaw - Math.PI + this.fellYaw * this.shakeStrength;
     // 흔들림 강도 설정은 타격 반동(킥·기울임·시야 펀치)에도 똑같이 적용
     const pitchKick = this.pitchKick * this.shakeStrength;
-    const fpsRotX = p.pitch + pitchKick;
+    const fpsRotX = p.pitch + pitchKick + this.chopCam.pitch * this.shakeStrength;
     const fpsRotZ = (this.rollKick + this.fellRoll) * this.shakeStrength + shakeRoll;
 
     if (this.workBlend > 0) {
@@ -5337,7 +5464,7 @@ export class GameRenderer {
       const shift = (this.workLook.yaw / maxLook) * cam.parallaxShiftM + shakeOffX * 0.6;
       const workX = WORLD.blockPos.x - fx * cam.backM - fz * shift;
       const workY = getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.62 + cam.heightM
-        + shakeOffY * 0.6 - this.workDip * this.shakeStrength + (this.workLook.pitch / maxLook) * cam.parallaxShiftM * 0.5;
+        + shakeOffY * 0.6 - this.workDip * this.shakeStrength + workRiseY + (this.workLook.pitch / maxLook) * cam.parallaxShiftM * 0.5;
       const workZ = WORLD.blockPos.z - fz * cam.backM + fx * shift;
       this.camera.position.set(
         fpsX + (workX - fpsX) * b,
@@ -5491,6 +5618,7 @@ export class GameRenderer {
       this._fpsSamples = this._fpsSamples * 0.9 + instFps * 0.1;
     }
     const state = this.game.state;
+    this._updatePendingBursts(this._worldDt);
 
     // 1. SnowGrid 부분 업데이트 & 법선 스로틀링
     this.normalAccumSec += clampedDt;

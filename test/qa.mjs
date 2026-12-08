@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=32';
+import { GameController } from '../src/game.js?v=33';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -55,9 +55,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=32';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=32';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=32';
+} from '../src/data/balance.js?v=33';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=33';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=33';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -902,20 +902,28 @@ function runQA() {
   // 23. M2.7 Step 2/4: 4구간 스윙·임팩트 동기화 · 도끼 티어별 타격 변화 · 도미노 벌목 · 토막 탄성 반동 검증
   game.resetStorage();
 
-  // 23-a. 4구간 스윙 프로파일 합산 일치 및 Apex Hold(0.04s) / Hitstop(0.04s) 검증
+  // 23-a. 4구간 스윙 프로파일 합산 일치 및 Apex Hold(0.05s) / Hitstop(0.05s) 검증
   for (const lv of [0, 3, 8, 15]) {
     const prof = getAxeSwingProfile(lv);
     const sum = prof.windupSec + prof.apexHoldSec + prof.strikeSec + prof.recoilSec + prof.recoverySec;
     assert.ok(Math.abs(sum - prof.totalDuration) < 0.0001, `Lv ${lv} 4-phase swing segments sum to totalDuration`);
-    assert.equal(prof.apexHoldSec, 0.06, `Lv ${lv} apexHoldSec is 0.06s`);
+    assert.equal(prof.apexHoldSec, 0.05, `Lv ${lv} apexHoldSec is 0.05s`);
     assert.equal(prof.strikeSec, 0.1, `Lv ${lv} strike stays 0.10s`);
-    assert.equal(prof.hitstopSec, 0.04, `Lv ${lv} hitstopSec is 0.04s`);
+    assert.equal(prof.hitstopSec, 0.05, `Lv ${lv} hitstopSec is 0.05s`);
   }
 
   const swing0 = getAxeSwingProfile(0);
-  assert.equal(swing0.windupSec, 0.45);
-  assert.ok(Math.abs(swing0.recoilSec + swing0.recoverySec - 0.32) < 1e-9);
-  assert.ok(swing0.totalDuration >= 0.9 && swing0.totalDuration <= 1.0, 'Lv 0 swing is heavy');
+  // 원목 토막내기: 들기 0.34 → 정점 0.05 → 강타 0.10 → 히트스톱 0.05 + 박힘 0.05 → 복귀 0.24
+  assert.deepEqual([swing0.windupSec, swing0.recoilSec, swing0.recoverySec], [0.34, 0.05, 0.24]);
+  assert.equal(getImpactHitstopSec({ type: 'axe_hit', kind: 'trunk', hitstopSec: 0.05 }), 0.05);
+  // 모탕 강타: 정점 0.04 → 강타 0.11 → 히트스톱 + 박힘 0.13 → 복귀 0.28
+  for (const grade of ['good', 'perfect']) {
+    const spec = BALANCE.chop.blockWork.grades[grade];
+    assert.deepEqual([spec.raiseSec, spec.strikeSec, spec.pullSec], [0.04, 0.11, 0.28]);
+    assert.ok(Math.abs(spec.hitstopSec + spec.embedSec - 0.13) < 1e-9);
+  }
+  assert.ok(BALANCE.chop.overheadRig.armLengthM <= 0.42, 'Overhead sleeves never stretch');
+  assert.ok(swing0.totalDuration >= 0.75 && swing0.totalDuration <= 0.85, 'Lv 0 swing is heavy');
   for (let lv = 1; lv <= 30; lv++) {
     assert.ok(getAxeSwingProfile(lv).totalDuration < getAxeSwingProfile(lv - 1).totalDuration, `Lv ${lv} swings faster`);
   }
