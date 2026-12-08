@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=31';
+import { GameController } from '../src/game.js?v=32';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -55,9 +55,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=31';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=31';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=31';
+} from '../src/data/balance.js?v=32';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=32';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=32';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -1172,7 +1172,6 @@ function runQA() {
     Math.random = () => 0;
     const ev1 = impactOnce();
     assert.ok(Math.abs(ft.notchY - (1.1 + footLift)) < 0.03, 'High aim still carves at chest height');
-    assert.equal(ev1.find((e) => e.type === 'axe_swing_start').cutStyle, 'diagonal', 'Odd hit is diagonal');
     assert.ok(ev1.find((e) => e.type === 'axe_hit').stuck && fp.axeStuck, 'Axe sticks on low roll');
     fp.axeStuck.elapsed = 0;
     assert.equal(game.performPrimarySwing(), null, 'Click inside grace window ignored');
@@ -1182,8 +1181,7 @@ function runQA() {
     assert.ok(game.performPrimarySwing()?.pulled, 'Fresh click twists axe free');
     near(hpBeforePull - ft.hp, 10 * 0.35, 'Pull deals 35% base damage');
     game.consumeEvents();
-    const ev2 = impactOnce();
-    assert.equal(ev2.find((e) => e.type === 'axe_swing_start').cutStyle, 'flat', 'Even hit is flat');
+    impactOnce();
     assert.equal(fp.axeStuck, null, 'No re-stick on 1st hit after sticking');
     impactOnce();
     assert.equal(fp.axeStuck, null, 'No re-stick on 2nd hit after sticking');
@@ -1331,6 +1329,45 @@ function runQA() {
   assert.equal(critMigrated.state.upgrades.charge_mastery, 4);
   assert.equal('crit_mastery' in critMigrated.state.upgrades, false);
   assert.equal(critMigrated.state.blockWork.active, false);
+  game.resetStorage();
+
+  // 일괄 내려놓기: 어느 쪽을 봐도 원목은 시선과 수직('ㅡ'), 1.45m부터 지름 + 0.18m 간격
+  const dp = game.state.player;
+  for (const yaw of [0, 0.7, Math.PI / 2, 2.5, -1.2]) {
+    game.state.entities.trunks = [];
+    game.state.entities.trees = [];
+    game.snowGrid.depth.fill(0);
+    Object.assign(dp, { x: 12, z: -6, yaw, pitch: -0.4 });
+    dp.carryTrunks = Array.from({ length: 3 }, () => ({ tier: 1, species: 'pine' }));
+    game._syncViewmodelState();
+    game.consumeEvents();
+    const res = game.dropCarried();
+    assert.deepEqual(res, { action: 'drop_trunk', count: 3 });
+    assert.equal(dp.viewmodelState, 'axe', 'Axe returns at once');
+    game.state.entities.trunks.forEach((t, i) => {
+      const fwd = (t.x - dp.x) * Math.sin(yaw) + (t.z - dp.z) * Math.cos(yaw);
+      near(fwd, 1.45 + i * (0.29 * 2 + 0.18), `Trunk ${i} distance`);
+      assert.ok(Math.abs(Math.cos(t.rotY) * Math.sin(yaw) + Math.sin(t.rotY) * Math.cos(yaw)) < 1e-9, 'Trunk lies across the view');
+    });
+    stepSim(game, 0.2);
+    assert.equal(game.consumeEvents().filter((e) => e.type === 'load_landed').length, 1, 'One thud per drop');
+    near(Math.hypot(dp.x - 12, dp.z + 6), 0, 'Player is not pushed by the dropped trunks');
+    lookAt(game, game.state.entities.trunks[0].x, game.state.entities.trunks[0].z, dp.y + 0.3);
+    assert.equal(game.updateTargetRaycast()?.kind, 'trunk', 'Nearest trunk can be cut in place');
+    assert.equal(game._planTrunkCut(game.updateTargetRaycast()).motion === 'straight', false, 'Side-on V-cut angle');
+  }
+  // 앞에 이미 원목이 있으면 겹치지 않게 다음 칸으로
+  dp.carryTrunks = [{ tier: 1, species: 'pine' }];
+  Object.assign(dp, { yaw: -1.2, pitch: 0.3 });
+  game.dropCarried();
+  const [firstLog, , , extraLog] = game.state.entities.trunks;
+  assert.ok(Math.hypot(firstLog.x - extraLog.x, firstLog.z - extraLog.z) > 0.6, 'Dropped trunk avoids existing ones');
+  // 토막 5개는 3개 + 2개 두 줄
+  dp.carryRounds = Array.from({ length: 5 }, () => ({ tier: 1, species: 'pine' }));
+  game.state.entities.rounds = [];
+  Object.assign(dp, { yaw: 0 });
+  assert.deepEqual(game.dropCarried(), { action: 'drop_round', count: 5 });
+  assert.deepEqual(game.state.entities.rounds.map((r) => Math.round((r.z - dp.z) * 100) / 100), [1.25, 1.25, 1.25, 2.25, 2.25]);
   game.resetStorage();
 
   // 점유된 모탕에 [E] 대기열 적재 -> 작업 모드 진입 -> [E] 수동 복귀

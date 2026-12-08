@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 4)
  */
 
-import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=31';
+import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=32';
 
 // 실제 녹음 효과음 (assets/sfx/<이름><번호>.wav). 로드 전이거나 실패하면 기존 합성음으로 재생
 const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, clatter: 4, thump: 3 };
@@ -532,6 +532,30 @@ class SoundEngine {
       gain.connect(this.sfxBus || this.masterGain);
       src.start(t, Math.random() * 0.5, 0.045);
     });
+  }
+
+  /** 짊어진 짐을 한꺼번에 내려놓는 '쿵' (개수가 많을수록 크고 낮게) */
+  playLoadLanded(count = 1, isTrunk = true) {
+    this.init();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const weight = Math.min(1, 0.7 + 0.1 * (count - 1)) * (isTrunk ? 1 : 0.7);
+    const { pitch } = this._nextVariation('load_landed', 0.14);
+    const sampled = this._playSample('thump', 0.6 * weight, 0.78 * pitch);
+    if (isTrunk) this._playSample('land', 0.22 * weight, 1.1);
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime((92 - 6 * Math.min(4, count)) * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(32, now + 0.16);
+    gain.gain.setValueAtTime(0.5 * weight, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.connect(gain);
+    gain.connect(this.sfxBus || this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.21);
+    if (!sampled) this.playDrop();
   }
 
   playDrop() {

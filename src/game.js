@@ -37,6 +37,8 @@ import {
   getEffectiveSplitPieces,
   getAxeSwingProfile,
   getScrapVeinAmount,
+  getTrunkDropSlot,
+  getRoundDropSlot,
   getFellingSwingProfile,
   getDominoImpactDamage,
   getAxePower,
@@ -74,9 +76,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=31';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=31';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=31';
+} from './data/balance.js?v=32';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=32';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=32';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -1463,7 +1465,9 @@ export class GameController {
           kind: 'drop_hint',
           id: null,
           dist: 0,
-          prompt: p.carryTrunks.length > 0 ? '[E] 들고 있는 원목 바닥에 내려놓기' : '[E] 들고 있는 토막 앞에 내려놓기',
+          prompt: p.carryTrunks.length > 0
+            ? `[E / G] 원목 ${p.carryTrunks.length}개 앞에 내려놓기`
+            : `[E / G] 토막 ${p.carryRounds.length}개 앞에 내려놓기`,
         };
       }
     }
@@ -1486,7 +1490,7 @@ export class GameController {
         type: 'axe_bounce',
         kind: 'carry',
         reason: 'carrying_log',
-        message: '[E]로 먼저 내려놓으세요',
+        message: '[G]로 먼저 내려놓으세요',
         x: p.x,
         y: p.y + 1.1,
         z: p.z,
@@ -1511,9 +1515,7 @@ export class GameController {
     const profile = (mode === 'horizontal_chop' ? getFellingSwingProfile : getAxeSwingProfile)(this.state.upgrades.axe_power);
     p.swingCooldown = profile.totalDuration;
     const impactDelay = opts.immediate ? 0 : profile.impactDelaySec;
-    // 홀수 타격은 사선 내려베기, 짝수 타격은 수평 횡베기
     const aimedTree = mode === 'horizontal_chop' ? this.state.entities.trees.find((t) => t.id === target.id) : null;
-    const hitIndex = (aimedTree?.hitCount || 0) + 1;
     const cut = target?.kind === 'trunk' ? this._planTrunkCut(target) : null;
 
     const swingData = {
@@ -1534,7 +1536,6 @@ export class GameController {
       impactDelay,
       profile,
       treeId: aimedTree?.id ?? null,
-      cutStyle: hitIndex % 2 === 1 ? 'diagonal' : 'flat',
       cut,
     });
 
@@ -1679,7 +1680,6 @@ export class GameController {
       }
       const wasCreaking = isTreeCreaking(tree);
       this._damageStandingTree(tree, damage);
-      tree.hitCount = (tree.hitCount || 0) + 1;
       tree.hitFlash = 0.36;
       tree.hitDir = Math.atan2(tree.z - p.z, tree.x - p.x);
 
@@ -2732,78 +2732,9 @@ export class GameController {
       }
     }
 
-    // 6. 들고 있는 원목(항상 바닥) 또는 토막(모탕/바닥) 내려놓기
-    if (p.carryTrunks.length > 0) {
-      if (target && target.kind === 'block_reject') {
-        const bGy = getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z);
-        this.events.push({
-          type: 'axe_bounce',
-          kind: 'block',
-          reason: 'must_buck_on_ground',
-          message: '긴 원목은 바닥에서 먼저 도끼로 토막 내세요',
-          x: WORLD.blockPos.x,
-          y: bGy + 0.65,
-          z: WORLD.blockPos.z,
-        });
-        return { action: 'block_reject', blocked: true };
-      }
-
-      const trunkData = p.carryTrunks.pop();
-      const trunkSpecies = trunkData.species || 'pine';
-      const dropX = p.x + Math.sin(p.yaw) * 1.65;
-      const dropZ = p.z + Math.cos(p.yaw) * 1.65;
-      const fallbackHp = getTrunkMaxHp(trunkData.tier, Boolean(trunkData.isGoldenGiant), this.state.world.unlockedZone, trunkSpecies);
-
-      this.state.entities.trunks.push({
-        id: this.nextEntityId++,
-        x: dropX,
-        z: dropZ,
-        rotY: p.yaw + Math.PI * 0.5,
-        tier: trunkData.tier,
-        species: trunkSpecies,
-        isGoldenGiant: Boolean(trunkData.isGoldenGiant),
-        roundsLeft: trunkData.roundsLeft || getRoundsPerTrunk(trunkData.tier, trunkSpecies),
-        length: trunkData.length || TRUNK_LENGTH,
-        cutDamage: trunkData.cutDamage || [],
-        maxHp: trunkData.maxHp ?? fallbackHp,
-      });
-      this._syncViewmodelState();
-      this.events.push({ type: 'drop', item: 'trunk', onBlock: false });
-      return { action: 'drop_trunk' };
-    }
-
-    const playerNearBlock = Math.hypot(p.x - WORLD.blockPos.x, p.z - WORLD.blockPos.z) <= 2.75;
-    const placeOnBlock = !blockOccupied && ((target && target.kind === 'block') || playerNearBlock);
-    const queueAtBlock = blockOccupied && ((target && target.kind === 'block_queue') || playerNearBlock);
-
-    if (p.carryRounds && p.carryRounds.length > 0) {
-      const rData = p.carryRounds.pop();
-      const roundSpecies = rData.species || 'pine';
-      const dropX = placeOnBlock ? WORLD.blockPos.x : p.x + Math.sin(p.yaw) * 1.35;
-      const dropZ = placeOnBlock ? WORLD.blockPos.z : p.z + Math.cos(p.yaw) * 1.35;
-      const fallbackRoundHp = getRoundMaxHp(rData.tier, Boolean(rData.isGoldenGiant), this.state.world.unlockedZone, roundSpecies);
-
-      this.state.entities.rounds.push({
-        id: this.nextEntityId++,
-        x: dropX,
-        z: dropZ,
-        tier: rData.tier,
-        species: roundSpecies,
-        isGoldenGiant: Boolean(rData.isGoldenGiant),
-        hp: rData.hp ?? fallbackRoundHp,
-        maxHp: rData.maxHp ?? fallbackRoundHp,
-        grainAngle: rData.grainAngle ?? (Math.random() * Math.PI - Math.PI * 0.5),
-        onBlock: placeOnBlock,
-        onBlockQueue: queueAtBlock,
-        popAnim: placeOnBlock ? 1.0 : 0,
-      });
-      if (queueAtBlock) {
-        this._relayoutBlockQueue();
-      }
-      this._syncViewmodelState();
-      this.events.push({ type: 'drop', item: 'round', onBlock: placeOnBlock });
-      return { action: placeOnBlock ? 'place_round_on_block' : (queueAtBlock ? 'queue_round_at_block' : 'drop_round') };
-    }
+    // 6. 들고 있는 원목(항상 바닥) 또는 토막(모탕/바닥) 일괄 내려놓기
+    const dropped = this.dropCarried(target);
+    if (dropped) return dropped;
 
     // 7. 근접 반경 내 땔감 수동 즉시 수거 폴백
     const firewoodCap = getMaxCarryFirewood(this.state.upgrades.haul_capacity, this.state.relics);
@@ -3224,6 +3155,7 @@ export class GameController {
     }
 
     this._updateBlockWork(clampedDt);
+    this._updateDropLanding(clampedDt);
 
     for (const trunk of this.state.entities.trunks) {
       if (trunk.hitFlash > 0) trunk.hitFlash = Math.max(0, trunk.hitFlash - clampedDt);
@@ -3367,7 +3299,6 @@ export class GameController {
             tree.state = 'standing';
             tree.maxHp = getTreeMaxHp(tree.tier, tree.isGoldenGiant, this.state.world.unlockedZone, species);
             tree.hp = tree.maxHp;
-            tree.hitCount = 0;
             tree.notchY = null;
             tree.maxStumpHp = maxStumpHp;
             tree.stumpHp = maxStumpHp;
@@ -3922,6 +3853,125 @@ export class GameController {
     this.events.length = 0;
     this.events.push({ type: 'game_reset' });
     return true;
+  }
+
+  /** 원목을 놓으려는 자리가 시설·나무·다른 원목·깊은 눈벽과 겹치는지 */
+  _isTrunkSlotBlocked(slot, radius) {
+    if (Math.max(Math.abs(slot.x), Math.abs(slot.z)) > PLAYER.worldBound || this._isBlockedByDeepSnow(slot.x, slot.z)) return true;
+    const near = (x, z, r) => this._getClosestPointOnTrunk(x, z, slot).dist < r + radius;
+    if (near(WORLD.hearthPos.x, WORLD.hearthPos.z, this.state.hearth.stage >= 3 ? 1.12 : 0.65)) return true;
+    if (near(WORLD.blockPos.x, WORLD.blockPos.z, 0.5) || near(WORLD.anvilPos.x, WORLD.anvilPos.z, 0.6)) return true;
+    if (this.state.entities.trees.some((t) => t.state === 'standing' && near(t.x, t.z, 0.3))) return true;
+    const c = Math.cos(slot.rotY) * slot.length * 0.5;
+    const s = Math.sin(slot.rotY) * slot.length * 0.5;
+    return [-1, -0.5, 0, 0.5, 1].some((k) => {
+      const x = slot.x + c * k;
+      const z = slot.z + s * k;
+      if (Math.abs(x - WORLD.cabinPos.x) < 2 + radius && Math.abs(z - WORLD.cabinPos.z) < 1.75 + radius) return true;
+      if (this.state.world.gateIceRatio > 0.12 && z < -33.2) return true;
+      return this.state.entities.trunks.some((t) => this._getClosestPointOnTrunk(x, z, t).dist < radius * 2);
+    });
+  }
+
+  /** [G] / [E] 짊어진 원목 또는 토막 전부를 한 번에 내려놓음. 들고 있는 짐이 없으면 null */
+  dropCarried(target = this.updateTargetRaycast()) {
+    const p = this.state.player;
+    const { drop } = BALANCE.carry;
+    if (p.carryTrunks.length > 0) {
+      if (target?.kind === 'block_reject') {
+        const bGy = getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z);
+        this.events.push({
+          type: 'axe_bounce',
+          kind: 'block',
+          reason: 'must_buck_on_ground',
+          message: '긴 원목은 바닥에서 먼저 도끼로 토막 내세요',
+          x: WORLD.blockPos.x,
+          y: bGy + 0.65,
+          z: WORLD.blockPos.z,
+        });
+        return { action: 'block_reject', blocked: true };
+      }
+
+      const load = p.carryTrunks.splice(0);
+      const radius = Math.max(...load.map((t) => drop.trunkRadius * (1 + (t.tier - 1) * drop.trunkRadiusPerTier)));
+      const length = Math.max(...load.map((t) => t.length || TRUNK_LENGTH));
+      // 앞쪽 가까운 자리부터, 막혔으면 더 멀리, 그래도 모자라면 뒤쪽. 모두 막히면 앞에 그대로 놓음
+      const reach = load.length + drop.searchSlots;
+      const order = [...Array(reach).keys(), ...Array.from({ length: reach }, (_, i) => -1 - i)];
+      const free = order.filter((i) => !this._isTrunkSlotBlocked({ ...getTrunkDropSlot(p, i, radius), length }, radius));
+      const picks = [...free, ...order.filter((i) => !free.includes(i))].slice(0, load.length);
+      const spots = load.map((data, i) => {
+        const species = data.species || 'pine';
+        const slot = getTrunkDropSlot(p, picks[i], radius);
+        this.state.entities.trunks.push({
+          id: this.nextEntityId++,
+          ...slot,
+          tier: data.tier,
+          species,
+          isGoldenGiant: Boolean(data.isGoldenGiant),
+          roundsLeft: data.roundsLeft || getRoundsPerTrunk(data.tier, species),
+          length: data.length || TRUNK_LENGTH,
+          cutDamage: data.cutDamage || [],
+          maxHp: data.maxHp ?? getTrunkMaxHp(data.tier, Boolean(data.isGoldenGiant), this.state.world.unlockedZone, species),
+          dropSec: drop.fallSec,
+        });
+        return { x: slot.x, z: slot.z, rotY: slot.rotY, length: data.length || TRUNK_LENGTH };
+      });
+      return this._finishDrop('trunk', spots, 'drop_trunk');
+    }
+
+    if (!p.carryRounds?.length) return null;
+    const load = p.carryRounds.splice(0);
+    const radius = Math.max(...load.map((r) => drop.roundRadius * (1 + (r.tier - 1) * drop.roundRadiusPerTier)));
+    const blockOccupied = this.state.entities.rounds.some((r) => r.onBlock);
+    const nearBlock = Math.hypot(p.x - WORLD.blockPos.x, p.z - WORLD.blockPos.z) <= 2.75;
+    const atBlock = nearBlock || target?.kind === 'block' || target?.kind === 'block_queue';
+    // 모탕 앞이면 첫 토막은 빈 모탕 위로, 나머지는 대기열로
+    const spots = load.map((data, i) => {
+      const species = data.species || 'pine';
+      const onBlock = atBlock && !blockOccupied && i === 0;
+      const slot = onBlock ? { x: WORLD.blockPos.x, z: WORLD.blockPos.z } : getRoundDropSlot(p, i, load.length, radius);
+      const fallbackHp = getRoundMaxHp(data.tier, Boolean(data.isGoldenGiant), this.state.world.unlockedZone, species);
+      this.state.entities.rounds.push({
+        id: this.nextEntityId++,
+        ...slot,
+        tier: data.tier,
+        species,
+        isGoldenGiant: Boolean(data.isGoldenGiant),
+        hp: data.hp ?? fallbackHp,
+        maxHp: data.maxHp ?? fallbackHp,
+        grainAngle: data.grainAngle ?? (Math.random() * Math.PI - Math.PI * 0.5),
+        onBlock,
+        onBlockQueue: atBlock && !onBlock,
+        popAnim: onBlock ? 1.0 : 0,
+        dropSec: atBlock ? 0 : drop.fallSec,
+      });
+      return { ...slot, rotY: 0, length: 0 };
+    });
+    if (!atBlock) return this._finishDrop('round', spots, 'drop_round');
+    this._relayoutBlockQueue();
+    this._syncViewmodelState();
+    this.events.push({ type: 'drop', item: 'round', onBlock: !blockOccupied });
+    return { action: blockOccupied ? 'queue_round_at_block' : 'place_round_on_block' };
+  }
+
+  /** 어깨를 비워 바로 도끼를 들게 하고, 짐이 땅에 닿는 순간 load_landed를 한 번 알림 */
+  _finishDrop(item, spots, action) {
+    this.dropLanding = { timer: BALANCE.carry.drop.fallSec, item, count: spots.length, spots };
+    this._syncViewmodelState();
+    return { action, count: spots.length };
+  }
+
+  _updateDropLanding(dt) {
+    for (const log of [...this.state.entities.trunks, ...this.state.entities.rounds]) {
+      if (log.dropSec > 0) log.dropSec = Math.max(0, log.dropSec - dt);
+    }
+    if (!this.dropLanding) return;
+    this.dropLanding.timer -= dt;
+    if (this.dropLanding.timer > 0) return;
+    const { item, count, spots } = this.dropLanding;
+    this.dropLanding = null;
+    this.events.push({ type: 'load_landed', item, count, spots });
   }
 
   /** 캐낸 고철 더미를 시간이 지나면 더 많은 매장량으로 되살림 (재생이 없던 세이브도 이어받음) */

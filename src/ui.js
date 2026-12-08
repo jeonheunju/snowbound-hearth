@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md
  */
 
-import { WORLD } from './config.js?v=31';
+import { WORLD } from './config.js?v=32';
 import {
   BALANCE,
   getAxePower,
@@ -22,17 +22,17 @@ import {
   getBellowsMeltMultiplier,
   getHearthHeat,
   getSmolderingLogs,
-} from './data/balance.js?v=31';
+} from './data/balance.js?v=32';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=31';
-import { audio } from './audio.js?v=31';
-import { loadUiFrames } from './ui/frameImage.js?v=31';
-import { HearthHud } from './ui/hearthHud.js?v=31';
+} from './data/upgrades.js?v=32';
+import { audio } from './audio.js?v=32';
+import { loadUiFrames } from './ui/frameImage.js?v=32';
+import { HearthHud } from './ui/hearthHud.js?v=32';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {

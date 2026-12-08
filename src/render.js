@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=31';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=32';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -27,7 +27,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=31';
+} from './data/balance.js?v=32';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -207,7 +207,7 @@ export class GameRenderer {
     this._worldDt = 0;
     this.flyingFibers = []; // 막타에 끊어져 날아가는 섬유 가닥
     // 나무에 박힌 도끼: phase 'stuck' | 'pull' | 'release' | null
-    this.fellAxe = { phase: null, t: 0, treeId: null, planeRad: 0 };
+    this.fellAxe = { phase: null, t: 0, treeId: null };
     this.fellRoll = 0;
     this.fellYaw = 0;
     this.fellBlend = 0; // 0 = 대기 자세, 1 = 수평 스윙 자세
@@ -3507,7 +3507,7 @@ export class GameRenderer {
       const flashShake = (trunk.hitFlash || 0) > 0
         ? Math.sin((trunk.hitFlash / 0.24) * Math.PI * 3) * 0.035
         : 0;
-      mesh.position.set(trunk.x, surfY + Math.abs(flashShake), trunk.z);
+      mesh.position.set(trunk.x, surfY + Math.abs(flashShake) + this._getDropHeight(trunk), trunk.z);
       mesh.rotation.y = -trunk.rotY;
       mesh.rotation.z = flashShake * 0.8;
 
@@ -3547,7 +3547,7 @@ export class GameRenderer {
       const bounceOffset = round.y !== undefined ? Math.max(0, round.y - gy) : 0;
       const baseY = round.onBlock ? gy + 0.62 : this._getSnowSurfaceY(rx, rz) + bounceOffset + 0.02;
       const hopY = round.popAnim > 0 && round.onBlock ? Math.sin(Math.min(1, round.popAnim) * Math.PI) * 0.24 : 0;
-      mesh.position.set(rx, baseY + hopY, rz);
+      mesh.position.set(rx, baseY + hopY + this._getDropHeight(round), rz);
       mesh.userData.splitPivot.rotation.y = round.grainAngle;
       if (round.onBlock && refillFrom) {
         // 대기 자리에서 포물선으로 날아올라 모탕 정중앙에 '탁'
@@ -3954,7 +3954,6 @@ export class GameRenderer {
         cut: ev.cut || null,
         t: 0,
         treeId: ev.treeId ?? null,
-        planeRad: ev.cutStyle === 'diagonal' ? BALANCE.chop.felling.rig.diagonalPlaneRad : 0,
       };
       this.swingAnim.hitstopTimer = 0;
       this.swingAnim.isGlance = false;
@@ -4103,6 +4102,8 @@ export class GameRenderer {
         fireSparks: Boolean(ev.fireSparks),
       });
       this._spawnRareWoodBurst(ev.species, ev.x - dirX * 0.3, ev.y, ev.z - dirZ * 0.3, -dirX * 1.8, -dirZ * 1.8, 1.5);
+    } else if (ev.type === 'load_landed') {
+      this._playLoadLanded(ev);
     } else if (ev.type === 'tree_landed') {
       // 나무 쓰러짐 착지 순간: 묵직한 카메라 진동 + 궤적을 따른 대규모 바닥 눈발·먼지 폭발
       const { trauma, nearM, farM, farMult } = BALANCE.chop.landShake;
@@ -4645,7 +4646,7 @@ export class GameRenderer {
   /** 피벗 각도를 넣고 도끼의 카메라 좌표 자세를 읽음. pull은 자루 방향으로 뽑힌 정도(0~1) */
   _fellRigPose(arm, wrist, pull = 0, twist = 0) {
     const { gripPos, pullM } = BALANCE.chop.felling.rig;
-    this.swingPlanePivot.rotation.z = this.fellAxe.planeRad;
+    this.swingPlanePivot.rotation.z = 0; // 항상 완전 수평
     this.armArcPivot.rotation.y = arm;
     this.gripPivot.rotation.y = wrist;
     // 자루가 향한 방향의 반대쪽으로 당김 (gripPivot의 +Z)
@@ -4702,7 +4703,7 @@ export class GameRenderer {
 
   /**
    * 서 있는 나무 횡베기: 자루를 눕혀 오른쪽 어깨 뒤까지 감았다가 홈에 꽂고, 박힌 채 멈춘 뒤 자루 방향으로 뽑음.
-   * 홀수 타격은 스윙 면을 사선으로 기울임
+   * 스윙 면은 항상 지면과 수평
    */
   _poseFellingAxe(dt, rest) {
     const fell = this.fellAxe;
@@ -5172,6 +5173,47 @@ export class GameRenderer {
       const hand = new THREE.Vector3(isLeft ? -r * 1.05 : -r * 0.75, isLeft ? r * 0.05 : -r * 0.8, isLeft ? 0.29 : 0.02).applyMatrix4(group.matrix);
       const shoulder = isLeft ? new THREE.Vector3(-0.3, -0.72, -0.14) : new THREE.Vector3(0.42, -0.86, -0.2);
       this._aimArm(reach, hand, shoulder, along, 0.86);
+    }
+  }
+
+  /** 어깨에서 내려놓은 짐이 가속하며 떨어지는 동안의 높이 */
+  _getDropHeight(log) {
+    if (!(log.dropSec > 0)) return 0;
+    const { fallM, fallSec } = BALANCE.carry.drop;
+    const t = 1 - log.dropSec / fallSec;
+    return fallM * (1 - t * t);
+  }
+
+  /** 짐이 땅을 때리는 순간: 화면 눌림 + 통나무 길이를 따라 양옆으로 퍼지는 눈먼지 */
+  _playLoadLanded({ count, spots }) {
+    const { trauma, traumaPerExtra } = BALANCE.carry.drop;
+    this.addCameraTrauma(trauma + traumaPerExtra * (count - 1));
+    this.pitchKick = -0.035;
+    const perLog = Math.max(14, Math.round(54 / count));
+    for (const spot of spots) {
+      const c = Math.cos(spot.rotY);
+      const s = Math.sin(spot.rotY);
+      for (let i = 0; i < perLog; i++) {
+        const along = (Math.random() - 0.5) * spot.length;
+        const ang = Math.random() * Math.PI * 2;
+        const out = spot.length ? (i % 2 ? 1 : -1) * (1.2 + Math.random() * 1.6) : 0;
+        const spread = spot.length ? 0.4 : 1.9;
+        const x = spot.x + c * along;
+        const z = spot.z + s * along;
+        const isDust = i % 3 === 0;
+        this.spawnParticle({
+          x,
+          y: this._getSnowSurfaceY(x, z) + 0.08,
+          z,
+          vx: -s * out + Math.cos(ang) * spread,
+          vy: isDust ? 0.5 + Math.random() * 0.6 : 1 + Math.random() * 1.2,
+          vz: c * out + Math.sin(ang) * spread,
+          gravity: isDust ? -0.8 : -6,
+          scale: isDust ? 0.95 + Math.random() * 0.45 : 0.45 + Math.random() * 0.35,
+          maxLife: isDust ? 0.7 : 0.45,
+          color: isDust ? 0xdfe7ef : PALETTE.snowSun,
+        });
+      }
     }
   }
 

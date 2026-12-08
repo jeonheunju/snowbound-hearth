@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=31';
-import { GameRenderer } from './render.js?v=31';
-import { GameUI } from './ui.js?v=31';
-import { audio } from './audio.js?v=31';
-import { PLAYER, WORLD } from './config.js?v=31';
-import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=31';
+import { GameController } from './game.js?v=32';
+import { GameRenderer } from './render.js?v=32';
+import { GameUI } from './ui.js?v=32';
+import { audio } from './audio.js?v=32';
+import { PLAYER, WORLD } from './config.js?v=32';
+import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=32';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -216,6 +216,10 @@ window.addEventListener('keydown', (e) => {
       e.preventDefault();
       game.performInteract();
       break;
+    case 'KeyG':
+      e.preventDefault();
+      game.dropCarried();
+      break;
     case 'KeyQ':
       e.preventDefault();
       if (game.triggerHeatWave()) {
@@ -368,6 +372,8 @@ function animate(now) {
       audio.playStokeFire(true);
     } else if (ev.type === 'pickup') {
       audio.playPickup();
+    } else if (ev.type === 'load_landed') {
+      audio.playLoadLanded(ev.count, ev.item === 'trunk');
     } else if (ev.type === 'drop') {
       audio.playDrop();
     } else if (ev.type === 'canister_exploded') {

@@ -39,6 +39,23 @@ export const BALANCE = Object.freeze({
     firewoodQuad: 2,
     basePickupRadius: 2.2,
     pickupRadiusPerLevel: 0.45,
+    // 짐 일괄 내려놓기 (m). i번째 원목 거리 = trunkBaseDist + i * (반지름 * 2 + trunkGap)
+    drop: {
+      trunkBaseDist: 1.45,
+      trunkGap: 0.18,
+      trunkRadius: 0.29,
+      trunkRadiusPerTier: 0.16,
+      roundBaseDist: 1.25,
+      roundGap: 0.12,
+      roundRadius: 0.44,
+      roundRadiusPerTier: 0.12,
+      roundsPerRow: 3,
+      searchSlots: 4,        // 앞이 막혔을 때 더 멀리 찾아보는 칸 수
+      fallM: 0.8,            // 어깨에서 떨어지는 높이
+      fallSec: 0.13,
+      trauma: 0.34,
+      traumaPerExtra: 0.06,
+    },
     // 1인칭 어깨 운반 (카메라 좌표, m. +z가 등 뒤)
     shoulder: {
       maxVisibleLogs: 3,
@@ -116,7 +133,6 @@ export const BALANCE = Object.freeze({
         leftHandM: 0.04,                         // 자루 끝에서 왼손(뒷손)까지
         rightHandM: 0.20,                        // 자루 끝에서 오른손(앞손)까지
         shoulder: { x: 0.34, y: -0.46, z: 0.22 }, // 좌우 대칭 어깨 기준점
-        diagonalPlaneRad: (28 * Math.PI) / 180,  // 홀수 타격의 사선 궤적 (짝수는 0)
         armBackRad: -(78 * Math.PI) / 180,
         armImpactRad: (8 * Math.PI) / 180,
         wristCockRad: -(36 * Math.PI) / 180,
@@ -631,6 +647,31 @@ export function getRelicModifiers(relicIds = []) {
     if (def.overdriveBonusMult) mods.overdriveBonusMult += def.overdriveBonusMult;
   }
   return mods;
+}
+
+/**
+ * 원목을 플레이어 앞에 가로로 놓는 자리. 길이 축은 우측 벡터 (cos yaw, -sin yaw)와 평행하고 가까운 쪽부터 채움.
+ * 음수 index는 플레이어 뒤쪽
+ */
+export function getTrunkDropSlot(player, index, radius) {
+  const { trunkBaseDist, trunkGap } = BALANCE.carry.drop;
+  const row = index < 0 ? -index - 1 : index;
+  const dist = (index < 0 ? -1 : 1) * (trunkBaseDist + row * (radius * 2 + trunkGap));
+  return { x: player.x + Math.sin(player.yaw) * dist, z: player.z + Math.cos(player.yaw) * dist, rotY: -player.yaw };
+}
+
+/** 토막을 플레이어 앞에 가로 한 줄로 놓는 자리 (한 줄이 차면 뒤에 새 줄) */
+export function getRoundDropSlot(player, index, count, radius) {
+  const { roundBaseDist, roundGap, roundsPerRow } = BALANCE.carry.drop;
+  const step = radius * 2 + roundGap;
+  const row = Math.floor(index / roundsPerRow);
+  const inRow = Math.min(roundsPerRow, count - row * roundsPerRow);
+  const dist = roundBaseDist + row * step;
+  const side = ((index % roundsPerRow) - (inRow - 1) / 2) * step;
+  return {
+    x: player.x + Math.sin(player.yaw) * dist + Math.cos(player.yaw) * side,
+    z: player.z + Math.cos(player.yaw) * dist - Math.sin(player.yaw) * side,
+  };
 }
 
 /** 고철 더미 매장량: floor(base * min(2.5, 1 + 0.15 * 캔 횟수)) */
