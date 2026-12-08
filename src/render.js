@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=33';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=34';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -27,7 +27,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=33';
+} from './data/balance.js?v=34';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)

@@ -1,5 +1,6 @@
 /* SNOWBOUND HEARTH v2 — First-Person Minimal Crosshair, Boxless HUD & Forge Drawer */
 :root {
+  --hearth-hud: min(480px, 50vh, 36vw); /* 하단 화로 HUD 한 변. 조준점을 가리지 않게 화면 절반까지만 */
   --text-main: #fff3dc;
   --text-sub: #d8c8b4;
   --amber: #d4943a;
@@ -413,7 +414,7 @@ html, body {
   position: fixed;
   width: max-content;
   max-width: 94vw;
-  bottom: 268px;
+  bottom: calc(var(--hearth-hud) + 24px);
   left: 50%;
   transform: translateX(-50%);
   padding: 9px 18px;
@@ -584,26 +585,19 @@ html, body {
   bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
-  transform-origin: 50% 100%;
   display: grid;
-  grid-template-columns: 1fr 240px 1fr;
+  grid-template-columns: 1fr var(--hearth-hud) 1fr;
   align-items: end;
   column-gap: 4px;
   z-index: 10;
-  width: min(720px, 96vw);
+  width: min(var(--hearth-hud) * 3, 96vw);
+  font-size: calc(var(--hearth-hud) / 15); /* 480px일 때 32px. 옆 글자도 같은 비율로 커짐 */
   pointer-events: none;
-  transition: transform 0.2s ease;
 }
 
-@media (max-height: 760px) {
-  .hud-bottom-center {
-    transform: translateX(-50%) scale(0.86);
-  }
-}
-
-/* 모탕 작업 중에는 작게 물러남 */
+/* 모탕 작업 중에는 충전 게이지 아래로 작게 물러남 */
 .is-block-work .hud-bottom-center {
-  transform: translateX(-50%) scale(0.52);
+  --hearth-hud: 125px;
 }
 
 .hearth-side {
@@ -620,8 +614,8 @@ html, body {
 
 .hearth-hud {
   display: block;
-  width: 240px;
-  height: 240px;
+  width: var(--hearth-hud);
+  height: var(--hearth-hud);
   overflow: visible;
   filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
 }
@@ -723,19 +717,19 @@ html, body {
 }
 
 .hearth-stage-name {
-  font-size: 0.95rem;
+  font-size: 0.95em;
   font-weight: 800;
   letter-spacing: 0.02em;
 }
 
 .hearth-live-stats {
-  font-size: 0.78rem;
+  font-size: 0.78em;
   font-weight: 600;
   color: var(--text-sub);
 }
 
 .wave-hint-text {
-  font-size: 0.75rem;
+  font-size: 0.75em;
   font-weight: 600;
   color: var(--text-sub);
   text-shadow: var(--shadow-strong);

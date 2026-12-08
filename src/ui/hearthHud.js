@@ -4,11 +4,11 @@
  * 좌표는 모두 그림을 1000x1000으로 본 값
  */
 
-import { getTopFlameRatio } from '../data/balance.js?v=33';
-import { clearOuterBackground, loadUiImage } from './frameImage.js?v=33';
+import { getTopFlameRatio } from '../data/balance.js?v=34';
+import { clearOuterBackground, loadUiImage } from './frameImage.js?v=34';
 
 const SIZE = 1000;
-const TEXTURE_SIZE = 640; // 화면 240px, 고해상도 모니터까지 충분한 크기
+const TEXTURE_SIZE = 1000; // 화면 480px, 고해상도 모니터까지 충분한 크기
 
 // 유리관 안쪽 윤곽 (아래쪽 무쇠 이빨은 제외)
 const TUBE_PATH = 'M500 204L505 225L520 242L532 255L538 286L550 280L561 267L571 280L579 300L581 320L577 345L572 362'
