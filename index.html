@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=34" />
+  <link rel="stylesheet" href="./style.css?v=35" />
   <script type="importmap">
     {
       "imports": {
@@ -82,13 +82,15 @@
   <!-- 플로팅 타격/크리티컬/이벤트 배너 -->
   <div id="toast-layer" class="toast-layer"></div>
 
+  <!-- 상단 중앙: 화로 단계 -->
+  <div class="hearth-caption">
+    <span id="hearth-stage-title" class="hearth-stage-name">STAGE 1 · 작은 모닥불</span>
+    <span id="hearth-live-stats" class="hearth-live-stats">반경 3.2m · 화력 1.0</span>
+    <span id="hearth-wave-hint" class="wave-hint-text"></span>
+  </div>
+
   <!-- 하단 중앙: 손그림 화염관(현재/예고 화력) + 폭염 아크 (src/ui/hearthHud.js) -->
   <section class="hud-bottom-center">
-    <div class="hearth-side is-left">
-      <span id="hearth-stage-title" class="hearth-stage-name">STAGE 1 · 작은 모닥불</span>
-      <span id="hearth-live-stats" class="hearth-live-stats">반경 3.2m · 화력 1.0</span>
-      <span id="hearth-wave-hint" class="wave-hint-text"></span>
-    </div>
     <svg id="hearth-hud" class="hearth-hud" aria-hidden="true"></svg>
   </section>
 
@@ -201,6 +203,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=34"></script>
+  <script type="module" src="./src/main.js?v=35"></script>
 </body>
 </html>

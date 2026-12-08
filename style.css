@@ -1,6 +1,6 @@
 /* SNOWBOUND HEARTH v2 — First-Person Minimal Crosshair, Boxless HUD & Forge Drawer */
 :root {
-  --hearth-hud: min(480px, 50vh, 36vw); /* 하단 화로 HUD 한 변. 조준점을 가리지 않게 화면 절반까지만 */
+  --hearth-hud: min(340px, 36vh, 36vw); /* 하단 화로 HUD 한 변 */
   --text-main: #fff3dc;
   --text-sub: #d8c8b4;
   --amber: #d4943a;
@@ -68,7 +68,7 @@ html, body {
 
 /* 무쇠 명판: 안내·알림·카드 공용 바탕 */
 :is(.crosshair-prompt, .crosshair-feedback, .hearth-action-callout, .snow-wall-hint, .pointer-overlay,
-  .floating-banner, .strike-result, .resource-badges, .rare-detail, .upgrade-card, .drawer-rebuild-card,
+  .floating-banner, .strike-result, .resource-badges, .hearth-caption, .rare-detail, .upgrade-card, .drawer-rebuild-card,
   .drawer-smelt-card, .drawer-relic-strip, .rare-slot, .drawer-tab-btn, .relic-choice-card,
   .choice-modal-panel, .settings-keybinds, .ghost-action-btn, .drawer-close-btn) {
   background: var(--iron);
@@ -585,13 +585,7 @@ html, body {
   bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
-  display: grid;
-  grid-template-columns: 1fr var(--hearth-hud) 1fr;
-  align-items: end;
-  column-gap: 4px;
   z-index: 10;
-  width: min(var(--hearth-hud) * 3, 96vw);
-  font-size: calc(var(--hearth-hud) / 15); /* 480px일 때 32px. 옆 글자도 같은 비율로 커짐 */
   pointer-events: none;
 }
 
@@ -600,16 +594,21 @@ html, body {
   --hearth-hud: 125px;
 }
 
-.hearth-side {
+/* 화면 맨 위 가운데: 화로 단계·반경·화력 */
+.hearth-caption {
+  position: fixed;
+  top: 14px;
+  left: max(50%, 740px); /* 좁은 화면에서는 왼쪽 자원 바를 피해 비켜남 */
+  transform: translateX(-50%);
+  z-index: 10;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding-bottom: 8px;
+  padding: 6px 18px;
+  pointer-events: none;
+  text-align: center;
+  white-space: nowrap;
   text-shadow: var(--shadow-strong);
-}
-
-.hearth-side.is-left {
-  text-align: right;
 }
 
 .hearth-hud {
@@ -717,19 +716,19 @@ html, body {
 }
 
 .hearth-stage-name {
-  font-size: 0.95em;
+  font-size: 1.15rem;
   font-weight: 800;
   letter-spacing: 0.02em;
 }
 
 .hearth-live-stats {
-  font-size: 0.78em;
+  font-size: 0.92rem;
   font-weight: 600;
   color: var(--text-sub);
 }
 
 .wave-hint-text {
-  font-size: 0.75em;
+  font-size: 0.88rem;
   font-weight: 600;
   color: var(--text-sub);
   text-shadow: var(--shadow-strong);
