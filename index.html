@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=27" />
+  <link rel="stylesheet" href="./style.css?v=28" />
   <script type="importmap">
     {
       "imports": {
@@ -28,10 +28,13 @@
   </div>
   <!-- 모탕 작업 모드: 홀드 강타 게이지 + 판정/콤보 팝업 -->
   <div id="charge-gauge" class="charge-gauge" aria-hidden="true">
-    <div class="charge-zone is-good"></div>
-    <div class="charge-zone is-perfect"></div>
-    <div class="charge-fill"></div>
-    <div class="charge-needle"></div>
+    <img class="ui-frame" data-ui-frame="ui_strike_gauge.png" alt="" />
+    <div class="charge-track">
+      <div class="charge-fill"></div>
+      <div class="charge-zone is-good"></div>
+      <div class="charge-zone is-perfect"></div>
+      <div class="charge-needle"></div>
+    </div>
   </div>
   <div id="strike-result" class="strike-result" aria-live="polite"></div>
   <div id="world-float-layer" class="world-float-layer" aria-hidden="true"></div>
@@ -43,53 +46,38 @@
     화면을 클릭해 설산으로 들어가기 (WASD 이동 · 좌클릭 벌목/채굴/분할 · E 들기/투입/강화소 · ESC 일시정지)
   </button>
 
-  <!-- 좌상단 미니멀 자원 3줄 -->
-  <header class="hud-top-left">
-    <div class="resource-stack">
-      <div class="res-line">
-        <span class="res-icon" aria-hidden="true">
-          <svg viewBox="0 0 20 20" width="18" height="18" fill="#d9a76a">
-            <path d="M3 13l11-9 3 3-11 9H3v-3z"/>
-          </svg>
-        </span>
-        <span id="res-firewood" class="res-value">0</span>
-        <span class="res-name">장작</span>
+  <!-- 좌상단 손그림 자원 바 4칸 + 보조 배지 -->
+  <header class="hud-resources">
+    <div class="resource-bar">
+      <img class="ui-frame" data-ui-frame="ui_resource_bar.png" alt="" />
+      <div class="resource-slots">
+        <div class="res-slot">
+          <b id="res-logs">0/1</b>
+          <small id="res-logs-label">원목</small>
+        </div>
+        <div class="res-slot">
+          <b id="res-firewood">0</b>
+          <small id="res-firewood-label">장작 · 손 0/6</small>
+        </div>
+        <div class="res-slot is-rare">
+          <b id="res-rare">0</b>
+          <small>희귀 재료</small>
+          <div id="rare-detail" class="rare-detail"></div>
+        </div>
+        <div class="res-slot">
+          <b id="hud-thaw-pct">0.0%</b>
+          <small>해빙 진행률</small>
+          <div class="thaw-track"><div id="hud-thaw-fill"></div></div>
+        </div>
       </div>
-
-      <div class="res-line">
-        <span class="res-icon" aria-hidden="true">
-          <svg viewBox="0 0 20 20" width="18" height="18" fill="#98a8b8">
-            <path d="M4 6h12l2 4-8 6-8-6 2-4z"/>
-          </svg>
-        </span>
-        <span id="res-scrap-steel" class="res-value">0</span>
-        <span class="res-name">고철 / 강철</span>
-      </div>
-
-      <div class="res-line">
-        <span class="res-icon" aria-hidden="true">
-          <svg viewBox="0 0 20 20" width="18" height="18" fill="#ffb703">
-            <path d="M10 2l5 8-5 8-5-8 5-8z"/>
-          </svg>
-        </span>
-        <span id="res-resin" class="res-value">0</span>
-        <span class="res-name">황금 송진</span>
-      </div>
-      <div id="hud-rare-items" class="rare-chips"></div>
+    </div>
+    <div class="resource-badges">
+      <span id="hud-zone-label"></span>
+      <span id="res-scrap-steel"></span>
+      <span id="res-resin"></span>
+      <span id="hud-rare-items" class="rare-chips"></span>
     </div>
   </header>
-
-  <!-- 상단 중앙 남은 설원 면적(m²) 카운트다운 + % 병기 -->
-  <section class="hud-top-center" aria-label="설원 해빙 현황">
-    <div id="hud-snow-area" class="snow-area-countdown">남은 설원 4,536 m²</div>
-    <div class="snow-progress-track">
-      <div id="hud-thaw-fill" class="thin-progress-fill"></div>
-    </div>
-    <div class="snow-meta-row">
-      <span id="hud-zone-label" class="zone-caption">Zone 1 · 산장 앞마당</span>
-      <span id="hud-thaw-pct" class="thaw-percent-sub">0.0%</span>
-    </div>
-  </section>
 
   <!-- 플로팅 타격/크리티컬/이벤트 배너 -->
   <div id="toast-layer" class="toast-layer"></div>
@@ -104,30 +92,23 @@
     <svg id="hearth-hud" class="hearth-hud" aria-hidden="true"></svg>
   </section>
 
-  <!-- 우하단 현재 손/바구니 적재 상태 -->
-  <div class="hud-bottom-right">
-    <div id="hud-carry-status" class="carry-status">원목 0/1 · 땔감 0/6</div>
-  </div>
-
-  <!-- 대형 중앙 강화소 팝업 모달 (78% 너비, 2~3열 그리드) -->
+  <!-- 강화소: 손그림 철판 액자 (명판 제목 + 안쪽 스크롤 본문) -->
   <div id="forge-modal" class="choice-modal forge-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="강화소">
-    <section id="forge-drawer" class="choice-modal-panel forge-modal-panel">
-      <div class="drawer-top-bar">
-        <div>
-          <p class="choice-modal-kicker">WORKBENCH &amp; ANVIL FORGE</p>
-          <h2>강화소 · 장비 &amp; 설비 개축</h2>
-        </div>
-        <div class="forge-header-right">
-          <div id="forge-res-bar" class="forge-res-bar"></div>
-          <button id="btn-close-drawer" type="button" class="drawer-close-btn">닫기 [ESC]</button>
+    <section class="forge-panel">
+      <img class="ui-frame" data-ui-frame="ui_upgrade_panel.png" alt="" />
+      <h2 class="forge-title">강화소</h2>
+      <button id="btn-close-drawer" type="button" class="rivet-close-btn" title="닫기 [ESC]" aria-label="닫기"></button>
+      <div class="forge-body">
+        <div id="forge-res-bar" class="forge-res-bar"></div>
+        <div id="drawer-tabs" class="drawer-tabs"></div>
+        <div class="forge-scroll">
+          <div id="drawer-rebuild-card" class="drawer-rebuild-card" style="display: none;"></div>
+          <div id="drawer-smelt-card" class="drawer-smelt-card" style="display: none;"></div>
+          <div id="drawer-upgrade-list" class="drawer-upgrade-list"></div>
+          <div id="drawer-rare-strip" class="drawer-rare-strip" aria-label="특수 재료"></div>
+          <div id="drawer-relic-strip" class="drawer-relic-strip" style="display: none;"></div>
         </div>
       </div>
-      <div id="drawer-rebuild-card" class="drawer-rebuild-card" style="display: none;"></div>
-      <div id="drawer-smelt-card" class="drawer-smelt-card" style="display: none;"></div>
-      <div id="drawer-rare-strip" class="drawer-rare-strip" aria-label="특수 재료"></div>
-      <div id="drawer-relic-strip" class="drawer-relic-strip" style="display: none;"></div>
-      <div id="drawer-tabs" class="drawer-tabs"></div>
-      <div id="drawer-upgrade-list" class="drawer-upgrade-list"></div>
     </section>
   </div>
 
@@ -213,6 +194,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=27"></script>
+  <script type="module" src="./src/main.js?v=28"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md
  */
 
-import { WORLD } from './config.js?v=27';
+import { WORLD } from './config.js?v=28';
 import {
   BALANCE,
   getAxePower,
@@ -22,16 +22,17 @@ import {
   getBellowsMeltMultiplier,
   getHearthHeat,
   getSmolderingLogs,
-} from './data/balance.js?v=27';
+} from './data/balance.js?v=28';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=27';
-import { audio } from './audio.js?v=27';
-import { HearthHud } from './ui/hearthHud.js?v=27';
+} from './data/upgrades.js?v=28';
+import { audio } from './audio.js?v=28';
+import { loadUiFrames } from './ui/frameImage.js?v=28';
+import { HearthHud } from './ui/hearthHud.js?v=28';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
@@ -76,6 +77,7 @@ export class GameUI {
     this._lastBoughtUpgradeId = null;
 
     this._cacheElements();
+    loadUiFrames();
     this._restorePreferences();
     this._bindEvents();
     this.renderDrawer();
@@ -84,12 +86,16 @@ export class GameUI {
   }
 
   _cacheElements() {
-    this.elSnowArea = document.getElementById('hud-snow-area');
     this.elThawPct = document.getElementById('hud-thaw-pct');
     this.elZoneLabel = document.getElementById('hud-zone-label');
     this.elThawFill = document.getElementById('hud-thaw-fill');
 
+    this.elLogs = document.getElementById('res-logs');
+    this.elLogsLabel = document.getElementById('res-logs-label');
     this.elFirewood = document.getElementById('res-firewood');
+    this.elFirewoodLabel = document.getElementById('res-firewood-label');
+    this.elRareTotal = document.getElementById('res-rare');
+    this.elRareDetail = document.getElementById('rare-detail');
     this.elScrapSteel = document.getElementById('res-scrap-steel');
     this.elResin = document.getElementById('res-resin');
 
@@ -102,14 +108,12 @@ export class GameUI {
     this.elHeatVignette = document.getElementById('screen-heat-vignette');
     this.elActionCallout = document.getElementById('hearth-action-callout');
 
-    this.elCarryStatus = document.getElementById('hud-carry-status');
     this.elHearthTitle = document.getElementById('hearth-stage-title');
     this.elHearthStats = document.getElementById('hearth-live-stats');
     this.hearthHud = new HearthHud(document.getElementById('hearth-hud'));
     this.elWaveHint = document.getElementById('hearth-wave-hint');
 
     this.elForgeModal = document.getElementById('forge-modal');
-    this.elDrawer = document.getElementById('forge-drawer');
     this.elForgeResBar = document.getElementById('forge-res-bar');
     this.elTabList = document.getElementById('drawer-tabs');
     this.elRebuildCard = document.getElementById('drawer-rebuild-card');
@@ -364,6 +368,13 @@ export class GameUI {
       this.elEscapeModal.style.display = 'flex';
     }
     this._syncOverlayVisibility();
+  }
+
+  /** 조준점 안내 명판. [E] 같은 키 표시는 황동 키캡으로 */
+  _setPrompt(text) {
+    if (text === this._lastPrompt) return;
+    this._lastPrompt = text;
+    this.elCrosshairPrompt.innerHTML = text.replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>');
   }
 
   showCrosshairFeedback(text, durationMs = 1400) {
@@ -627,7 +638,8 @@ export class GameUI {
 
     const rebuildCheck = this.game.canRebuildHearth();
     if (this.elRebuildCard) {
-      if (rebuildCheck.def) {
+      // 본문이 좁아 개축은 열원 탭에만. 바로 할 수 있을 때는 모든 탭에서 보여줌
+      if (rebuildCheck.def && (rebuildCheck.can || this.activeTab === 'hearth')) {
         const def = rebuildCheck.def;
         const costParts = Object.entries(def.costs).map(
           ([k, amt]) => `${CURRENCY_LABELS[k]} ${Math.floor(state.resources[k] || 0)}/${amt}`
@@ -643,10 +655,12 @@ export class GameUI {
             <span class="rebuild-badge">${rebuildCheck.can ? '개축 가능' : '조건 진행 중'}</span>
           </div>
           <p class="rebuild-desc">${def.desc}</p>
-          <div class="rebuild-reqs">${costParts.join(' · ')}</div>
-          <button type="button" id="btn-drawer-rebuild" class="upgrade-buy-btn" ${rebuildCheck.can ? '' : 'disabled'}>
-            ${rebuildCheck.can ? '열원 개축 실행' : rebuildCheck.reason}
-          </button>
+          <div class="rebuild-foot">
+            <div class="rebuild-reqs">${costParts.join(' · ')}</div>
+            <button type="button" id="btn-drawer-rebuild" class="upgrade-buy-btn" ${rebuildCheck.can ? '' : 'disabled'}>
+              ${rebuildCheck.can ? '열원 개축 실행' : rebuildCheck.reason}
+            </button>
+          </div>
         `;
         document.getElementById('btn-drawer-rebuild')?.addEventListener('click', () => {
           if (this.game.rebuildHearth()) {
@@ -660,7 +674,7 @@ export class GameUI {
     }
 
     if (this.elSmeltCard) {
-      if (state.hearth.stage >= 4) {
+      if (state.hearth.stage >= 4 && this.activeTab === 'automation') {
         const smeltCheck = this.game.canSmeltSteel(1);
         const haveScrap = Math.floor(state.resources.scrap || 0);
         const haveFuel = Math.floor(state.hearth.currentFuel || 0);
@@ -745,7 +759,7 @@ export class GameUI {
       const justBought = this._lastBoughtUpgradeId === def.id;
 
       const card = document.createElement('div');
-      card.className = `upgrade-card${justBought ? ' is-just-bought' : ''}`;
+      card.className = `upgrade-card${affordable ? ' is-affordable' : ''}${justBought ? ' is-just-bought' : ''}`;
       card.innerHTML = `
         <div class="upgrade-card-top">
           <div class="upgrade-icon-box">${iconSvg}</div>
@@ -784,11 +798,7 @@ export class GameUI {
     const p = state.player;
     const zoneSpec = BALANCE.zones[Math.max(0, Math.min(3, state.world.unlockedZone - 1))];
 
-    // 1. 상단 중앙 남은 설원 면적(m²) 카운트다운 + % + 좌상단 자원 3줄
-    if (this.elSnowArea) {
-      const remainM2 = Math.max(0, Math.round(state.world.remainingSnowAreaM2 || 0));
-      this.elSnowArea.textContent = `남은 설원 ${remainM2.toLocaleString()} m²`;
-    }
+    // 1. 좌상단 자원 바 4칸과 보조 배지
     const pct = (state.world.thawRatio * 100).toFixed(1);
     if (this.elThawPct) this.elThawPct.textContent = `${pct}%`;
     if (this.elZoneLabel) {
@@ -799,21 +809,40 @@ export class GameUI {
       this.elThawFill.style.width = `${(state.world.thawRatio * 100).toFixed(2)}%`;
     }
 
-    if (this.elFirewood) this.elFirewood.textContent = Math.floor(state.resources.firewood).toLocaleString();
-    if (this.elScrapSteel) {
-      const scrap = Math.floor(state.resources.scrap).toLocaleString();
-      const steel = Math.floor(state.resources.steel).toLocaleString();
-      this.elScrapSteel.textContent = state.hearth.stage >= 4 || state.resources.steel > 0
-        ? `${scrap} / ${steel}`
-        : `${scrap}`;
+    const roundCount = p.carryRounds?.length || 0;
+    if (this.elLogs) {
+      const trunkCap = getMaxCarryTrunks(state.upgrades.haul_capacity, state.relics);
+      this.elLogs.textContent = roundCount > 0 ? `${roundCount}/1` : `${p.carryTrunks.length}/${trunkCap}`;
+      this.elLogsLabel.textContent = roundCount > 0 ? '토막' : '원목';
+      this.elLogs.classList.toggle('is-held', roundCount > 0 || p.carryTrunks.length > 0);
     }
-    if (this.elResin) this.elResin.textContent = Math.floor(state.resources.resin).toLocaleString();
+    if (this.elFirewood) {
+      const woodCap = getMaxCarryFirewood(state.upgrades.haul_capacity, state.relics);
+      this.elFirewood.textContent = Math.floor(state.resources.firewood).toLocaleString();
+      this.elFirewoodLabel.textContent = `장작 · 손 ${p.carryFirewood.length}/${woodCap}`;
+      this.elFirewoodLabel.classList.toggle('is-held', p.carryFirewood.length > 0);
+    }
+    if (this.elScrapSteel) {
+      const scrap = `고철 ${Math.floor(state.resources.scrap).toLocaleString()}`;
+      this.elScrapSteel.textContent = state.hearth.stage >= 4 || state.resources.steel > 0
+        ? `${scrap} · 강철 ${Math.floor(state.resources.steel).toLocaleString()}`
+        : scrap;
+    }
+    if (this.elResin) this.elResin.textContent = `송진 ${Math.floor(state.resources.resin).toLocaleString()}`;
     const rareKey = Object.values(state.rareItems).join();
     if (this.elRareItems && rareKey !== this._lastRareKey) {
       this._lastRareKey = rareKey;
-      this.elRareItems.innerHTML = Object.entries(state.rareItems)
+      const items = Object.entries(state.rareItems);
+      this.elRareTotal.textContent = items.reduce((sum, [, count]) => sum + count, 0);
+      this.elRareItems.innerHTML = items
         .filter(([, count]) => count > 0)
-        .map(([id, count]) => `<span class="rare-chip" title="${BALANCE.rareItems[id].name}">${rareItemIcon(id)}${count}</span>`)
+        .map(([id, count]) => `<span class="rare-chip">${rareItemIcon(id)}${count}</span>`)
+        .join('');
+      this.elRareDetail.innerHTML = items
+        .map(([id, count]) => {
+          const item = BALANCE.rareItems[id];
+          return `<div class="${count > 0 ? '' : 'is-empty'}">${rareItemIcon(id)}<span>${item.name}<em>${item.desc}</em></span><b>${count}</b></div>`;
+        })
         .join('');
     }
 
@@ -828,24 +857,23 @@ export class GameUI {
           && (r.onBlockQueue || Math.hypot(r.x - WORLD.blockPos.x, r.z - WORLD.blockPos.z) <= BALANCE.chop.blockWork.queueRadiusM)).length;
         const seated = state.entities.rounds.find((r) => r.onBlock);
         const hpTxt = seated && seated.hp < seated.maxHp ? ` · HP ${Math.ceil(seated.hp)}/${Math.ceil(seated.maxHp)}` : '';
-        this.elCrosshairPrompt.textContent = work.exitTimer > 0
+        this._setPrompt(work.exitTimer > 0
           ? '토막을 모두 쪼갰습니다'
-          : `${isManualSplitForced(state.automation) ? '' : '[좌클릭] 톡 · '}[좌클릭 길게 눌렀다 떼기] 강타${hpTxt} · 대기 ${queued}개 · [E / ESC] 나가기`;
+          : `${isManualSplitForced(state.automation) ? '' : '[좌클릭] 톡 · '}[좌클릭 길게 눌렀다 떼기] 강타${hpTxt} · 대기 ${queued}개 · [E / ESC] 나가기`);
         this.elCrosshairPrompt.classList.add('is-visible');
         this.elCrosshairPrompt.classList.remove('is-crit');
       } else if (p.axeStuck) {
         this.elCrosshairDot.classList.add('is-target', 'is-crit');
-        this.elCrosshairPrompt.textContent = '[좌클릭 / 마우스 흔들기] 비틀어 뽑기';
+        this._setPrompt('[좌클릭 / 마우스 흔들기] 비틀어 뽑기');
         this.elCrosshairPrompt.classList.add('is-visible', 'is-crit');
       } else if (target && target.prompt) {
         this.elCrosshairDot.classList.add('is-target');
         this.elCrosshairDot.classList.toggle('is-crit', Boolean(target.critReady));
-        this.elCrosshairPrompt.textContent = target.prompt;
+        this._setPrompt(target.prompt);
         this.elCrosshairPrompt.classList.add('is-visible');
         this.elCrosshairPrompt.classList.toggle('is-crit', Boolean(target.critReady));
       } else {
         this.elCrosshairDot.classList.remove('is-target', 'is-crit');
-        this.elCrosshairPrompt.textContent = '';
         this.elCrosshairPrompt.classList.remove('is-visible', 'is-crit');
       }
     }
@@ -856,21 +884,10 @@ export class GameUI {
       this.elSnowWallHint.classList.toggle('is-visible', p.snowBlockedTimer > 0);
     }
 
-    // 3. 우하단 손/배낭 적재 상태 (모달/유물 동기화 포함)
+    // 3. 유물 선택 모달 동기화
     const pendingKey = (state.pendingRelicChoices || []).join(',');
     if (pendingKey !== this._lastPendingRelicKey) {
       this.renderRelicModal();
-    }
-
-    if (this.elCarryStatus) {
-      const trunkCap = getMaxCarryTrunks(state.upgrades.haul_capacity, state.relics);
-      const woodCap = getMaxCarryFirewood(state.upgrades.haul_capacity, state.relics);
-      const roundCnt = p.carryRounds?.length || 0;
-      const hasCarry = p.carryTrunks.length > 0 || roundCnt > 0 || p.carryFirewood.length > 0;
-      this.elCarryStatus.textContent = roundCnt > 0
-        ? `원목 ${p.carryTrunks.length}/${trunkCap} · 토막 ${roundCnt}/1 · 땔감 ${p.carryFirewood.length}/${woodCap}`
-        : `원목 ${p.carryTrunks.length}/${trunkCap} · 땔감 ${p.carryFirewood.length}/${woodCap}`;
-      this.elCarryStatus.classList.toggle('has-items', hasCarry);
     }
 
     // 4. 하단 중앙 열원 상태 & 폭염/반경 정체 화면 가장자리 안내

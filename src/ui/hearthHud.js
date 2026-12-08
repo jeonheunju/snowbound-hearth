@@ -4,8 +4,8 @@
  * 좌표는 모두 그림을 1000x1000으로 본 값
  */
 
-import { VERSION } from '../config.js?v=27';
-import { getTopFlameRatio } from '../data/balance.js?v=27';
+import { getTopFlameRatio } from '../data/balance.js?v=28';
+import { clearOuterBackground, loadUiImage } from './frameImage.js?v=28';
 
 const SIZE = 1000;
 const TEXTURE_SIZE = 640; // 화면 240px, 고해상도 모니터까지 충분한 크기
@@ -42,25 +42,6 @@ function rasterizePath(d, strokeWidth = 0) {
   if (strokeWidth > 0) ctx.stroke(new Path2D(d));
   else ctx.fill(new Path2D(d));
   return ctx.getImageData(0, 0, SIZE, SIZE).data;
-}
-
-/** 모서리가 흰 배경이면 바깥에서 이어진 흰색만 지움 (그림 안쪽의 눈은 그대로) */
-function clearWhiteBackground(px) {
-  const isWhite = (p) => px[p * 4 + 3] > 250 && px[p * 4] > 235 && px[p * 4 + 1] > 235 && px[p * 4 + 2] > 235;
-  const last = SIZE - 1;
-  const corners = [0, last, last * SIZE, last * SIZE + last];
-  if (!corners.every(isWhite)) return;
-  const stack = [...corners, ENCLOSED_GAP.y * SIZE + ENCLOSED_GAP.x];
-  while (stack.length > 0) {
-    const p = stack.pop();
-    if (!isWhite(p)) continue;
-    px[p * 4 + 3] = 0;
-    const x = p % SIZE;
-    if (x > 0) stack.push(p - 1);
-    if (x < last) stack.push(p + 1);
-    if (p >= SIZE) stack.push(p - SIZE);
-    if (p < SIZE * last) stack.push(p + SIZE);
-  }
 }
 
 /** 그림 바깥에 흩어진 옅은 얼룩과 우하단 표식 제거 */
@@ -113,7 +94,7 @@ function splitLayers(image) {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(image, 0, 0, SIZE, SIZE);
   const source = ctx.getImageData(0, 0, SIZE, SIZE);
-  clearWhiteBackground(source.data);
+  clearOuterBackground(source.data, SIZE, SIZE, [ENCLOSED_GAP.y * SIZE + ENCLOSED_GAP.x]);
   clearStrayPixels(source.data);
   const src = source.data;
   const base = new ImageData(new Uint8ClampedArray(src), SIZE, SIZE);
@@ -267,12 +248,10 @@ export class HearthHud {
     this.wave = 0;
     this.lastAt = 0;
 
-    const image = new Image();
-    image.onload = () => {
+    loadUiImage('hearth_hud.png', (image) => {
       const urls = splitLayers(image);
       svg.querySelectorAll('[data-tex]').forEach((node) => node.setAttribute('href', urls[node.dataset.tex]));
-    };
-    image.src = `./assets/ui/hearth_hud.png?v=${VERSION}`;
+    });
   }
 
   update({ currentHeat, targetHeat, waveRatio, isWaveReady, isWaveLocked, isOverburn, areaM2 }) {
