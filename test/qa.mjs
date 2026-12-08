@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=22';
+import { GameController } from '../src/game.js?v=23';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -21,6 +21,11 @@ import {
   getCombustionModifiers,
   getHeatFuel,
   getHearthHeat,
+  getHeatRatio,
+  getHearthSoundMix,
+  getMeltSteamRate,
+  getRedHotGlow,
+  stepIronHeat,
   getLogBurnSec,
   getLogIgniteSec,
   getOxygenDevice,
@@ -47,9 +52,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=22';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=22';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=22';
+} from '../src/data/balance.js?v=23';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=23';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=23';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -1434,6 +1439,33 @@ function runQA() {
   near(fg.state.hearth.bellowsCooldown, 20 - combustion.traits.pine.basePopCdReduce, 'Pop cuts device cooldown');
   near(fg.state.hearth.overdriveGauge, 10 + getPinePopWaveGain(), 'Pop charges heat wave');
   near(getCombustionModifiers(fg.state.hearth).powerMult, 1.2, 'Resin surge');
+
+  // 27. Milestone 2.9 Step 2/2: 무쇠 적열 · 해빙 경계 · 화로 소리
+  assert.equal(getRedHotGlow(0.35).intensity, 0, 'Cold iron stays dark');
+  assert.ok(getRedHotGlow(0.6).intensity > 0 && getRedHotGlow(0.6).bright === 0);
+  near(getRedHotGlow(1).intensity, BALANCE.heatFx.redHot.maxIntensity, 'Full glow');
+  assert.ok(stepIronHeat(0.2, 0.2, true, 0.5) > stepIronHeat(0.2, 1, false, 0.5), 'Overburn heats iron faster');
+  assert.ok(stepIronHeat(1, 0, false, 1) > 0.5, 'Iron cools slowly');
+
+  fg = burnGame(3, getHearthStageSpec(3).maxFuel * 0.5);
+  near(getHeatRatio(fg.state.hearth), 0.5, 'Heat ratio');
+  assert.equal(fg.snowGrid.findMeltEdge(0, 0, 10, 0), null, 'Untouched snow has no melting edge');
+  stepSim(fg, 20);
+  const { minDepth } = BALANCE.heatFx.steam;
+  const meltRadius = getHearthHeat(fg.state).radius;
+  const edges = [0, 1, 2, 3, 4, 5].map((a) => fg.snowGrid.findMeltEdge(WORLD.hearthPos.x, WORLD.hearthPos.z, meltRadius, a)).filter(Boolean);
+  assert.ok(edges.length > 0 && edges.every((e) => e.depth > minDepth), 'Melting edge found');
+  assert.ok(fg.snowGrid.getMeltEdgeDistance(edges[0].x, edges[0].z, WORLD.hearthPos.x, WORLD.hearthPos.z, meltRadius) < 0.01);
+  assert.deepEqual([getMeltSteamRate(0, false).points, getMeltSteamRate(1, false).points], [4, 8]);
+  assert.ok(getMeltSteamRate(1, true).intervalSec < getMeltSteamRate(1, false).intervalSec);
+
+  const quiet = getHearthSoundMix({ heatRatio: 0, dist: 2, edgeDist: 1 });
+  const loud = getHearthSoundMix({ heatRatio: 1, dist: 2, edgeDist: 1 });
+  near(quiet.roarCutoff, 180, 'Roar cutoff low');
+  near(loud.roarCutoff, 620, 'Roar cutoff high');
+  assert.ok(loud.roarGain > quiet.roarGain && loud.sizzleGain > quiet.sizzleGain && loud.crackleIntervalSec < quiet.crackleIntervalSec);
+  const away = getHearthSoundMix({ heatRatio: 1, dist: 40 });
+  assert.equal(away.roarGain + away.crackleGain + away.sizzleGain, 0, 'Silent far away');
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),

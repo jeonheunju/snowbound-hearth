@@ -393,6 +393,60 @@ export const BALANCE = Object.freeze({
     },
   },
 
+  // 화력(heatRatio 0~1)에 반응하는 무쇠 적열 · 경계 수증기 · 불티 · 화로 소리
+  heatFx: {
+    redHot: {
+      fromStage: 3,
+      warmAt: 0.35,           // 여기까지는 어두운 무쇠 그대로
+      hotAt: 0.85,            // 여기부터 밝은 주황 적열
+      darkColor: 0x4a0e00,
+      hotColor: 0xb82500,
+      maxColor: 0xff5a14,
+      hotIntensity: 0.42,     // hotAt에서의 발광 세기
+      maxIntensity: 0.82,     // 최대 화력 / 완전 연소
+      pulse: 0.14,            // 최대 적열일 때 맥동 폭 (화구 조명과 같은 박자)
+      pulseHz: 0.55,
+      heatRate: 0.8,          // 무쇠가 달아오르는 속도 (1/초)
+      overburnHeatRate: 2.6,
+      coolRate: 0.28,         // 식는 속도: 달아오를 때보다 느림
+    },
+    steam: {
+      minDepth: 0.05,
+      maxDepthRatio: 0.75,    // 처음 적설의 75% 아래로 줄어든 칸만 녹는 중인 경계로 봄
+      minPoints: 4,
+      maxPoints: 8,
+      intervalSec: 0.75,
+      heatRateBonus: 1.0,
+      overburnRateMult: 1.8,
+      riseMin: 0.8,
+      riseMax: 1.6,
+    },
+    sparks: {
+      pine: { count: 60, sec: 0.35, speedMin: 5, speedMax: 9 },
+      overburn: { count: 320, sec: 1.3, speedMin: 7, speedMax: 13 },
+    },
+    sound: {
+      refDist: 5,             // 이 거리에서 소리가 절반
+      maxDist: 32,
+      roarCutoffMin: 180,
+      roarCutoffMax: 620,
+      roarGainMin: 0.1,
+      roarGainMax: 0.42,
+      crackleSlowSec: 1.5,    // 화력 0일 때 평균 간격
+      crackleFastSec: 0.32,   // 화력 1일 때 평균 간격
+      crackleGain: 0.85,
+      tickMinHz: 2400,
+      tickMaxHz: 3800,
+      tickGain: 0.055,
+      tickMinStrain: 0.06,    // 화력과 무쇠 온도 차이가 이보다 클 때만 울림
+      tickPerSec: 3.2,        // 초당 횟수 = tickPerSec * 온도 차이
+      tickMinGapSec: 0.4,
+      sizzleGainMin: 0.04,
+      sizzleGainMax: 0.09,
+      sizzleRange: 6,         // 해빙 경계에서 이 거리까지 들림
+    },
+  },
+
   beacon: {
     baseRadius: 4.5,
     radiusPerLevel: 0.6,
@@ -1069,6 +1123,59 @@ export function getHearthHeat({ hearth, upgrades, relics }) {
     fuel,
     power: getTotalHeatPower(hearth.stage, upgrades.heat_output, fuel, relics) * getCombustionModifiers(hearth).powerMult,
     radius: getTotalHeatRadius(hearth.stage, upgrades.heat_radius, hearth.heatWaveTimer > 0, fuel, hearth.stokePulseTimer),
+  };
+}
+
+/** 화력 비율 0~1 = 화력으로 나오는 연료 / 최대 연료 * 수종 보너스 */
+export function getHeatRatio(hearth) {
+  const ratio = getHeatFuel(hearth) / getHearthStageSpec(hearth.stage).maxFuel;
+  return Math.min(1, ratio * getCombustionModifiers(hearth).powerMult);
+}
+
+/** 무쇠 온도는 목표(화력, 완전 연소 중에는 1)를 천천히 따라감: T += (목표 - T) * (1 - e^(-rate * dt)) */
+export function stepIronHeat(iron, heatRatio, isOverburn, dt) {
+  const { heatRate, overburnHeatRate, coolRate } = BALANCE.heatFx.redHot;
+  const target = isOverburn ? 1 : heatRatio;
+  const rate = target < iron ? coolRate : isOverburn ? overburnHeatRate : heatRate;
+  return iron + (target - iron) * (1 - Math.exp(-rate * dt));
+}
+
+/** 무쇠 온도 -> 색 섞는 비율(암적색 -> 적열 -> 주황)과 발광 세기 */
+export function getRedHotGlow(ironHeat) {
+  const { warmAt, hotAt, hotIntensity, maxIntensity } = BALANCE.heatFx.redHot;
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  const warm = clamp01((ironHeat - warmAt) / (hotAt - warmAt));
+  const bright = clamp01((ironHeat - hotAt) / (1 - hotAt));
+  return { warm, bright, intensity: hotIntensity * warm + (maxIntensity - hotIntensity) * bright };
+}
+
+/** 경계 수증기 한 번에 피는 지점 수와 간격 */
+export function getMeltSteamRate(heatRatio, isOverburn) {
+  const s = BALANCE.heatFx.steam;
+  return {
+    points: Math.round(s.minPoints + (s.maxPoints - s.minPoints) * (isOverburn ? 1 : heatRatio)),
+    intervalSec: s.intervalSec / ((1 + s.heatRateBonus * heatRatio) * (isOverburn ? s.overburnRateMult : 1)),
+  };
+}
+
+/** 거리 감쇠 = (1 - d / maxDist) / (1 + (d / refDist)^2) */
+export function getHearthSoundNear(dist) {
+  const { refDist, maxDist } = BALANCE.heatFx.sound;
+  return Math.max(0, 1 - dist / maxDist) / (1 + Math.pow(dist / refDist, 2));
+}
+
+/** 화로 소리 4단 중 지속음의 크기와 파열음 간격. edgeDist = 플레이어와 해빙 경계의 거리 */
+export function getHearthSoundMix({ heatRatio, isOverburn = false, dist = 0, edgeDist = Infinity }) {
+  const s = BALANCE.heatFx.sound;
+  const drive = isOverburn ? 1 : heatRatio;
+  const near = getHearthSoundNear(dist);
+  return {
+    near,
+    roarCutoff: s.roarCutoffMin * Math.pow(s.roarCutoffMax / s.roarCutoffMin, drive),
+    roarGain: near * (s.roarGainMin + (s.roarGainMax - s.roarGainMin) * drive),
+    crackleGain: near * s.crackleGain,
+    crackleIntervalSec: s.crackleSlowSec * Math.pow(s.crackleFastSec / s.crackleSlowSec, drive),
+    sizzleGain: Math.pow(Math.max(0, 1 - edgeDist / s.sizzleRange), 2) * (s.sizzleGainMin + (s.sizzleGainMax - s.sizzleGainMin) * drive),
   };
 }
 

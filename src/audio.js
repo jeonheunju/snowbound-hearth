@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 4)
  */
 
-import { getTreeSpeciesSpec } from './data/balance.js?v=22';
+import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=23';
 
 // 실제 녹음 효과음 (assets/sfx/<이름><번호>.wav). 로드 전이거나 실패하면 기존 합성음으로 재생
 const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, clatter: 4, thump: 3 };
@@ -11,6 +11,8 @@ const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, c
 class SoundEngine {
   constructor() {
     this.ctx = null;
+    this.unlocked = false;
+    this.hearth = null;
     this.muted = false;
     this.volume = 1.0;
     this.masterGain = null;
@@ -77,7 +79,20 @@ class SoundEngine {
     };
   }
 
+  /** 첫 클릭·키 입력에서 호출. 그 전에는 컨텍스트를 만들지 않아 브라우저 자동 재생 차단에 걸리지 않음 */
+  unlock() {
+    this.unlocked = true;
+    this.init();
+  }
+
+  /** 탭이 가려지면 지속음까지 멈춤 */
+  setSuspended(suspended) {
+    if (!this.ctx) return;
+    (suspended ? this.ctx.suspend() : this.ctx.resume()).catch(() => {});
+  }
+
   init() {
+    if (!this.unlocked) return;
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
@@ -94,10 +109,10 @@ class SoundEngine {
     // 마스터 클리핑 방지 리미터 (0 dBFS 초과 피크 억제)
     if (typeof this.ctx.createDynamicsCompressor === 'function') {
       this.limiter = this.ctx.createDynamicsCompressor();
-      this.limiter.threshold.setValueAtTime(-3.0, this.ctx.currentTime);
+      this.limiter.threshold.setValueAtTime(-6.0, this.ctx.currentTime);
       this.limiter.knee.setValueAtTime(6.0, this.ctx.currentTime);
-      this.limiter.ratio.setValueAtTime(12.0, this.ctx.currentTime);
-      this.limiter.attack.setValueAtTime(0.003, this.ctx.currentTime);
+      this.limiter.ratio.setValueAtTime(20.0, this.ctx.currentTime);
+      this.limiter.attack.setValueAtTime(0.001, this.ctx.currentTime);
       this.limiter.release.setValueAtTime(0.15, this.ctx.currentTime);
       this.masterGain.connect(this.limiter);
       this.limiter.connect(this.ctx.destination);
@@ -114,7 +129,151 @@ class SoundEngine {
     this.uiBus.connect(this.masterGain);
 
     this._buildNoiseBuffers();
+    this._buildHearthLayers();
     this._loadSamples();
+  }
+
+  /** 이음매가 들리지 않게 끝과 처음을 겹쳐 섞은 긴 노이즈 루프 */
+  _makeNoiseLoop(sec, nextSample) {
+    const rate = this.ctx.sampleRate;
+    const length = Math.floor(rate * sec);
+    const fade = Math.floor(rate * 0.5);
+    const raw = Float32Array.from({ length: length + fade }, nextSample);
+    const buffer = this.ctx.createBuffer(1, length, rate);
+    const data = buffer.getChannelData(0);
+    let sum = 0;
+    for (let i = 0; i < length; i++) {
+      const k = i / fade;
+      data[i] = k < 1 ? raw[i] * Math.sqrt(k) + raw[length + i] * Math.sqrt(1 - k) : raw[i];
+      sum += data[i] * data[i];
+    }
+    const norm = 0.25 / Math.sqrt(sum / length);
+    for (let i = 0; i < length; i++) data[i] *= norm;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    return src;
+  }
+
+  /** 화로 지속음: 불길 저음(브라운+핑크 노이즈 -> 로우패스)과 경계 해빙음(화이트 -> 하이패스) */
+  _buildHearthLayers() {
+    const { ctx } = this;
+    const bus = ctx.createGain();
+    bus.connect(this.masterGain);
+
+    let brown = 0;
+    let p0 = 0;
+    let p1 = 0;
+    let p2 = 0;
+    const roarSrc = this._makeNoiseLoop(7, () => {
+      const w = Math.random() * 2 - 1;
+      brown = (brown + 0.025 * w) / 1.025;
+      p0 = 0.99765 * p0 + w * 0.099046;
+      p1 = 0.963 * p1 + w * 0.2965164;
+      p2 = 0.57 * p2 + w * 1.0526913;
+      return brown * 3.2 + (p0 + p1 + p2 + w * 0.1848) * 0.12;
+    });
+    const roarFilter = ctx.createBiquadFilter();
+    roarFilter.type = 'lowpass';
+    roarFilter.frequency.value = BALANCE.heatFx.sound.roarCutoffMin;
+    roarFilter.Q.value = 0.8;
+    // 서로 어긋나는 느린 물결 두 개로 '후우웅' 하고 숨 쉬게 함
+    const breath = ctx.createGain();
+    breath.gain.value = 0.8;
+    for (const [hz, depth] of [[0.17, 0.14], [0.41, 0.08]]) {
+      const lfo = ctx.createOscillator();
+      const amount = ctx.createGain();
+      lfo.frequency.value = hz;
+      amount.gain.value = depth;
+      lfo.connect(amount);
+      amount.connect(breath.gain);
+      lfo.start();
+    }
+    const roarGain = ctx.createGain();
+    roarGain.gain.value = 0;
+    roarSrc.connect(roarFilter);
+    roarFilter.connect(breath);
+    breath.connect(roarGain);
+    roarGain.connect(bus);
+    roarSrc.start();
+
+    const sizzleSrc = this._makeNoiseLoop(5, () => Math.random() * 2 - 1);
+    const sizzleFilter = ctx.createBiquadFilter();
+    sizzleFilter.type = 'highpass';
+    sizzleFilter.frequency.value = 5200;
+    const sizzleGain = ctx.createGain();
+    sizzleGain.gain.value = 0;
+    sizzleSrc.connect(sizzleFilter);
+    sizzleFilter.connect(sizzleGain);
+    sizzleGain.connect(bus);
+    sizzleSrc.start();
+
+    this.hearth = { bus, roarFilter, roarGain, sizzleGain, crackleWait: 0.5, tickWait: 1 };
+  }
+
+  /**
+   * 매 프레임 화로 소리 갱신.
+   * ironStrain = 화력과 무쇠 온도의 차이 (달아오르거나 식는 중일수록 큼), hasIron = 3단계 이상
+   */
+  updateHearth(dt, { heatRatio, isOverburn, dist, edgeDist, hasIron, ironStrain }) {
+    if (!this.hearth || this.ctx.state !== 'running') return;
+    const h = this.hearth;
+    const now = this.ctx.currentTime;
+    const mix = getHearthSoundMix({ heatRatio, isOverburn, dist, edgeDist });
+    h.roarFilter.frequency.setTargetAtTime(mix.roarCutoff, now, 0.5);
+    h.roarGain.gain.setTargetAtTime(mix.roarGain, now, 0.25);
+    h.sizzleGain.gain.setTargetAtTime(mix.sizzleGain, now, 0.35);
+    if (this.muted || mix.near <= 0.01) return;
+
+    h.crackleWait -= dt;
+    if (h.crackleWait <= 0) {
+      h.crackleWait = mix.crackleIntervalSec * (0.25 + Math.random() * 1.5);
+      this._playCrackle(now, mix.crackleGain);
+    }
+
+    const cfg = BALANCE.heatFx.sound;
+    if (!hasIron || ironStrain < cfg.tickMinStrain) return;
+    h.tickWait -= dt * cfg.tickPerSec * ironStrain;
+    if (h.tickWait <= 0) {
+      // 평균 1회분을 채울 때마다 울리고, 최소 간격만큼은 항상 쉼
+      h.tickWait = 0.4 + Math.random() * 1.2 + cfg.tickMinGapSec * cfg.tickPerSec * ironStrain;
+      this._playIronTick(now, mix.near * cfg.tickGain);
+    }
+  }
+
+  /** 장작이 튀는 '탁'. 가끔 '타닥' 하고 겹침 */
+  _playCrackle(now, gain) {
+    const taps = Math.random() < 0.3 ? 2 : 1;
+    for (let i = 0; i < taps; i++) {
+      this._noiseBurst({
+        at: now + i * (0.045 + Math.random() * 0.05),
+        dur: 0.012 + Math.random() * 0.022,
+        vol: gain * (0.3 + Math.random() * 0.9),
+        from: 1500 + Math.random() * 3200,
+        q: 2.5 + Math.random() * 3,
+        out: this.hearth.bus,
+      });
+    }
+  }
+
+  /** 무쇠가 늘고 줄며 내는 얇고 건조한 '틱' */
+  _playIronTick(now, gain) {
+    const { tickMinHz, tickMaxHz } = BALANCE.heatFx.sound;
+    const hz = tickMinHz + Math.random() * (tickMaxHz - tickMinHz);
+    const vol = gain * (0.6 + Math.random() * 0.6);
+    for (const [type, mult, level, dur] of [['triangle', 1, 1, 0.06], ['sine', 1.83, 0.4, 0.03]]) {
+      const osc = this.ctx.createOscillator();
+      const env = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.value = hz * mult;
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(vol * level, now + 0.001);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(env);
+      env.connect(this.hearth.bus);
+      osc.start(now);
+      osc.stop(now + dur + 0.01);
+    }
   }
 
   _buildNoiseBuffers() {
@@ -891,7 +1050,7 @@ class SoundEngine {
   }
 
   /** 필터를 거친 짧은 노이즈 한 번 (찢김·파열음 재료) */
-  _noiseBurst({ at, dur, vol, from, to = from, q = 2 }) {
+  _noiseBurst({ at, dur, vol, from, to = from, q = 2, out = this.sfxBus }) {
     const src = this.ctx.createBufferSource();
     src.buffer = this.whiteNoiseBuffer;
     const bp = this.ctx.createBiquadFilter();
@@ -904,7 +1063,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, at + dur);
     src.connect(bp);
     bp.connect(gain);
-    gain.connect(this.sfxBus);
+    gain.connect(out);
     src.start(at, Math.random() * 0.5, dur + 0.01);
   }
 
@@ -1027,15 +1186,19 @@ class SoundEngine {
     this._playSample('fall', 0.22, 0.7);
   }
 
-  /** 소나무 송진이 터지는 '타닥!' */
+  /** 소나무 송진이 터지는 '타닥!' '타다닥!' (2~3연발, 뒤로 갈수록 높고 가벼움) */
   playResinPop(distance = 0) {
     if (!this.ctx || this.muted) return;
-    const vol = Math.max(0, 1 - distance / 16);
-    if (vol <= 0) return;
-    const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.03, vol: 0.75 * vol, from: 2900, q: 2.5 });
-    this._noiseBurst({ at: now + 0.07 + Math.random() * 0.03, dur: 0.045, vol: 0.9 * vol, from: 1900, to: 800, q: 2 });
-    this._noiseBurst({ at: now + 0.19 + Math.random() * 0.05, dur: 0.02, vol: 0.35 * vol, from: 3800, q: 3 });
+    const vol = getHearthSoundNear(distance);
+    if (vol <= 0.01) return;
+    const pops = Math.random() < 0.5 ? 2 : 3;
+    let at = this.ctx.currentTime;
+    for (let i = 0; i < pops; i++) {
+      const pitch = (1 + i * 0.28) * (0.92 + Math.random() * 0.16);
+      this._noiseBurst({ at, dur: 0.012, vol: 0.9 * vol, from: 3400 * pitch, q: 2.5 });
+      this._noiseBurst({ at: at + 0.004, dur: 0.05 - i * 0.01, vol: (1.1 - i * 0.2) * vol, from: 1500 * pitch, to: 800 * pitch, q: 2 });
+      at += 0.06 + Math.random() * 0.035;
+    }
   }
 
   /** 버티던 섬유가 끊어지는 '뚝-쩍!' */

@@ -65,9 +65,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=22';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=22';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=22';
+} from './data/balance.js?v=23';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=23';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=23';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -391,6 +391,35 @@ export class SnowGridModel {
     const cardinal = at(r - 1, c) + at(r + 1, c) + at(r, c - 1) + at(r, c + 1);
     const diag = at(r - 1, c - 1) + at(r - 1, c + 1) + at(r + 1, c - 1) + at(r + 1, c + 1);
     return center * 0.44 + cardinal * 0.1 + diag * 0.04;
+  }
+
+  /** 열원에서 angle 방향으로 나가며 처음 만나는 '녹고 있는' 눈 (없으면 null) */
+  findMeltEdge(centerX, centerZ, radius, angle) {
+    const { minDepth, maxDepthRatio } = BALANCE.heatFx.steam;
+    const dirX = Math.cos(angle);
+    const dirZ = Math.sin(angle);
+    for (let d = this.cellSize; d < radius; d += this.cellSize * 0.5) {
+      const x = centerX + dirX * d;
+      const z = centerZ + dirZ * d;
+      const c = Math.round((x + this.halfSize) / this.cellSize);
+      const r = Math.round((z + this.halfSize) / this.cellSize);
+      if (c < 0 || r < 0 || c >= this.cols || r >= this.rows) return null;
+      const idx = r * this.cols + c;
+      const depth = this.depth[idx];
+      if (depth > minDepth && depth < this.initialDepth[idx] * maxDepthRatio) return { x, z, depth };
+    }
+    return null;
+  }
+
+  /** (x, z)에서 가장 가까운 해빙 경계까지의 거리. 열원에서 본 그 방향 주변만 살핌 */
+  getMeltEdgeDistance(x, z, centerX, centerZ, radius) {
+    const base = Math.atan2(z - centerZ, x - centerX);
+    let best = Infinity;
+    for (const offset of [-0.35, 0, 0.35]) {
+      const edge = this.findMeltEdge(centerX, centerZ, radius, base + offset);
+      if (edge) best = Math.min(best, Math.hypot(edge.x - x, edge.z - z));
+    }
+    return best;
   }
 
   applyHeatMelt(dt, centerX, centerZ, pTotal, rTotal, waveMult = 1.0, waveDirAngle = null, bellowsMult = 1.0) {

@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=22';
-import { GameRenderer } from './render.js?v=22';
-import { GameUI } from './ui.js?v=22';
-import { audio } from './audio.js?v=22';
-import { PLAYER, WORLD } from './config.js?v=22';
-import { getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=22';
+import { GameController } from './game.js?v=23';
+import { GameRenderer } from './render.js?v=23';
+import { GameUI } from './ui.js?v=23';
+import { audio } from './audio.js?v=23';
+import { PLAYER, WORLD } from './config.js?v=23';
+import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=23';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -67,6 +67,29 @@ let hitstopSec = 0;
 let swingHeld = false;
 let fallbackDragLook = false;
 let lastPointerPos = { x: 0, y: 0 };
+
+// 브라우저는 사용자 입력 뒤에만 소리를 허용함 (ESC는 입력으로 치지 않음)
+window.addEventListener('pointerdown', () => audio.unlock(), true);
+window.addEventListener('pointerup', () => audio.unlock(), true);
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape') audio.unlock();
+}, true);
+document.addEventListener('visibilitychange', () => audio.setSuspended(document.hidden));
+
+function updateHearthSound(dt) {
+  const { hearth, player } = game.state;
+  const { x, z } = WORLD.hearthPos;
+  const heatRatio = getHeatRatio(hearth);
+  const isOverburn = hearth.bellowsTimer > 0;
+  audio.updateHearth(dt, {
+    heatRatio,
+    isOverburn,
+    dist: Math.hypot(player.x - x, player.z - z),
+    edgeDist: game.snowGrid.getMeltEdgeDistance(player.x, player.z, x, z, getHearthHeat(game.state).radius),
+    hasIron: hearth.stage >= BALANCE.heatFx.redHot.fromStage,
+    ironStrain: Math.abs((isOverburn ? 1 : heatRatio) - renderer.ironHeat),
+  });
+}
 
 function requestLock() {
   audio.init();
@@ -385,6 +408,7 @@ function animate(now) {
   }
 
   renderer.render(dt, worldDt);
+  updateHearthSound(dt);
   ui.update();
 
   saveAccumSec += dt;
