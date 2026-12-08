@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=20';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=21';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -20,7 +20,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=20';
+} from './data/balance.js?v=21';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -171,6 +171,9 @@ export class GameRenderer {
     this._sharedResources = new Set();
     this.hearthGlbLoaded = {};
     this.hearthGlbEmissiveMats = {};
+    this.axeGlbLoaded = {};
+    this.axeGlbGroups = {};
+    this.axeGlbMaterials = {};
     this.flameShaders = [];
     this.flameSparks = [];
 
@@ -1438,11 +1441,16 @@ export class GameRenderer {
     const cuffMat = this._matteMat(0xdce4ec, { roughness: 0.94 });
     const sleeveMat = this._matteMat(0x3f5266, { roughness: 0.92 });
 
+    // 1인칭 뷰모델 전용 소프트 보조광 (근거리 1.4m만 비춰 월드 설원에 영향 없이 손·도끼 디테일 확보)
+    this.viewmodelLight = new THREE.PointLight(0xf0f6ff, 0.9, 1.4, 1.4);
+    this.viewmodelLight.position.set(-0.08, 0.22, -0.10);
+    this.camera.add(this.viewmodelLight);
+
     // 1. 우측 하단 도끼 뷰모델 (날이 정면 -Z 타격 방향을 정확히 향하도록 교정)
     this.axeViewGroup = new THREE.Group();
-    this.axeBasePos = new THREE.Vector3(0.42, -0.38, -0.54);
+    this.axeBasePos = new THREE.Vector3(0.39, -0.33, -0.57);
     this.axeViewGroup.position.copy(this.axeBasePos);
-    this.axeBaseScale = 0.86;
+    this.axeBaseScale = 0.82;
     this.axeViewGroup.scale.setScalar(this.axeBaseScale);
     this.camera.add(this.axeViewGroup);
 
@@ -1462,15 +1470,6 @@ export class GameRenderer {
       emissive: 0xff5a00,
       emissiveIntensity: 1.45,
     });
-
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.62, 7), handleMat);
-    handle.position.set(0, 0.18, 0);
-    this.axeViewGroup.add(handle);
-
-    this.axeBandMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.09, 7), this.axeSteelMat);
-    this.axeBandMesh.position.set(0, 0.35, 0);
-    this.axeBandMesh.visible = false;
-    this.axeViewGroup.add(this.axeBandMesh);
 
     const axeHand = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.088, 0.082), gloveMat);
     axeHand.position.set(0, 0.02, 0.01);
@@ -1496,24 +1495,42 @@ export class GameRenderer {
       return { side, arm, sleeve };
     });
 
+    // GLB 로드 전 폴백용 프로시저럴 도끼 그룹
+    this.proceduralAxeGroup = new THREE.Group();
+    this.axeViewGroup.add(this.proceduralAxeGroup);
+
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.62, 7), handleMat);
+    handle.position.set(0, 0.18, 0);
+    this.proceduralAxeGroup.add(handle);
+
+    this.axeBandMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.09, 7), this.axeSteelMat);
+    this.axeBandMesh.position.set(0, 0.35, 0);
+    this.axeBandMesh.visible = false;
+    this.proceduralAxeGroup.add(this.axeBandMesh);
+
     // 도끼 머리 몸통 + 정면(-Z)을 향한 얇고 날카로운 날끝
     this.axeHeadMesh = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.105, 0.13), this.axeBladeMat);
     this.axeHeadMesh.position.set(0, 0.44, -0.045);
-    this.axeViewGroup.add(this.axeHeadMesh);
+    this.proceduralAxeGroup.add(this.axeHeadMesh);
 
     this.axeEdgeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.132, 0.072), this.axeBladeMat);
     this.axeEdgeMesh.position.set(0, 0.44, -0.125);
-    this.axeViewGroup.add(this.axeEdgeMesh);
+    this.proceduralAxeGroup.add(this.axeEdgeMesh);
 
     const axePoll = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.082, 0.052), handleMat);
     axePoll.position.set(0, 0.44, 0.042);
-    this.axeViewGroup.add(axePoll);
+    this.proceduralAxeGroup.add(axePoll);
 
     // 2단 양날 쐐기 장식 (분할/도끼 업그레이드 또는 Stage 4+ 시 후면 +Z 방향 확장)
     this.axeWingMesh = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.10, 0.095), this.axeSteelMat);
     this.axeWingMesh.position.set(0, 0.44, 0.095);
     this.axeWingMesh.visible = false;
-    this.axeViewGroup.add(this.axeWingMesh);
+    this.proceduralAxeGroup.add(this.axeWingMesh);
+
+    // 스타일라이즈드 4단계 GLB 도끼 컨테이너
+    this.axeGlbContainer = new THREE.Group();
+    this.axeViewGroup.add(this.axeGlbContainer);
+    this._loadAxeGlbModels();
 
     // 2. 장갑 낀 양손 원목 껴안기 전용 뷰모델 (carry_log — 화면 하단 중앙~우측에 가로/비스듬히 안은 포즈)
     this.trunkViewGroup = new THREE.Group();
@@ -1621,6 +1638,73 @@ export class GameRenderer {
     this.roundViewGroup.add(this.carryRoundMesh, roundLeftArm, roundRightArm, this.roundRopeMesh);
     this.roundViewGroup.visible = false;
     this.camera.add(this.roundViewGroup);
+  }
+
+  _loadAxeGlbModels() {
+    const loader = new GLTFLoader();
+    const specs = [
+      { tier: 0, url: `./assets/models/axe_tier0.glb?v=${VERSION}`, targetHeight: 0.66, gripYFrac: 0.24, roughness: 0.80, metallic: 0.04, emissiveBase: 0 },
+      { tier: 1, url: `./assets/models/axe_tier1.glb?v=${VERSION}`, targetHeight: 0.70, gripYFrac: 0.22, roughness: 0.76, metallic: 0.05, emissiveBase: 0 },
+      { tier: 2, url: `./assets/models/axe_tier2.glb?v=${VERSION}`, targetHeight: 0.72, gripYFrac: 0.22, roughness: 0.72, metallic: 0.06, emissiveBase: 1.25 },
+      { tier: 3, url: `./assets/models/axe_tier3.glb?v=${VERSION}`, targetHeight: 0.74, gripYFrac: 0.23, roughness: 0.68, metallic: 0.05, emissiveBase: 1.85 },
+    ];
+
+    for (const spec of specs) {
+      loader.load(
+        spec.url,
+        (gltf) => {
+          const root = gltf.scene;
+          const rawBox = new THREE.Box3().setFromObject(root);
+          const rawSize = new THREE.Vector3();
+          rawBox.getSize(rawSize);
+
+          const factor = spec.targetHeight / Math.max(0.01, rawSize.y);
+          root.scale.setScalar(factor);
+          root.updateMatrixWorld(true);
+          root.position.set(0, -spec.gripYFrac * spec.targetHeight + 0.02, 0);
+
+          const matEntries = [];
+          root.traverse((obj) => {
+            if (!obj.isMesh) return;
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+            obj.frustumCulled = false;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) {
+              if (!mat) continue;
+              mat.flatShading = true;
+              mat.normalMap = null;
+              mat.roughness = spec.roughness;
+              mat.metalness = spec.metallic;
+              const hasEmissiveMap = Boolean(mat.emissiveMap);
+              if (hasEmissiveMap) {
+                mat.emissiveIntensity = spec.emissiveBase;
+              }
+              mat.needsUpdate = true;
+              matEntries.push({
+                mat,
+                hasEmissiveMap,
+                baseEmissiveColor: mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000),
+                emissiveBase: spec.emissiveBase,
+              });
+            }
+          });
+
+          const tierGroup = new THREE.Group();
+          tierGroup.visible = false;
+          tierGroup.add(root);
+          this.axeGlbContainer.add(tierGroup);
+
+          this.axeGlbGroups[spec.tier] = tierGroup;
+          this.axeGlbMaterials[spec.tier] = matEntries;
+          this.axeGlbLoaded[spec.tier] = true;
+        },
+        undefined,
+        (err) => {
+          console.warn(`Failed to load axe tier ${spec.tier} GLB (${spec.url}):`, err);
+        }
+      );
+    }
   }
 
   _initEntityContainers() {
@@ -4181,7 +4265,7 @@ export class GameRenderer {
   _axeRestPose(bobX, bobY) {
     return {
       pos: this.axeBasePos.clone().add(new THREE.Vector3(bobX, bobY, 0)),
-      quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.1, -0.14, 0.14)),
+      quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.03, 0.26, 0.14)),
       scale: this.axeBaseScale,
     };
   }
@@ -4428,7 +4512,7 @@ export class GameRenderer {
         this.axeBasePos.y + bobY * 0.8 + swingPosY,
         this.axeBasePos.z + swingPosZ
       );
-      this.axeViewGroup.rotation.set(swingRotX - 0.10, swingRotY - 0.14, swingRotZ + 0.14);
+      this.axeViewGroup.rotation.set(swingRotX + 0.03, swingRotY + 0.26, swingRotZ + 0.14);
       this.axeViewGroup.scale.setScalar(this.axeBaseScale);
       if (hideForWork) {
         this._poseBlockWorkAxe(dt);
@@ -4444,28 +4528,55 @@ export class GameRenderer {
     const st = this.game.state;
     const axeTier = getAxeVisualTier(st.upgrades.axe_power);
     const isFever = (p.flameAxeFeverTimer || 0) > 0;
-    let bladeMat = this.axeBladeMat;
-    if (isFever) {
-      bladeMat = this.axeFeverMat;
-    } else if (axeTier >= 3 || st.hearth.stage >= 5) {
-      bladeMat = this.axeForgedMat;
-    } else if (axeTier >= 2 || st.hearth.stage >= 4) {
-      bladeMat = this.axeSteelMat;
-    } else if (axeTier >= 1) {
-      bladeMat = this.axeIronMat;
+    const hasGlb = Boolean(this.axeGlbLoaded[axeTier] && this.axeGlbGroups[axeTier]);
+
+    if (this.proceduralAxeGroup) {
+      this.proceduralAxeGroup.visible = !hasGlb;
     }
-    const headScale = 1 + axeTier * 0.08 + (isFever ? 0.06 : 0);
-    this.axeHeadMesh.scale.setScalar(headScale);
-    if (this.axeEdgeMesh) this.axeEdgeMesh.scale.setScalar(headScale);
-    this.axeHeadMesh.material = bladeMat;
-    if (this.axeEdgeMesh) this.axeEdgeMesh.material = bladeMat;
-    if (this.axeBandMesh) {
-      this.axeBandMesh.visible = axeTier >= 1;
-      this.axeBandMesh.material = bladeMat;
+    for (let t = 0; t <= 3; t++) {
+      const grp = this.axeGlbGroups[t];
+      if (grp) grp.visible = hasGlb && t === axeTier;
     }
-    if (this.axeWingMesh) {
-      this.axeWingMesh.visible = axeTier >= 2 || st.upgrades.split_tier >= 2 || st.hearth.stage >= 4;
-      this.axeWingMesh.material = bladeMat;
+
+    if (hasGlb) {
+      const matEntries = this.axeGlbMaterials[axeTier] || [];
+      for (const entry of matEntries) {
+        if (entry.hasEmissiveMap) {
+          entry.mat.emissiveIntensity = isFever
+            ? Math.max(2.1, entry.emissiveBase * 1.9) + 0.45 * Math.sin(st.elapsedSec * 14.0)
+            : entry.emissiveBase + 0.22 * Math.sin(st.elapsedSec * 4.0);
+        } else if (isFever) {
+          entry.mat.emissive.setHex(0xff5a00);
+          entry.mat.emissiveIntensity = 0.52 + 0.18 * Math.sin(st.elapsedSec * 14.0);
+        } else {
+          entry.mat.emissive.copy(entry.baseEmissiveColor);
+          entry.mat.emissiveIntensity = 0;
+        }
+      }
+    } else {
+      let bladeMat = this.axeBladeMat;
+      if (isFever) {
+        bladeMat = this.axeFeverMat;
+      } else if (axeTier >= 3 || st.hearth.stage >= 5) {
+        bladeMat = this.axeForgedMat;
+      } else if (axeTier >= 2 || st.hearth.stage >= 4) {
+        bladeMat = this.axeSteelMat;
+      } else if (axeTier >= 1) {
+        bladeMat = this.axeIronMat;
+      }
+      const headScale = 1 + axeTier * 0.08 + (isFever ? 0.06 : 0);
+      this.axeHeadMesh.scale.setScalar(headScale);
+      if (this.axeEdgeMesh) this.axeEdgeMesh.scale.setScalar(headScale);
+      this.axeHeadMesh.material = bladeMat;
+      if (this.axeEdgeMesh) this.axeEdgeMesh.material = bladeMat;
+      if (this.axeBandMesh) {
+        this.axeBandMesh.visible = axeTier >= 1;
+        this.axeBandMesh.material = bladeMat;
+      }
+      if (this.axeWingMesh) {
+        this.axeWingMesh.visible = axeTier >= 2 || st.upgrades.split_tier >= 2 || st.hearth.stage >= 4;
+        this.axeWingMesh.material = bladeMat;
+      }
     }
 
     // 화염 도끼 피버 중 날 주변 불꽃 파티클 방출
@@ -4923,6 +5034,7 @@ export class GameRenderer {
       trauma: Number(this.cameraTrauma.toFixed(3)),
       shakeStrength: this.shakeStrength,
       fov: Number(this.camera.fov.toFixed(1)),
+      axeGlbLoaded: { ...this.axeGlbLoaded },
       entities: {
         trees: ents.trees.length,
         trunks: ents.trunks.length,

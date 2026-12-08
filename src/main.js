@@ -3,24 +3,36 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=20';
-import { GameRenderer } from './render.js?v=20';
-import { GameUI } from './ui.js?v=20';
-import { audio } from './audio.js?v=20';
-import { PLAYER } from './config.js?v=20';
-import { getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=20';
+import { GameController } from './game.js?v=21';
+import { GameRenderer } from './render.js?v=21';
+import { GameUI } from './ui.js?v=21';
+import { audio } from './audio.js?v=21';
+import { PLAYER } from './config.js?v=21';
+import { getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=21';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
 
 game.loadFromStorage();
 
-const previewStageRaw = new URLSearchParams(window.location.search).get('previewStage');
+const urlParams = new URLSearchParams(window.location.search);
+const previewStageRaw = urlParams.get('previewStage');
 const isStagePreview = previewStageRaw !== null;
 if (isStagePreview) {
   const ps = Math.min(5, Math.max(1, Math.floor(Number(previewStageRaw) || 1)));
   game.state.hearth.stage = ps;
   game.state.hearth.currentFuel = getHearthStageSpec(ps).maxFuel * 0.8;
+}
+
+const previewAxeRaw = urlParams.get('previewAxe');
+const isAxePreview = previewAxeRaw !== null;
+if (isAxePreview) {
+  const pa = Math.min(3, Math.max(0, Math.floor(Number(previewAxeRaw) || 0)));
+  const previewLevels = [0, 3, 8, 15];
+  game.state.upgrades.axe_power = previewLevels[pa];
+  if (urlParams.get('fever') === '1') {
+    game.state.player.flameAxeFeverTimer = 99;
+  }
 }
 
 const renderer = new GameRenderer(canvas, game);
@@ -243,7 +255,7 @@ window.addEventListener('resize', () => {
 });
 
 window.addEventListener('beforeunload', () => {
-  if (!isStagePreview) {
+  if (!isStagePreview && !isAxePreview) {
     game.saveToStorage();
   }
 });
@@ -376,7 +388,7 @@ function animate(now) {
   saveAccumSec += dt;
   if (saveAccumSec >= 10) {
     saveAccumSec = 0;
-    if (!isStagePreview) {
+    if (!isStagePreview && !isAxePreview) {
       game.saveToStorage();
     }
   }

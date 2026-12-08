@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=20';
+import { GameController } from '../src/game.js?v=21';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -38,9 +38,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=20';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=20';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=20';
+} from '../src/data/balance.js?v=21';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=21';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=21';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
