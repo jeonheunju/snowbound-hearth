@@ -97,9 +97,45 @@ export const BALANCE = Object.freeze({
       notchMinY: 0.95, // 어디를 조준해도 홈은 서 있는 발밑 기준 이 높이에 파임 (m)
       notchMaxY: 1.10,
       maxSnowLift: 0.45, // 눈 위에 서 있으면 그만큼 홈도 올라감 (눈이 녹은 뒤 그루터기가 너무 길지 않게 제한)
-      windupRollDeg: 1.5,   // 예비 동작: 고개가 오른쪽으로
-      impactRollDeg: -2.5,  // 임팩트: 왼쪽으로 튕김
-      diagonalCutDeg: 30,   // 홀수 타격의 하향 각도 (짝수는 수평 0도)
+      // 수평 강타 횡베기. 각도는 피벗의 rotation(rad), 위치는 m
+      swing: {
+        windupBaseSec: 0.42,   // 백스윙 (Lv.0)
+        windupMinSec: 0.07,
+        apexHoldSec: 0.06,
+        strikeSec: 0.11,
+        impactEmbedSec: 0.13,  // 히트스톱을 포함해 홈에 박혀 있는 시간
+        hitstopSec: 0.06,
+        recoverBaseSec: 0.30,  // 뽑아내기 + 대기 자세 복귀 (Lv.0)
+        recoverMinSec: 0.05,
+        pullFrac: 0.10 / 0.30, // 복귀 시간 중 자루 방향으로 뽑는 비율
+      },
+      rig: {
+        rootPos: { x: 0.0, y: -0.34, z: 0.08 },  // chopRigRoot: 가슴·어깨 회전 중심
+        gripPos: { x: 0.06, y: 0.0, z: -0.44 },  // gripPivot: 자루 끝을 쥔 손
+        headReachM: 0.54,                        // gripPivot에서 도끼 머리까지
+        leftHandM: 0.04,                         // 자루 끝에서 왼손(뒷손)까지
+        rightHandM: 0.20,                        // 자루 끝에서 오른손(앞손)까지
+        shoulder: { x: 0.34, y: -0.46, z: 0.22 }, // 좌우 대칭 어깨 기준점
+        diagonalPlaneRad: (28 * Math.PI) / 180,  // 홀수 타격의 사선 궤적 (짝수는 0)
+        armBackRad: -(78 * Math.PI) / 180,
+        armImpactRad: (8 * Math.PI) / 180,
+        wristCockRad: -(36 * Math.PI) / 180,
+        wristSnapRad: (10 * Math.PI) / 180,
+        wristSnapFrom: 0.5,                      // 강타 구간의 이 시점부터 손목이 펴짐
+        biteYawRad: -(36 * Math.PI) / 180,       // 임팩트에 몸을 튼 각도: 날이 나무로 파고들고 도끼 머리가 손에 가리지 않음
+        coilPos: { x: 0.0, y: 0.06, z: -0.42 },  // 백스윙 동안 어깨를 내밀어 양팔이 화면에 남게 함
+        trembleRad: (0.8 * Math.PI) / 180,
+        pullM: 0.10,
+        pullTwistRad: (6 * Math.PI) / 180,
+        maxAimYawRad: (40 * Math.PI) / 180,      // 홈을 따라 몸을 돌리는 한계
+        aimLift: { min: -0.22, max: 0.24 },      // 홈 높이에 맞춰 스윙 면을 올리고 내리는 한계 (m)
+        bodyPitch: { min: -Math.PI / 3, max: Math.PI / 15 }, // 시선이 이 안에 있으면 스윙 면이 지면과 수평
+        maxReachM: 2.4,
+      },
+      // 체중 이동. roll은 +가 오른쪽 기울임, yaw는 +가 오른쪽 회전
+      windupRollRad: (2.2 * Math.PI) / 180,
+      impactRollRad: -(3.2 * Math.PI) / 180,
+      windupYawRad: (1.4 * Math.PI) / 180,
       stick: {
         baseChance: 0.22,       // P_base
         immuneTier: 3,          // T_immune (이 티어부터 박히지 않음)
@@ -201,16 +237,6 @@ export const BALANCE = Object.freeze({
       recoveryMinSec: 0.055,
       speedPerLevel: 0.16,
       biteFrac: 0.4,          // 회수 시간 중 날이 박혀 버티는 비율
-      // 서 있는 나무 횡베기: 오른쪽 어깨·허리 축을 중심으로 도는 원호
-      arc: {
-        pivot: { x: 0.24, y: -0.5, z: 0.06 },
-        grip: { x: 0.24, y: -0.25, z: -0.52 },
-        bodyDeg: 22,          // 몸통을 오른쪽으로 감는 각도
-        wristDeg: 80,         // 손목을 뒤로 꺾는 각도
-        wristLiftDeg: 46,     // 감을 때 날이 어깨 위로 들리는 각도
-        followDeg: 34,        // 나무를 훑고 왼쪽으로 빠지는 각도
-        followRiseDeg: 16,    // 빠지면서 살짝 떠오르는 각도
-      },
       // 내려찍기: 두 손이 쥔 자루 끝을 중심으로만 회전
       overhead: {
         grip: { x: 0.1, y: -0.3, z: -0.52 },
@@ -992,6 +1018,31 @@ export function getAxeSwingProfile(axeLevel = 0) {
 }
 
 /**
+ * 서 있는 나무 횡베기 프로파일. 백스윙·복귀만 레벨에 따라 빨라지고, 정점·강타·박힘은 고정.
+ * recoilSec은 히트스톱이 끝난 뒤 박힌 채 버티는 시간 (히트스톱 동안은 월드 시간이 멈춤)
+ */
+export function getFellingSwingProfile(axeLevel = 0) {
+  const spec = BALANCE.chop.felling.swing;
+  const speed = 1 + BALANCE.chop.swing.speedPerLevel * Math.max(0, axeLevel);
+  const { apexHoldSec, strikeSec } = spec;
+  const windupSec = Math.max(spec.windupMinSec, spec.windupBaseSec / speed);
+  const recoilSec = spec.impactEmbedSec - spec.hitstopSec;
+  const recoverySec = Math.max(spec.recoverMinSec, spec.recoverBaseSec / speed);
+  const impactDelaySec = windupSec + apexHoldSec + strikeSec;
+  return {
+    ...getAxeSwingProfile(axeLevel),
+    totalDuration: impactDelaySec + recoilSec + recoverySec,
+    windupSec,
+    apexHoldSec,
+    strikeSec,
+    recoilSec,
+    recoverySec,
+    impactDelaySec,
+    hitstopSec: spec.hitstopSec,
+  };
+}
+
+/**
  * 타격 이벤트별 월드 히트스톱 (초). 플레이어가 직접 친 타격(hitstopSec 포함)에만 적용되고
  * 도미노 충격·자동 쐐기·헛스윙은 0
  */
@@ -1002,7 +1053,7 @@ export function getImpactHitstopSec(ev) {
   switch (ev.type) {
     case 'axe_hit':
       if (ev.isGlance) return ev.glanceHitstopSec ?? BALANCE.chop.swing.glanceHitstopSec;
-      return spec.hit;
+      return ev.kind === 'tree' ? BALANCE.chop.felling.swing.hitstopSec : spec.hit;
     case 'round_split':
     case 'trunk_bucked':
     case 'stump_cleared':

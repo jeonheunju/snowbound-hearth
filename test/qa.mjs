@@ -4,13 +4,14 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=29';
+import { GameController } from '../src/game.js?v=30';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
   getSplitPieces,
   getEffectiveSplitPieces,
   getAxeSwingProfile,
+  getFellingSwingProfile,
   getImpactHitstopSec,
   getDominoImpactDamage,
   getInitialSnowDepthAt,
@@ -54,9 +55,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=29';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=29';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=29';
+} from '../src/data/balance.js?v=30';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=30';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=30';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -906,6 +907,15 @@ function runQA() {
   assert.ok(swing0.totalDuration >= 0.9 && swing0.totalDuration <= 1.0, 'Lv 0 swing is heavy');
   for (let lv = 1; lv <= 30; lv++) {
     assert.ok(getAxeSwingProfile(lv).totalDuration < getAxeSwingProfile(lv - 1).totalDuration, `Lv ${lv} swings faster`);
+  }
+
+  // 벌목 횡베기: 백스윙 0.42 → 정점 0.06 → 강타 0.11 → 박힘 0.13(히트스톱 0.06 포함) → 복귀 0.30
+  const fell0 = getFellingSwingProfile(0);
+  assert.deepEqual([fell0.windupSec, fell0.apexHoldSec, fell0.strikeSec, fell0.recoverySec], [0.42, 0.06, 0.11, 0.3]);
+  assert.ok(Math.abs(fell0.recoilSec + fell0.hitstopSec - 0.13) < 1e-9);
+  assert.equal(getImpactHitstopSec({ type: 'axe_hit', kind: 'tree', hitstopSec: 0.06 }), 0.06);
+  for (let lv = 1; lv <= 30; lv++) {
+    assert.ok(getFellingSwingProfile(lv).totalDuration < getFellingSwingProfile(lv - 1).totalDuration, `Lv ${lv} fells faster`);
   }
 
   // 예비 동작 중 원목을 짊어지면 예약된 타격은 취소

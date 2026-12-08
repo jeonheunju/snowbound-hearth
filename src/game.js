@@ -36,6 +36,7 @@ import {
   getSplitPieces,
   getEffectiveSplitPieces,
   getAxeSwingProfile,
+  getFellingSwingProfile,
   getDominoImpactDamage,
   getAxePower,
   getChargeProgress,
@@ -72,9 +73,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=29';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=29';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=29';
+} from './data/balance.js?v=30';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=30';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=30';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -1505,9 +1506,9 @@ export class GameController {
       this.pressBlockWork();
       return { enteredBlockWork: true };
     }
-    const profile = getAxeSwingProfile(this.state.upgrades.axe_power);
-    p.swingCooldown = profile.totalDuration;
     const mode = target && target.kind === 'tree' ? 'horizontal_chop' : 'overhead_strike';
+    const profile = (mode === 'horizontal_chop' ? getFellingSwingProfile : getAxeSwingProfile)(this.state.upgrades.axe_power);
+    p.swingCooldown = profile.totalDuration;
     const impactDelay = opts.immediate ? 0 : profile.impactDelaySec;
     // 홀수 타격은 사선 내려베기, 짝수 타격은 수평 횡베기
     const aimedTree = mode === 'horizontal_chop' ? this.state.entities.trees.find((t) => t.id === target.id) : null;
