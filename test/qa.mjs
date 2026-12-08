@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=23';
+import { GameController } from '../src/game.js?v=24';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -52,9 +52,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=23';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=23';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=23';
+} from '../src/data/balance.js?v=24';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=24';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=24';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -192,15 +192,15 @@ function runQA() {
   st.player.z = tree0.z;
   lookAt(game, tree0.x, tree0.z, 1.2);
 
-  // 임팩트 프레임 지연 검증: 클릭 직후 데미지 미적용 -> 0.10s(Wind-up/Hold 중) 미적용 -> 임팩트 프레임(0.25s)에 데미지 반영
+  // 임팩트 프레임 지연 검증: 클릭 직후 데미지 미적용 -> 0.58s(Wind-up/Hold/Strike 중) 미적용 -> 임팩트 프레임(0.61s)에 데미지 반영
   game.consumeEvents();
   const firstSwingStart = game.performPrimarySwing();
   assert.equal(firstSwingStart?.pending, true, 'Primary swing schedules delayed impact frame');
   assert.equal(firstSwingStart?.mode, 'horizontal_chop', 'Standing tree triggers horizontal_chop motion');
   assert.equal(tree0.hp, 90, 'Tree HP unchanged at click t=0 before impact delay completes');
-  stepSim(game, 0.10);
+  stepSim(game, 0.58);
   assert.equal(tree0.hp, 90, 'Tree HP still unchanged during wind-up/apex hold');
-  stepSim(game, 0.16);
+  stepSim(game, 0.05);
   assert.equal(tree0.hp, 80, 'Tree HP reduced exactly on Strike impact frame (80/90)');
 
   let felled = false;
@@ -880,9 +880,26 @@ function runQA() {
     const prof = getAxeSwingProfile(lv);
     const sum = prof.windupSec + prof.apexHoldSec + prof.strikeSec + prof.recoilSec + prof.recoverySec;
     assert.ok(Math.abs(sum - prof.totalDuration) < 0.0001, `Lv ${lv} 4-phase swing segments sum to totalDuration`);
-    assert.equal(prof.apexHoldSec, 0.04, `Lv ${lv} apexHoldSec is 0.04s`);
+    assert.equal(prof.apexHoldSec, 0.06, `Lv ${lv} apexHoldSec is 0.06s`);
+    assert.equal(prof.strikeSec, 0.1, `Lv ${lv} strike stays 0.10s`);
     assert.equal(prof.hitstopSec, 0.04, `Lv ${lv} hitstopSec is 0.04s`);
   }
+
+  const swing0 = getAxeSwingProfile(0);
+  assert.equal(swing0.windupSec, 0.45);
+  assert.ok(Math.abs(swing0.recoilSec + swing0.recoverySec - 0.32) < 1e-9);
+  assert.ok(swing0.totalDuration >= 0.9 && swing0.totalDuration <= 1.0, 'Lv 0 swing is heavy');
+  for (let lv = 1; lv <= 30; lv++) {
+    assert.ok(getAxeSwingProfile(lv).totalDuration < getAxeSwingProfile(lv - 1).totalDuration, `Lv ${lv} swings faster`);
+  }
+
+  // 예비 동작 중 원목을 짊어지면 예약된 타격은 취소
+  game.performPrimarySwing();
+  assert.ok(game.state.player.pendingSwing);
+  game.state.player.carryTrunks.push({ tier: 1, species: 'pine' });
+  game._syncViewmodelState();
+  assert.equal(game.state.player.pendingSwing, null, 'Picking up a log cancels the pending swing');
+  game.resetStorage();
 
   // 타격 종류별 월드 히트스톱: 일반 < 분할 < 벌목, 플레이어 타격이 아니면 0
   const stopOf = (type, extra = {}) => getImpactHitstopSec({ type, hitstopSec: 0.04, ...extra });

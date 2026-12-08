@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=23';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=24';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -27,7 +27,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=23';
+} from './data/balance.js?v=24';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -85,6 +85,7 @@ export function createWedgeGeometry(pieceCount, radius = 0.42, height = 0.52) {
 }
 
 // 수종별 파편 색: 껍질 / 속살 / 톱밥
+const AXE_GRIP_Y = -0.075; // 왼손이 쥔 자루 하단 끝 (도끼 로컬 좌표)
 const SPECIES_CHIPS = {
   pine: [PALETTE.pineBark, PALETTE.woodInner, 0xf2d3a2],
   birch: [PALETTE.birchBark, 0xe8cf9f, 0xf6e8cc],
@@ -176,7 +177,7 @@ export class GameRenderer {
     this.swingAnim = {
       active: false,
       elapsed: 0,
-      duration: 0.44,
+      duration: getAxeSwingProfile(0).totalDuration,
       hitstopTimer: 0,
       isGlance: false,
       mode: 'overhead_strike',
@@ -199,7 +200,7 @@ export class GameRenderer {
     this._fallAxis = new THREE.Vector3();
     this._worldDt = 0;
     this.flyingFibers = []; // 막타에 끊어져 날아가는 섬유 가닥
-    // 벌목 도끼 자세: phase 'swing' | 'stuck' | 'pull' | 'release' | null
+    // 나무에 박힌 도끼: phase 'stuck' | 'pull' | 'release' | null
     this.fellAxe = { phase: null, t: 0, treeId: null, cutDeg: 0 };
     this.fellRoll = 0;
     this.stuckZoom = 0;
@@ -2017,29 +2018,25 @@ export class GameRenderer {
     this.scene.add(block);
   }
 
-  _buildGlovedArm(side, gloveMat, cuffMat, sleeveMat) {
+  /** 주먹 쥔 장갑 + 소매. 소매는 _aimArm이 매 프레임 어깨까지 늘임 */
+  _buildReachArm(side, gloveMat, cuffMat, sleeveMat) {
     const arm = new THREE.Group();
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.052, 0.24, 7), sleeveMat);
-    sleeve.rotation.x = Math.PI * 0.5;
-    sleeve.position.set(0, -0.02, 0.14);
-
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.05, 7), cuffMat);
+    const fist = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.078, 0.088), gloveMat);
+    const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.036, 0.06), gloveMat);
+    thumb.position.set(-side * 0.048, 0.012, -0.012);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.053, 0.05, 8), cuffMat);
     cuff.rotation.x = Math.PI * 0.5;
-    cuff.position.set(0, -0.01, 0.02);
-
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.072, 0.108), gloveMat);
-    palm.position.set(0, 0, -0.045);
-
-    const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.042, 0.058), gloveMat);
-    thumb.position.set(side * -0.045, 0.026, -0.035);
-    thumb.rotation.z = side * 0.35;
-
-    arm.add(sleeve, cuff, palm, thumb);
-    return arm;
+    cuff.position.z = 0.062;
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.042, 1, 8), sleeveMat);
+    sleeve.rotation.x = Math.PI * 0.5;
+    arm.add(fist, thumb, cuff, sleeve);
+    arm.visible = false;
+    this.camera.add(arm);
+    return { side, arm, sleeve };
   }
 
   /**
-   * 1인칭 오른손 도끼 + 로우폴리 장갑 낀 양손 원목/토막 운반 + 왼손 땔감 다발 뷰모델
+   * 1인칭 양손 도끼 + 오른쪽 어깨 원목/토막 운반 + 왼손 땔감 다발 뷰모델
    */
   _initFirstPersonViewmodels() {
     const gloveMat = this._matteMat(0x704e34, { roughness: 0.90 });
@@ -2053,9 +2050,9 @@ export class GameRenderer {
 
     // 1. 우측 하단 도끼 뷰모델 (날이 정면 -Z 타격 방향을 정확히 향하도록 교정)
     this.axeViewGroup = new THREE.Group();
-    this.axeBasePos = new THREE.Vector3(0.39, -0.33, -0.57);
-    this.axeViewGroup.position.copy(this.axeBasePos);
     this.axeBaseScale = 0.82;
+    this.axeDepth = 1;
+    this._axeTipArm = new THREE.Vector3(0, 0.44 - AXE_GRIP_Y, -0.15); // 쥔 손 → 날끝
     this.axeViewGroup.scale.setScalar(this.axeBaseScale);
     this.camera.add(this.axeViewGroup);
 
@@ -2076,29 +2073,10 @@ export class GameRenderer {
       emissiveIntensity: 1.45,
     });
 
-    const axeHand = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.088, 0.082), gloveMat);
-    axeHand.position.set(0, 0.02, 0.01);
-    const axeCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.045, 7), cuffMat);
-    axeCuff.position.set(0, -0.04, 0.02);
-    this.axeViewGroup.add(axeHand, axeCuff);
-    this.axeSingleHand = [axeHand, axeCuff];
-
-    // 모탕 작업용 양손 그립: 손은 자루를 쥐고, 소매는 매 프레임 화면 아래 어깨까지 늘임
-    this.workArms = [-1, 1].map((side) => {
-      const arm = new THREE.Group();
-      const fist = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.078, 0.088), gloveMat);
-      const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.036, 0.06), gloveMat);
-      thumb.position.set(-side * 0.048, 0.012, -0.012);
-      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.053, 0.05, 8), cuffMat);
-      cuff.rotation.x = Math.PI * 0.5;
-      cuff.position.z = 0.062;
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.042, 1, 8), sleeveMat);
-      sleeve.rotation.x = Math.PI * 0.5;
-      arm.add(fist, thumb, cuff, sleeve);
-      arm.visible = false;
-      this.camera.add(arm);
-      return { side, arm, sleeve };
-    });
+    // 양손 그립 (도끼·모탕 작업 공용)과 어깨 운반용 양손
+    this.workArms = [-1, 1].map((side) => this._buildReachArm(side, gloveMat, cuffMat, sleeveMat));
+    this.carryArms = [-1, 1].map((side) => this._buildReachArm(side, gloveMat, cuffMat, sleeveMat));
+    this.leftGrip = 1; // 왼손이 자루를 잡은 정도 (땔감을 안고 있으면 0)
 
     // GLB 로드 전 폴백용 프로시저럴 도끼 그룹
     this.proceduralAxeGroup = new THREE.Group();
@@ -2137,51 +2115,52 @@ export class GameRenderer {
     this.axeViewGroup.add(this.axeGlbContainer);
     this._loadAxeGlbModels();
 
-    // 2. 장갑 낀 양손 원목 껴안기 전용 뷰모델 (carry_log — 화면 하단 중앙~우측에 가로/비스듬히 안은 포즈)
-    this.trunkViewGroup = new THREE.Group();
-    this.trunkCarryBasePos = new THREE.Vector3(0.08, -0.27, -0.58);
-    this.trunkViewGroup.position.copy(this.trunkCarryBasePos);
-    this.trunkViewGroup.rotation.set(0.12, 0.24, -0.14);
-    this.trunkViewGroup.scale.setScalar(0.78);
-    this.carryTrunkMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.14, 0.96, 10),
-      [
-        this._matteMat(PALETTE.pineBark, { roughness: 0.92 }),
-        this._matteMat(PALETTE.woodInner, { roughness: 0.86 }),
-        this._matteMat(PALETTE.woodInner, { roughness: 0.86 }),
-      ]
-    );
-    this.carryTrunkMesh.rotation.z = Math.PI * 0.5;
+    // 2. 오른쪽 어깨에 짊어진 원목/토막 (최대 3개 + 밧줄 + 개수 꼬리표)
     const ropeMat = this._matteMat(0x9c7b52, { roughness: 0.92 });
-
-    const trunkLeftArm = this._buildGlovedArm(-1, gloveMat, cuffMat, sleeveMat);
-    trunkLeftArm.position.set(-0.27, 0.04, 0.11);
-    trunkLeftArm.rotation.set(0.18, -0.26, 0.22);
-
-    const trunkRightArm = this._buildGlovedArm(1, gloveMat, cuffMat, sleeveMat);
-    trunkRightArm.position.set(0.25, 0.01, 0.10);
-    trunkRightArm.rotation.set(0.14, 0.28, -0.22);
-
-    this.trunkRopeMesh = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.02, 6, 12), ropeMat);
-    this.trunkRopeMesh.rotation.y = Math.PI * 0.5;
-    this.trunkRopeMesh.visible = false;
-    this.sledRunnerGroup = new THREE.Group();
-    const runnerL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.82), this.axeSteelMat);
-    runnerL.position.set(-0.18, -0.16, 0);
-    runnerL.rotation.y = Math.PI * 0.5;
-    const runnerR = runnerL.clone();
-    runnerR.position.set(0.18, -0.16, 0);
-    this.sledRunnerGroup.add(runnerL, runnerR);
-    this.sledRunnerGroup.visible = false;
-    this.trunkViewGroup.add(
-      this.carryTrunkMesh,
-      trunkLeftArm,
-      trunkRightArm,
-      this.trunkRopeMesh,
-      this.sledRunnerGroup
+    this.shoulderLoad = new THREE.Group();
+    this.shoulderLoad.visible = false;
+    this.shoulderLift = 0;
+    this.shoulderKey = '';
+    const shoulder = BALANCE.carry.shoulder;
+    const innerMat = this._matteMat(PALETTE.woodInner, { roughness: 0.86 });
+    const logGeom = new THREE.CylinderGeometry(shoulder.logRadius * 0.94, shoulder.logRadius, 1, 10);
+    this.shoulderLogs = Array.from({ length: shoulder.maxVisibleLogs }, () => {
+      const log = new THREE.Mesh(logGeom, [innerMat, innerMat, innerMat]);
+      log.rotation.x = -Math.PI * 0.5;
+      this.shoulderLoad.add(log);
+      return log;
+    });
+    // 적재 개수별로 통나무 바깥을 감싸는 밧줄
+    this.shoulderRopes = [1, 2, 3].map((count) => {
+      const spots = this._getShoulderSlots(count);
+      const points = [];
+      for (let i = 0; i < 36; i++) {
+        const a = (i / 36) * Math.PI * 2;
+        const nx = Math.cos(a);
+        const ny = Math.sin(a);
+        const [cx, cy] = spots.reduce((best, s) => (s[0] * nx + s[1] * ny > best[0] * nx + best[1] * ny ? s : best));
+        points.push(new THREE.Vector3(cx + nx * (shoulder.logRadius + 0.006), cy + ny * (shoulder.logRadius + 0.006), 0));
+      }
+      const geom = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true, 'centripetal'), 72, 0.011, 5, true);
+      const bind = new THREE.Group();
+      for (const z of [0, 0.028]) {
+        const rope = new THREE.Mesh(geom, ropeMat);
+        rope.position.z = z;
+        bind.add(rope);
+      }
+      this.shoulderLoad.add(bind);
+      return bind;
+    });
+    const tagCanvas = document.createElement('canvas');
+    tagCanvas.width = 128;
+    tagCanvas.height = 80;
+    this.shoulderTag = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.115, 0.072),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(tagCanvas), fog: false })
     );
-    this.trunkViewGroup.visible = false;
-    this.camera.add(this.trunkViewGroup);
+    this.shoulderTag.material.map.colorSpace = THREE.SRGBColorSpace;
+    this.shoulderLoad.add(this.shoulderTag);
+    this.camera.add(this.shoulderLoad);
 
     // 3. 좌측 팔 땔감 다발 뷰모델 (carry_wood — 최대 6조각 시각적 누적 + haul_capacity 밧줄 진화)
     this.bundleViewGroup = new THREE.Group();
@@ -2215,34 +2194,6 @@ export class GameRenderer {
     this.bundleViewGroup.visible = false;
     this.camera.add(this.bundleViewGroup);
 
-    // 4. 로우폴리 겨울 장갑 낀 양손 토막 감싸 안기 전용 뷰모델 (carry_log — 도끼 숨김)
-    this.roundViewGroup = new THREE.Group();
-    this.roundCarryBasePos = new THREE.Vector3(0.0, -0.29, -0.52);
-    this.roundViewGroup.position.copy(this.roundCarryBasePos);
-    this.roundViewGroup.rotation.set(0.16, 0.0, 0.0);
-    this.roundViewGroup.scale.setScalar(0.84);
-    this.carryRoundMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.15, 0.15, 0.25, 10),
-      [
-        this._matteMat(PALETTE.pineBark, { roughness: 0.92 }),
-        this._matteMat(PALETTE.woodInner, { roughness: 0.86 }),
-        this._matteMat(PALETTE.woodInner, { roughness: 0.86 }),
-      ]
-    );
-    const roundLeftArm = this._buildGlovedArm(-1, gloveMat, cuffMat, sleeveMat);
-    roundLeftArm.position.set(-0.18, 0.02, 0.09);
-    roundLeftArm.rotation.set(0.14, -0.38, 0.20);
-
-    const roundRightArm = this._buildGlovedArm(1, gloveMat, cuffMat, sleeveMat);
-    roundRightArm.position.set(0.18, 0.02, 0.09);
-    roundRightArm.rotation.set(0.14, 0.38, -0.20);
-
-    this.roundRopeMesh = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.018, 6, 12), ropeMat);
-    this.roundRopeMesh.rotation.x = Math.PI * 0.5;
-    this.roundRopeMesh.visible = false;
-    this.roundViewGroup.add(this.carryRoundMesh, roundLeftArm, roundRightArm, this.roundRopeMesh);
-    this.roundViewGroup.visible = false;
-    this.camera.add(this.roundViewGroup);
   }
 
   _loadAxeGlbModels() {
@@ -3960,7 +3911,7 @@ export class GameRenderer {
       this.swingAnim.profile = prof;
       this.swingAnim.mode = ev.mode || 'overhead_strike';
       this.fellAxe = {
-        phase: this.swingAnim.mode === 'horizontal_chop' || ev.cut ? 'swing' : null,
+        phase: null,
         cut: ev.cut || null,
         t: 0,
         treeId: ev.treeId ?? null,
@@ -4543,51 +4494,120 @@ export class GameRenderer {
   }
 
   /**
-   * 서 있는 나무 벌목 자세: 오른쪽 → 실제 홈 위치로 휘둘러 박고, 박힘/비틀어 뽑기까지 처리.
-   * 날끝이 항상 나무의 홈을 따라가므로 박힌 동안 고개를 돌려도 도끼는 나무에 남아 있음
+   * 손 위치(grip)와 겨눌 방향으로 도끼 자세를 만듦. 손은 고정하고 각도만 바꿔 날끝이 target을 향한 시선 위에 오게 함.
+   * depth는 카메라 기준 확대율: 화면에 보이는 모습은 그대로 두고 날끝만 실제 대상에 박히게 함
    */
-  _poseFellingAxe(dt, bobX, bobY) {
-    const fell = this.fellAxe;
-    const stick = BALANCE.chop.felling.stick;
-    const toRad = Math.PI / 180;
-    const rest = this._axeRestPose(bobX, bobY);
+  _aimGripPose(gripSpec, target, bladeHint, maxReach) {
+    const arm = this._axeTipArm;
+    const len = arm.length() * this.axeBaseScale;
+    const ray = target.clone().normalize();
+    const grip = new THREE.Vector3(gripSpec.x, gripSpec.y, gripSpec.z);
+    // 겨눌 곳이 자루 길이 밖이면(박힌 채 고개를 돌린 경우 등) 손이 따라감
+    const along = grip.dot(ray);
+    const off = grip.clone().addScaledVector(ray, -along);
+    const side = Math.min(off.length(), len * 0.86);
+    off.setLength(side);
+    grip.copy(off).addScaledVector(ray, along);
+    const tip = ray.multiplyScalar(along + Math.sqrt(len * len - side * side));
 
-    // 홈 앞면의 카메라 좌표 (나무가 없거나 시야 밖이면 화면 중앙 좌측)
-    const tip = new THREE.Vector3(-0.06, -0.2, -0.95);
+    const d = tip.clone().sub(grip).normalize();
+    const b = bladeHint.clone().addScaledVector(d, -bladeHint.dot(d)).normalize();
+    const phi = Math.atan2(-arm.z, arm.y);
+    const y = d.clone().multiplyScalar(Math.cos(phi)).addScaledVector(b, -Math.sin(phi));
+    const z = d.multiplyScalar(-Math.sin(phi)).addScaledVector(b, -Math.cos(phi));
+    const x = new THREE.Vector3().crossVectors(y, z);
+    return {
+      grip,
+      quat: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)),
+      depth: Math.max(0.8, Math.min(maxReach, target.length()) / tip.length()),
+    };
+  }
+
+  /** pivot을 중심으로 자세 전체를 axis축으로 회전 (pivot이 없으면 쥔 손을 중심으로) */
+  _turnGripPose(pose, axis, deg, pivot = null) {
+    const q = new THREE.Quaternion().setFromAxisAngle(axis, (deg * Math.PI) / 180);
+    pose.quat.premultiply(q);
+    if (pivot) pose.grip.sub(pivot).applyQuaternion(q).add(pivot);
+    return pose;
+  }
+
+  _setGripPose(a, b = a, u = 0, depth = 1) {
+    const scale = this.axeBaseScale * depth;
+    const { quaternion, position } = this.axeViewGroup;
+    quaternion.slerpQuaternions(a.quat, b.quat, u);
+    position.set(0, -AXE_GRIP_Y, 0).multiplyScalar(scale).applyQuaternion(quaternion);
+    position.addScaledVector(a.grip, (1 - u) * depth).addScaledVector(b.grip, u * depth);
+    this.axeViewGroup.scale.setScalar(scale);
+    this.axeDepth = depth;
+  }
+
+  _axeRestPose(bobX, bobY) {
+    return {
+      grip: new THREE.Vector3(0.2 + bobX, -0.36 + bobY, -0.6),
+      quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.1, 0.42, -0.3)),
+    };
+  }
+
+  /** 4구간 스윙에서 지금 어디인지: lift(감기) → strike(0~1) → bite(박힘) → back(회수) */
+  _getSwingPhase() {
+    const { elapsed, hitstopTimer, profile, duration } = this.swingAnim;
+    const strikeStart = profile.windupSec + profile.apexHoldSec;
+    const strikeEnd = strikeStart + profile.strikeSec;
+    const recoilEnd = strikeEnd + profile.recoilSec;
+    if (hitstopTimer > 0) return { name: 'bite', u: 0 };
+    if (elapsed < strikeStart) return { name: 'lift', u: Math.min(1, elapsed / profile.windupSec) };
+    if (elapsed < strikeEnd) return { name: 'strike', u: (elapsed - strikeStart) / profile.strikeSec };
+    if (elapsed < recoilEnd) return { name: 'bite', u: (elapsed - strikeEnd) / profile.recoilSec };
+    return { name: 'back', u: Math.min(1, (elapsed - recoilEnd) / Math.max(0.01, duration - recoilEnd)) };
+  }
+
+  _poseHandAxe(dt, bobX, bobY) {
+    const rest = this._axeRestPose(bobX, bobY);
+    const { phase } = this.fellAxe;
+    const inTree = phase === 'stuck' || phase === 'pull' || phase === 'release';
+    if (!inTree && !this.swingAnim.active) {
+      this._setGripPose(rest);
+      return;
+    }
+    this.camera.updateMatrixWorld();
+    if (inTree || this.swingAnim.mode === 'horizontal_chop') this._poseFellingAxe(dt, rest);
+    else this._poseOverheadAxe(rest);
+  }
+
+  /**
+   * 서 있는 나무 횡베기: 오른쪽 어깨·허리 축(arc.pivot)에 묶인 채 오른쪽 → 왼쪽 원호로 훑고 지나감.
+   * 홀수 타격은 원호를 사선으로 기울이고, 박힌 동안에는 날끝이 나무의 홈에 남아 있음
+   */
+  _poseFellingAxe(dt, rest) {
+    const fell = this.fellAxe;
+    const { arc } = BALANCE.chop.swing;
+    const { stick } = BALANCE.chop.felling;
+    const toRad = Math.PI / 180;
+
+    const target = new THREE.Vector3(-0.06, -0.2, -0.95);
     const tree = this.game.state.entities.trees.find((t) => t.id === fell.treeId);
     const mesh = tree && this.treeMeshMap.get(tree.id);
     if (mesh) {
       const p = this.game.state.player;
       const dir = Math.atan2(tree.z - p.z, tree.x - p.x);
       const face = mesh.userData.trunkR * 0.72;
-      this.camera.updateMatrixWorld();
       const local = this.camera.worldToLocal(new THREE.Vector3(
         tree.x - Math.cos(dir) * face,
         mesh.position.y + getTreeNotchY(tree) + 0.03,
         tree.z - Math.sin(dir) * face
       ));
-      if (local.z < -0.35) tip.copy(local);
+      if (local.z < -0.35) target.copy(local);
     }
-    tip.clampLength(0, 2);
-    // 날은 실제 나무 속에 박히되, 화면에서는 손에 든 크기로 보이도록 거리만큼 확대
-    const reachScale = Math.max(1, tip.length() / 0.78);
 
-    const cutRad = (fell.phase === 'swing' ? fell.cutDeg : stick.angleDeg) * toRad;
-    const lift = Math.sin(cutRad);
-    const travel = new THREE.Vector3(-Math.cos(cutRad), -lift, 0);
-    const impact = this._axePose(
-      tip,
-      new THREE.Vector3(-0.72, 0.38 - lift * 0.4, -0.42),
-      travel.multiplyScalar(0.55).add(tip.clone().normalize()),
-      this.axeBaseScale * reachScale
-    );
-    const set = (a, b, u) => this._blendAxePose(a, b, u);
+    const cutRad = fell.cutDeg * toRad;
+    const travel = new THREE.Vector3(-Math.cos(cutRad), -Math.sin(cutRad), 0);
+    const impact = this._aimGripPose(arc.grip, target, travel.addScaledVector(target.clone().normalize(), 0.45), 2);
     const smooth = (u) => u * u * (3 - 2 * u);
     fell.t += dt;
 
     if (fell.phase === 'stuck') {
-      impact.pos.x += Math.sin(fell.t * 90) * 0.012 * Math.max(0, 1 - fell.t / 0.18);
-      set(impact, rest, 0);
+      impact.grip.x += Math.sin(fell.t * 90) * 0.012 * Math.max(0, 1 - fell.t / 0.18);
+      this._setGripPose(impact, impact, 0, impact.depth);
       return;
     }
     if (fell.phase === 'pull' || fell.phase === 'release') {
@@ -4597,69 +4617,94 @@ export class GameRenderer {
       if (u < twistPart) {
         const twist = Math.sin((u / twistPart) * Math.PI * 2) * stick.twistDeg * toRad;
         impact.quat.multiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, twist));
-        set(impact, rest, 0);
+        this._setGripPose(impact, impact, 0, impact.depth);
       } else {
-        const k = (u - twistPart) / (1 - twistPart);
-        set(impact, rest, smooth(k));
-        if (isPull) this.axeViewGroup.position.z += Math.sin(k * Math.PI) * 0.12;
+        const k = smooth((u - twistPart) / (1 - twistPart));
+        this._setGripPose(impact, rest, k, impact.depth + (1 - impact.depth) * k);
       }
       if (u >= 1) fell.phase = null;
       return;
     }
 
-    // 예비 동작: 사선 베기는 오른쪽 어깨 위, 수평 베기는 오른쪽 옆
-    const windup = this._axePose(
-      new THREE.Vector3(0.62, -0.12 + lift * 0.8, -0.72),
-      new THREE.Vector3(0.75, 0.22 + lift * 1.3, -0.35),
-      new THREE.Vector3(-0.45, -lift * 0.8, -0.9)
+    const pivot = new THREE.Vector3(arc.pivot.x, arc.pivot.y, arc.pivot.z);
+    const axis = new THREE.Vector3(-Math.sin(cutRad), Math.cos(cutRad), 0);
+    const liftRad = cutRad + arc.wristLiftDeg * toRad;
+    const wristAxis = new THREE.Vector3(-Math.sin(liftRad), Math.cos(liftRad), 0);
+    const riseRad = cutRad * 0.3 - arc.followRiseDeg * toRad;
+    const followAxis = new THREE.Vector3(-Math.sin(riseRad), Math.cos(riseRad), 0);
+    // 감은 정도: 몸통이 먼저 돌고 손목이 채찍처럼 뒤따름
+    const pose = (body, wrist) => this._turnGripPose(
+      this._turnGripPose({ grip: impact.grip.clone(), quat: impact.quat.clone() }, wristAxis, -arc.wristDeg * wrist),
+      axis, -arc.bodyDeg * body, pivot
     );
-    this._playAxeSwing(rest, windup, impact);
+    const follow = (k) => this._turnGripPose(
+      { grip: impact.grip.clone(), quat: impact.quat.clone() }, followAxis, arc.followDeg * k, pivot
+    );
+    const { name, u } = this._getSwingPhase();
+    if (name === 'lift') {
+      this._setGripPose(rest, pose(1, 1), smooth(u));
+    } else if (name === 'strike') {
+      this._setGripPose(pose(1 - Math.pow(u, 1.4), 1 - Math.pow(u, 2.2)), undefined, 0, 1 + (impact.depth - 1) * u);
+    } else if (name === 'bite') {
+      // 앞 절반은 박힌 채 버티고, 뒤 절반에 왼쪽으로 훑고 빠져나감
+      const k = smooth(Math.max(0, (u - 0.45) / 0.55));
+      impact.grip.x += Math.sin(this.swingAnim.hitstopTimer * 140) * 0.006;
+      this._setGripPose(follow(k), undefined, 0, impact.depth + (1 - impact.depth) * k);
+    } else {
+      this._setGripPose(follow(1), rest, smooth(u));
+    }
   }
 
   /**
-   * 원목 토막내기 자세: 날끝을 실제 절단선에 꽂고, 날은 항상 절단 링과 같은 면(원목 축과 수직)에 맞춤.
-   * cleave·straight는 수직으로, vcut은 좌우 45도로 기울여 교차
+   * 내려찍기 (원목·그루터기·바위·허공): 두 손이 쥔 자루 끝을 중심으로만 회전 (앞으로 뻗지 않음).
+   * 어깨 뒤로 들어 올렸다가 위에서 아래로 꽂고, 사선 V-컷은 회전면을 좌우로 기울임
    */
-  _poseBuckingAxe(bobX, bobY) {
+  _poseOverheadAxe(rest) {
     const { cut } = this.fellAxe;
-    const rest = this._axeRestPose(bobX, bobY);
-    this.camera.updateMatrixWorld();
+    const spec = BALANCE.chop.swing.overhead;
     const toCam = this.camera.quaternion.clone().invert();
-    const down = new THREE.Vector3(0, -1, 0).applyQuaternion(toCam);
-    const axis = new THREE.Vector3(Math.cos(cut.logYaw), 0, Math.sin(cut.logYaw)).applyQuaternion(toCam);
-    if (axis.x < 0) axis.negate();
-
-    const bite = cut.motion === 'cleave' ? 0.24 : 0.06 + cut.damageRatio * 0.2;
-    const tip = this.camera.worldToLocal(new THREE.Vector3(cut.x, cut.y - bite, cut.z));
-    if (tip.z > -0.35) tip.set(0, -0.3, -1);
-    tip.clampLength(0, 2.4);
-
-    // 자루: 옆에서 치면 몸 쪽으로, 원목과 나란히 서면 오른손 쪽으로
-    const handle = new THREE.Vector3(-Math.sin(cut.logYaw), 0, Math.cos(cut.logYaw)).applyQuaternion(toCam);
-    const isBeside = Math.abs(handle.z) > 0.45;
-    if (isBeside ? handle.z > 0 : handle.x > 0) handle.negate();
-    handle.addScaledVector(tip.clone().normalize(), isBeside ? 0.35 : 1.1);
-    if (isBeside) handle.addScaledVector(down, 0.1).addScaledVector(axis, -0.35);
-    else handle.y += 0.5; // 손은 화면 오른쪽 아래로
-    const tilt = Math.tan((BALANCE.chop.bucking.cutTiltDeg * Math.PI) / 180) * cut.side;
-    const impact = this._axePose(
-      tip,
-      handle,
-      down.clone().addScaledVector(axis, tilt),
-      this.axeBaseScale * Math.max(1, tip.length() / 0.85)
-    );
-    const windup = cut.side
-      ? this._axePose(
-          new THREE.Vector3(-cut.side * 0.5, 0.3, -0.78),
-          new THREE.Vector3(-cut.side * 0.55, 0.8, -0.1),
-          new THREE.Vector3(cut.side * 0.5, -0.1, -1)
-        )
-      : this._axePose(
-          new THREE.Vector3(0.06, cut.motion === 'cleave' ? 0.52 : 0.4, -0.72),
-          new THREE.Vector3(0.04, 1, cut.motion === 'cleave' ? 0.35 : 0.1),
-          new THREE.Vector3(0, 0.1, -1)
-        );
-    this._playAxeSwing(rest, windup, impact);
+    const blade = new THREE.Vector3(0, -1, 0).applyQuaternion(toCam);
+    const target = new THREE.Vector3(-0.02, -0.1, -0.85);
+    const grip = new THREE.Vector3(spec.grip.x, spec.grip.y, spec.grip.z);
+    let lean = 0; // 정점에서 자루가 기우는 각도 (rotZ, 사선 V-컷은 ±35도)
+    if (cut) {
+      const logAxis = new THREE.Vector3(Math.cos(cut.logYaw), 0, Math.sin(cut.logYaw)).applyQuaternion(toCam);
+      if (logAxis.x < 0) logAxis.negate();
+      const bite = cut.motion === 'cleave' ? 0.24 : 0.06 + cut.damageRatio * 0.2;
+      const local = this.camera.worldToLocal(new THREE.Vector3(cut.x, cut.y - bite, cut.z));
+      if (local.z < -0.35) target.copy(local);
+      blade.addScaledVector(logAxis, Math.tan((BALANCE.chop.bucking.cutTiltDeg * Math.PI) / 180) * cut.side);
+      const along = 1 - Math.min(1, logAxis.x / 0.7);
+      grip.lerp(new THREE.Vector3(spec.alongLogGrip.x, spec.alongLogGrip.y, spec.alongLogGrip.z), along);
+      lean = BALANCE.chop.bucking.cutTiltDeg * cut.side - spec.alongLogLeanDeg * along;
+    }
+    const impact = this._aimGripPose(grip, target, blade, 2.4);
+    const toRad = Math.PI / 180;
+    const apex = {
+      grip: impact.grip.clone().add(new THREE.Vector3(0, spec.raiseM, 0)),
+      quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(spec.leanBackDeg * toRad, 0, lean * toRad, 'ZXY')),
+    };
+    // 뽑을 때는 자루와 날이 이루는 면 안에서만 젖힘
+    const hinge = new THREE.Vector3(1, 0, 0).applyQuaternion(impact.quat);
+    const pried = (deg) => this._turnGripPose({ grip: impact.grip.clone(), quat: impact.quat.clone() }, hinge, deg);
+    const smooth = (u) => u * u * (3 - 2 * u);
+    const { name, u } = this._getSwingPhase();
+    if (name === 'lift') {
+      this._setGripPose(rest, apex, smooth(u));
+    } else if (name === 'strike') {
+      this._setGripPose(apex, impact, Math.pow(u, 1.8), 1 + (impact.depth - 1) * u);
+    } else {
+      const { hitstopTimer } = this.swingAnim;
+      const jitter = hitstopTimer > 0 ? Math.sin(hitstopTimer * 140) * 0.8 : 0;
+      if (name === 'bite') {
+        // 박힌 채 버티다 자루를 젖혀 뽑음
+        const pry = smooth(Math.max(0, (u - 0.5) / 0.5));
+        this._setGripPose(pried(spec.pryDeg * pry + jitter), undefined, 0, impact.depth);
+      } else {
+        const k = smooth(u);
+        this._setGripPose(pried(spec.pryDeg), rest, k, impact.depth + (1 - impact.depth) * k);
+      }
+    }
   }
 
   /** 작업 모드 강타의 임팩트 프레임: 도끼 자세 고정 + 판정별 파편·섬광·카메라 */
@@ -4862,39 +4907,140 @@ export class GameRenderer {
     this.workLift = 0;
   }
 
-  /** 두 손을 자루에 붙이고 소매를 화면 아래 어깨 쪽으로 늘임 */
-  _syncWorkArms(visible) {
-    for (const mesh of this.axeSingleHand) mesh.visible = !visible;
-    const s = this.axeViewGroup.scale.x;
+  /** 팔을 hand 위치에 놓고 소매를 shoulder까지 늘임. 주먹은 grasp 방향 막대를 감아쥠 */
+  _aimArm({ arm, sleeve }, hand, shoulder, grasp, scale) {
+    arm.position.copy(hand);
+    const z = shoulder.clone().sub(hand);
+    const len = z.length();
+    z.divideScalar(len);
+    const x = new THREE.Vector3().crossVectors(grasp, z).normalize();
+    const y = new THREE.Vector3().crossVectors(z, x);
+    arm.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+    arm.scale.setScalar(scale);
+    const sleeveLen = len / scale - 0.08;
+    sleeve.scale.y = sleeveLen;
+    sleeve.position.z = 0.08 + sleeveLen * 0.5;
+  }
+
+  /** 두 손을 자루에 붙임. 왼손이 자루 끝, 오른손이 그 위. 땔감을 안고 쉴 때는 왼손을 뗌 */
+  _syncAxeArms(visible, isBlockWork, leftBusy, dt) {
+    const leftTarget = leftBusy && !isBlockWork ? 0 : 1;
+    this.leftGrip += (leftTarget - this.leftGrip) * Math.min(1, dt * 18);
     this.axeViewGroup.updateMatrix();
-    for (const { side, arm, sleeve } of this.workArms) {
-      arm.visible = visible;
-      if (!visible) continue;
-      // 왼손이 자루 끝, 오른손이 그 위
-      arm.position.set(0, side < 0 ? -0.075 : 0.045, 0.004).applyMatrix4(this.axeViewGroup.matrix);
-      const raised = Math.max(0, arm.position.y + 0.35);
+    const grasp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.axeViewGroup.quaternion);
+    const depth = isBlockWork ? 1 : this.axeDepth;
+    for (const reach of this.workArms) {
+      const { side, arm } = reach;
+      arm.visible = visible && (side > 0 || isBlockWork || this.leftGrip > 0.05);
+      if (!arm.visible) continue;
+      const gripY = side < 0 ? AXE_GRIP_Y : (isBlockWork ? 0.045 : 0.075);
+      // 도끼만 대상 깊이까지 확대되고 팔은 손 거리에 남아, 내려다봐도 소매가 땅에 묻히지 않음
+      const hand = new THREE.Vector3(0, gripY, 0.004).applyMatrix4(this.axeViewGroup.matrix).divideScalar(depth);
+      const raised = Math.max(0, hand.y + 0.35);
       const shoulder = new THREE.Vector3(side * (0.36 + raised * 0.75), -0.82, -0.16);
-      const z = shoulder.sub(arm.position);
-      const len = z.length();
-      z.divideScalar(len);
-      // 주먹은 자루를 축으로 감아쥠
-      const y = new THREE.Vector3(0, 1, 0).applyQuaternion(this.axeViewGroup.quaternion);
-      const x = new THREE.Vector3().crossVectors(y, z).normalize();
-      y.crossVectors(z, x);
-      arm.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-      arm.scale.setScalar(s);
-      const sleeveLen = len / s - 0.08;
-      sleeve.scale.y = sleeveLen;
-      sleeve.position.z = 0.08 + sleeveLen * 0.5;
+      if (side < 0 && !isBlockWork) hand.lerp(shoulder, (1 - this.leftGrip) * 0.6);
+      this._aimArm(reach, hand, shoulder, grasp, this.axeViewGroup.scale.x / depth);
     }
   }
 
-  _axeRestPose(bobX, bobY) {
-    return {
-      pos: this.axeBasePos.clone().add(new THREE.Vector3(bobX, bobY, 0)),
-      quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.03, 0.26, 0.14)),
-      scale: this.axeBaseScale,
-    };
+  /** 어깨 위 통나무 단면 배치 [x, y]: 1개 / 나란히 2개 / 아래 2 + 위 1 */
+  _getShoulderSlots(count) {
+    const r = BALANCE.carry.shoulder.logRadius;
+    if (count <= 1) return [[0, 0]];
+    const low = [[0, 0], [r * 2, 0]];
+    return count === 2 ? low : [...low, [r, r * Math.sqrt(3)]];
+  }
+
+  /** 오른쪽 어깨에 원목/토막을 짊어지고 양손으로 받친 자세 */
+  _syncShoulderLoad(visible, dt) {
+    const spec = BALANCE.carry.shoulder;
+    const p = this.game.state.player;
+    const isTrunk = p.carryTrunks.length > 0;
+    const items = isTrunk ? p.carryTrunks : (p.carryRounds || []);
+    const shown = Math.min(spec.maxVisibleLogs, items.length);
+    const group = this.shoulderLoad;
+    group.visible = visible && shown > 0;
+    for (const { arm } of this.carryArms) arm.visible = group.visible;
+    if (!group.visible) {
+      this.shoulderLift = 0;
+      this.shoulderKey = '';
+      return;
+    }
+
+    const haulLv = this.game.state.upgrades.haul_capacity || 0;
+    const key = `${isTrunk}:${items.length}`;
+    if (key !== this.shoulderKey) {
+      // 하나 더 얹을 때도 어깨가 한 번 눌렸다 올라옴
+      if (this.shoulderKey) this.shoulderLift = Math.min(this.shoulderLift, 0.6);
+      this.shoulderKey = key;
+      if (items.length > spec.maxVisibleLogs) this._drawShoulderTag(items.length);
+    }
+    const slots = this._getShoulderSlots(shown);
+    this.shoulderLogs.forEach((log, i) => {
+      log.visible = i < shown;
+      if (!log.visible) return;
+      const item = items[i];
+      const length = isTrunk
+        ? (spec.logVisualLength * (item.length || TRUNK_LENGTH)) / TRUNK_LENGTH
+        : spec.roundVisualLength;
+      const front = [0, 0.05, 0.025][i];
+      log.material[0] = this._getBarkMaterial(item);
+      log.scale.y = length;
+      log.position.set(slots[i][0], slots[i][1], front + length * 0.5);
+    });
+    this.shoulderRopes.forEach((rope, i) => {
+      rope.visible = i + 1 === shown && (shown > 1 || haulLv >= spec.bindHaulLevel);
+      rope.position.z = isTrunk ? 0.1 : 0.14;
+    });
+    this.shoulderTag.visible = items.length > spec.maxVisibleLogs;
+
+    // 느린 호흡 + 발을 디딜 때마다 짐이 한 박자 눌리는 흔들림
+    this.shoulderLift = Math.min(1, this.shoulderLift + dt / spec.liftSec);
+    const drop = Math.pow(1 - this.shoulderLift, 2);
+    const walk = p.onGround ? Math.min(1, Math.hypot(p.vx, p.vz) / 3) : 0;
+    const breath = Math.sin(this.game.state.elapsedSec * Math.PI * 2 * spec.breathHz) * spec.breathM;
+    const sway = Math.sin(this.walkBobPhase);
+    const step = Math.pow(Math.abs(Math.cos(this.walkBobPhase)), 3);
+    group.position.set(
+      spec.x + sway * spec.swayM * walk,
+      spec.y + breath - step * spec.stepDropM * walk - drop * 0.3,
+      spec.frontZ
+    );
+    group.rotation.set(0.07 + breath + drop * 0.35, 0.1, ((-sway * walk * spec.rollDeg) * Math.PI) / 180);
+    if (shown === spec.maxVisibleLogs) {
+      // 삼각 묶음은 위 통나무가 시야를 가리지 않게 조금 낮고 바깥쪽으로
+      group.position.x += 0.02;
+      group.position.y -= 0.05;
+    }
+    group.updateMatrix();
+    this.shoulderTag.position.set(-0.045, 0.15, 0.15);
+    this.shoulderTag.quaternion.copy(group.quaternion).invert();
+
+    // 오른손은 앞쪽 끝을 아래에서, 왼손은 몸 앞을 가로질러 안쪽 옆면을 받침
+    const r = spec.logRadius;
+    const along = new THREE.Vector3(0, 0, 1).applyQuaternion(group.quaternion);
+    for (const reach of this.carryArms) {
+      const isLeft = reach.side < 0;
+      const hand = new THREE.Vector3(isLeft ? -r * 1.05 : -r * 0.75, isLeft ? r * 0.05 : -r * 0.8, isLeft ? 0.29 : 0.02).applyMatrix4(group.matrix);
+      const shoulder = isLeft ? new THREE.Vector3(-0.3, -0.72, -0.14) : new THREE.Vector3(0.42, -0.86, -0.2);
+      this._aimArm(reach, hand, shoulder, along, 0.86);
+    }
+  }
+
+  /** 4개 이상 짊어졌을 때 묶음 앞에 매단 나무 꼬리표 */
+  _drawShoulderTag(count) {
+    const { map } = this.shoulderTag.material;
+    const ctx = map.image.getContext('2d');
+    ctx.fillStyle = '#4a3220';
+    ctx.fillRect(0, 0, 128, 80);
+    ctx.fillStyle = '#e6c795';
+    ctx.fillRect(6, 6, 116, 68);
+    ctx.fillStyle = '#3a2412';
+    ctx.font = '900 52px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`×${count}`, 64, 43);
+    map.needsUpdate = true;
   }
 
   _blendAxePose(a, b, u) {
@@ -4903,42 +5049,18 @@ export class GameRenderer {
     this.axeViewGroup.scale.setScalar(a.scale + (b.scale - a.scale) * u);
   }
 
-  /** 대기 -> 예비 동작 -> 임팩트 -> 잠깐 박힘 -> 복귀 */
-  _playAxeSwing(rest, windup, impact) {
-    const { active, elapsed, hitstopTimer, profile, duration } = this.swingAnim;
-    if (!active) {
-      this.fellAxe.phase = null;
-      this._blendAxePose(rest, rest, 0);
-      return;
-    }
-    const strikeStart = profile.windupSec + profile.apexHoldSec;
-    const strikeEnd = strikeStart + profile.strikeSec;
-    const recoilEnd = strikeEnd + profile.recoilSec;
-    if (hitstopTimer > 0) {
-      impact.pos.x += Math.sin(hitstopTimer * 140) * 0.006;
-      this._blendAxePose(impact, rest, 0);
-    } else if (elapsed < strikeStart) {
-      const u = Math.min(1, elapsed / Math.max(0.01, profile.windupSec));
-      this._blendAxePose(rest, windup, 1 - Math.pow(1 - u, 3));
-    } else if (elapsed < strikeEnd) {
-      const u = (elapsed - strikeStart) / Math.max(0.01, profile.strikeSec);
-      this._blendAxePose(windup, impact, u * u);
-    } else {
-      // 잠깐 박힌 채 버틴 뒤 뽑아서 복귀
-      const u = Math.min(1, Math.max(0, (elapsed - recoilEnd) / Math.max(0.01, duration - recoilEnd)));
-      this._blendAxePose(impact, rest, u * u * (3 - 2 * u));
-    }
-  }
-
   syncCameraAndViewmodels(dt) {
     const p = this.game.state.player;
     const speedHoriz = Math.hypot(p.vx, p.vz);
+    const { shoulder } = BALANCE.carry;
+    const isLoaded = p.carryTrunks.length > 0 || (p.carryRounds?.length || 0) > 0;
 
     if (p.onGround && speedHoriz > 0.2) {
-      this.walkBobPhase += dt * (speedHoriz * 1.85);
+      this.walkBobPhase += dt * (speedHoriz * 1.85) * (isLoaded ? shoulder.strideRateMult : 1);
     }
 
-    const bobY = p.onGround ? Math.sin(this.walkBobPhase * 2) * Math.min(0.032, speedHoriz * 0.005) : 0;
+    const bobAmp = isLoaded ? shoulder.strideAmpMult : 1;
+    const bobY = p.onGround ? Math.sin(this.walkBobPhase * 2) * Math.min(0.032, speedHoriz * 0.005) * bobAmp : 0;
     const bobX = p.onGround ? Math.cos(this.walkBobPhase) * Math.min(0.025, speedHoriz * 0.004) : 0;
 
     if (this.pitchKick !== 0) {
@@ -5037,88 +5159,15 @@ export class GameRenderer {
       this.camera.rotation.z = fpsRotZ;
     }
 
-    // 도끼 4구간 비선형 가속 스윙 곡선:
-    // 1) 묵직한 Wind-up (느린 Ease-out) -> 2) 정점 Apex Hold (0.04초) -> 3) 급가속 Strike (강한 Ease-in) -> 4) 박힘 반동(Recoil) & 뽑아내기(Recovery)
-    let swingRotX = 0;
-    let swingRotY = 0;
-    let swingRotZ = 0;
-    let swingPosX = 0;
-    let swingPosY = 0;
-    let swingPosZ = 0;
-
-    const easeOutCubic = (u) => 1 - Math.pow(1 - u, 3);
-    const easeInQuad = (u) => u * u;
-    const easeInOutCubic = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
-
-    const prof = this.swingAnim.profile || getAxeSwingProfile(this.game.state.upgrades.axe_power);
-    const windupMul = prof.tierSpec ? prof.tierSpec.windupScale : 1.0;
-
+    // 도끼 스윙 시간 진행 (자세는 _poseHandAxe)
     if (this.swingAnim.active) {
       if (this.swingAnim.hitstopTimer > 0) {
         this.swingAnim.hitstopTimer -= dt;
-        const glanceScale = this.swingAnim.isGlance ? 0.65 : 1.0;
-        const microShake = Math.sin(this.swingAnim.hitstopTimer * 140) * 0.014 * glanceScale;
-        swingRotX = -1.18 * glanceScale + microShake;
-        swingRotZ = 0.34 * glanceScale;
-        swingPosX = -0.14 * glanceScale;
-        swingPosY = -0.10 * glanceScale + microShake * 0.5;
-        swingPosZ = -0.18 * glanceScale;
       } else {
         this.swingAnim.elapsed += dt;
-        const e = this.swingAnim.elapsed;
-        const totalDur = Math.max(0.24, this.swingAnim.duration || prof.totalDuration);
-        const tWindEnd = prof.windupSec;
-        const tHoldEnd = tWindEnd + prof.apexHoldSec;
-        const tStrikeEnd = tHoldEnd + prof.strikeSec;
-        const tRecoilEnd = tStrikeEnd + prof.recoilSec;
-
-        if (e >= totalDur) {
+        if (this.swingAnim.elapsed >= this.swingAnim.duration) {
           this.swingAnim.active = false;
           this.swingAnim.elapsed = 0;
-        } else if (e < tWindEnd) {
-          // 1) Wind-up (묵직한 들어 올림, 느린 Ease-out)
-          const u = easeOutCubic(Math.max(0, Math.min(1, e / Math.max(0.01, prof.windupSec))));
-          swingRotX = u * 0.64 * windupMul;
-          swingRotZ = -u * 0.22 * windupMul;
-          swingPosX = u * 0.08;
-          swingPosY = u * 0.15 * windupMul;
-          swingPosZ = u * 0.05;
-        } else if (e < tHoldEnd) {
-          // 2) Apex Hold (정점 0.04초 미세 멈칫 + 긴장 떨림)
-          const micro = Math.sin((e - tWindEnd) * 110) * 0.008;
-          swingRotX = 0.64 * windupMul + micro;
-          swingRotZ = -0.22 * windupMul;
-          swingPosX = 0.08;
-          swingPosY = 0.15 * windupMul;
-          swingPosZ = 0.05;
-        } else if (e < tStrikeEnd) {
-          // 3) Strike (가속 궤적이 프레임마다 보이도록 Ease-in Quad)
-          const u = easeInQuad(Math.max(0, Math.min(1, (e - tHoldEnd) / Math.max(0.01, prof.strikeSec))));
-          swingRotX = 0.64 * windupMul - u * (0.64 * windupMul + 1.18);
-          swingRotZ = -0.22 * windupMul + u * (0.22 * windupMul + 0.34);
-          swingPosX = 0.08 - u * 0.22;
-          swingPosY = 0.15 * windupMul - u * (0.15 * windupMul + 0.10);
-          swingPosZ = 0.05 - u * 0.23;
-        } else if (e < tRecoilEnd) {
-          // 4-a) Recoil (임팩트 순간 박힘 + 미세 떨림/반동 튕김)
-          const u = Math.max(0, Math.min(1, (e - tStrikeEnd) / Math.max(0.01, prof.recoilSec)));
-          // 앞 절반은 나무에 박힌 채 버티고, 뒤 절반에 확 뽑힘
-          const bounce = u < 0.45 ? 0 : Math.sin(((u - 0.45) / 0.55) * Math.PI);
-          const jitter = Math.sin(u * 28) * 0.024 * (1 - u);
-          swingRotX = -1.18 + bounce * 0.22 + jitter;
-          swingRotZ = 0.34 - bounce * 0.06;
-          swingPosX = -0.14 + bounce * 0.03;
-          swingPosY = -0.10 + bounce * 0.04;
-          swingPosZ = -0.18 + bounce * 0.06;
-        } else {
-          // 4-b) Recovery (박힌 도끼를 뽑아 원래 대기 자세로 복귀)
-          const u = easeInOutCubic(Math.max(0, Math.min(1, (e - tRecoilEnd) / Math.max(0.01, totalDur - tRecoilEnd))));
-          const k = 1 - u;
-          swingRotX = -1.18 * k;
-          swingRotZ = 0.34 * k;
-          swingPosX = -0.14 * k;
-          swingPosY = -0.10 * k;
-          swingPosZ = -0.18 * k;
         }
       }
     }
@@ -5134,22 +5183,11 @@ export class GameRenderer {
     const showAxe = vmState !== 'carry_log';
     this.axeViewGroup.visible = showAxe;
     if (showAxe) {
-      this.axeViewGroup.position.set(
-        this.axeBasePos.x + bobX * 0.7 + swingPosX,
-        this.axeBasePos.y + bobY * 0.8 + swingPosY,
-        this.axeBasePos.z + swingPosZ
-      );
-      this.axeViewGroup.rotation.set(swingRotX + 0.03, swingRotY + 0.26, swingRotZ + 0.14);
-      this.axeViewGroup.scale.setScalar(this.axeBaseScale);
-      if (hideForWork) {
-        this._poseBlockWorkAxe(dt);
-      } else if (this.fellAxe.phase) {
-        if (this.fellAxe.cut) this._poseBuckingAxe(bobX * 0.7, bobY * 0.8);
-        else this._poseFellingAxe(dt, bobX * 0.7, bobY * 0.8);
-      }
+      if (hideForWork) this._poseBlockWorkAxe(dt);
+      else this._poseHandAxe(dt, bobX * 0.7, bobY * 0.8);
     }
-
-    this._syncWorkArms(showAxe && hideForWork);
+    const leftBusy = vmState === 'carry_wood' && !this.swingAnim.active && !this.fellAxe.phase;
+    this._syncAxeArms(showAxe, hideForWork, leftBusy, dt);
 
     // 강화 단계별 도끼 4단계 외형 진화 + 8초 화염 도끼 피버
     const st = this.game.state;
@@ -5228,44 +5266,8 @@ export class GameRenderer {
       }
     }
 
-    // 원목/토막 장갑 낀 양손 껴안기 전용 포즈 + 보행 호흡 흔들림 + haul_capacity 밧줄·썰매 진화
     const haulLv = st.upgrades.haul_capacity || 0;
-    const carryTrunk = !hideForWork && vmState === 'carry_log' && p.carryTrunks.length > 0;
-    const carryRound = !hideForWork && vmState === 'carry_log' && !carryTrunk && (p.carryRounds?.length || 0) > 0;
-    const breathY = Math.sin(st.elapsedSec * 2.4) * 0.008;
-    const breathRot = Math.cos(st.elapsedSec * 1.8) * 0.015;
-    this.trunkViewGroup.visible = carryTrunk;
-    if (carryTrunk) {
-      const topTrunk = p.carryTrunks[p.carryTrunks.length - 1];
-      if (this.carryTrunkMesh && Array.isArray(this.carryTrunkMesh.material)) {
-        this.carryTrunkMesh.material[0] = this._getBarkMaterial(topTrunk);
-      }
-      if (this.carryTrunkMesh) this.carryTrunkMesh.scale.y = (topTrunk.length || TRUNK_LENGTH) / TRUNK_LENGTH;
-      this.trunkViewGroup.position.set(
-        this.trunkCarryBasePos.x + bobX * 0.85,
-        this.trunkCarryBasePos.y + bobY * 1.15 + breathY,
-        this.trunkCarryBasePos.z
-      );
-      this.trunkViewGroup.rotation.set(0.14 + breathRot, 0.22 + bobX * 0.6, -0.16 + bobX * 0.45);
-      if (this.trunkRopeMesh) this.trunkRopeMesh.visible = haulLv >= 2;
-      if (this.sledRunnerGroup) this.sledRunnerGroup.visible = haulLv >= 4;
-    }
-    if (this.roundViewGroup) {
-      this.roundViewGroup.visible = carryRound;
-      if (carryRound) {
-        const topRound = p.carryRounds[p.carryRounds.length - 1];
-        if (this.carryRoundMesh && Array.isArray(this.carryRoundMesh.material)) {
-          this.carryRoundMesh.material[0] = this._getBarkMaterial(topRound);
-        }
-        this.roundViewGroup.position.set(
-          this.roundCarryBasePos.x + bobX * 0.7,
-          this.roundCarryBasePos.y + bobY * 0.95 + breathY,
-          this.roundCarryBasePos.z
-        );
-        this.roundViewGroup.rotation.set(0.18 + breathRot, bobX * 0.4, bobX * 0.3);
-        if (this.roundRopeMesh) this.roundRopeMesh.visible = haulLv >= 2;
-      }
-    }
+    this._syncShoulderLoad(!hideForWork && vmState === 'carry_log', dt);
 
     // 땔감 다발 뷰모델 (carry_wood 상태 전용 + haul_capacity 크기·밧줄 진화)
     const woodCnt = !hideForWork && vmState === 'carry_wood' ? p.carryFirewood.length : 0;

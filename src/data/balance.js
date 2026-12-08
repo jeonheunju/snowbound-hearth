@@ -39,6 +39,25 @@ export const BALANCE = Object.freeze({
     firewoodQuad: 2,
     basePickupRadius: 2.2,
     pickupRadiusPerLevel: 0.45,
+    // 1인칭 어깨 운반 (카메라 좌표, m. +z가 등 뒤)
+    shoulder: {
+      maxVisibleLogs: 3,
+      x: 0.37,
+      y: -0.30,
+      frontZ: -0.74,          // 통나무 앞쪽 끝. 나머지는 어깨를 지나 등 너머로 뻗음
+      logRadius: 0.105,
+      logVisualLength: 1.3,   // 기본 길이 원목의 표시 길이
+      roundVisualLength: 0.34,
+      bindHaulLevel: 2,       // 운반 강화가 이 레벨이면 1개여도 밧줄로 묶음
+      liftSec: 0.32,          // 어깨에 얹는 시간
+      strideRateMult: 0.72,   // 짊어졌을 때 걸음 흔들림 박자
+      strideAmpMult: 1.35,
+      breathHz: 0.28,
+      breathM: 0.007,
+      swayM: 0.016,
+      stepDropM: 0.022,
+      rollDeg: 1.6,
+    },
   },
 
   chop: {
@@ -63,10 +82,6 @@ export const BALANCE = Object.freeze({
     axeLinearFactor: 4.5,
     axeExpBase: 1.14,
     steelTierBonus: 0.85,
-    baseSwingCooldownSec: 0.48,
-    swingCooldownSpeedPerLevel: 0.04,
-    minSwingCooldownSec: 0.22,
-    swingImpactDelaySec: 0.14,
     onBlockBonusMult: 1.25,
     stoneNodeHp: 22,
     baseFuelPerPiece: 4,
@@ -155,21 +170,44 @@ export const BALANCE = Object.freeze({
       },
     },
     swing: {
-      windupFrac: 0.24,
-      apexHoldSec: 0.04,
-      strikeFrac: 0.24,
-      recoilFrac: 0.14,
-      recoveryFrac: 0.38,
+      // T(L) = max(min, base / (1 + speedPerLevel * L)). 정점 멈칫과 타격은 레벨과 무관하게 고정
+      windupBaseSec: 0.45,
+      windupMinSec: 0.075,
+      apexHoldSec: 0.06,
+      strikeSec: 0.10,
+      recoveryBaseSec: 0.32,  // 박힘 + 뽑아 회수
+      recoveryMinSec: 0.055,
+      speedPerLevel: 0.16,
+      biteFrac: 0.4,          // 회수 시간 중 날이 박혀 버티는 비율
+      // 서 있는 나무 횡베기: 오른쪽 어깨·허리 축을 중심으로 도는 원호
+      arc: {
+        pivot: { x: 0.24, y: -0.5, z: 0.06 },
+        grip: { x: 0.24, y: -0.25, z: -0.52 },
+        bodyDeg: 22,          // 몸통을 오른쪽으로 감는 각도
+        wristDeg: 80,         // 손목을 뒤로 꺾는 각도
+        wristLiftDeg: 46,     // 감을 때 날이 어깨 위로 들리는 각도
+        followDeg: 34,        // 나무를 훑고 왼쪽으로 빠지는 각도
+        followRiseDeg: 16,    // 빠지면서 살짝 떠오르는 각도
+      },
+      // 내려찍기: 두 손이 쥔 자루 끝을 중심으로만 회전
+      overhead: {
+        grip: { x: 0.1, y: -0.3, z: -0.52 },
+        alongLogGrip: { x: 0.36, y: -0.26, z: -0.6 }, // 원목과 나란히 섰을 때
+        raiseM: 0.18,         // 들어 올릴 때 손이 수직으로만 올라가는 높이 (앞뒤 이동 없음)
+        leanBackDeg: 24,      // 정점에서 자루가 어깨 뒤로 넘어가는 각도
+        alongLogLeanDeg: 22,  // 원목과 나란히 설 때 오른쪽으로 기우는 각도
+        pryDeg: 14,
+      },
       hitstopSec: 0.04,
       glanceHitstopSec: 0.02,
       // 타격 종류별 월드 전체 정지 시간 (초)
       worldHitstop: { hit: 0.045, break: 0.07, fell: 0.09 },
     },
     axeTierProfiles: {
-      0: { tier: 0, name: '손도끼', weightDurationMult: 0.92, windupScale: 0.95, shockwaveRadius: 0, fireSparks: false, minSplitPieces: 2, cameraTraumaMult: 0.95 },
-      1: { tier: 1, name: '철 양손 도끼', weightDurationMult: 1.12, windupScale: 1.12, shockwaveRadius: 2.2, fireSparks: false, minSplitPieces: 2, cameraTraumaMult: 1.22 },
-      2: { tier: 2, name: '강철 도끼', weightDurationMult: 1.18, windupScale: 1.18, shockwaveRadius: 2.8, fireSparks: true, minSplitPieces: 4, cameraTraumaMult: 1.35 },
-      3: { tier: 3, name: '화염 도끼', weightDurationMult: 1.22, windupScale: 1.22, shockwaveRadius: 3.4, fireSparks: true, minSplitPieces: 4, cameraTraumaMult: 1.48 },
+      0: { tier: 0, name: '손도끼', shockwaveRadius: 0, fireSparks: false, minSplitPieces: 2, cameraTraumaMult: 0.95 },
+      1: { tier: 1, name: '철 양손 도끼', shockwaveRadius: 2.2, fireSparks: false, minSplitPieces: 2, cameraTraumaMult: 1.22 },
+      2: { tier: 2, name: '강철 도끼', shockwaveRadius: 2.8, fireSparks: true, minSplitPieces: 4, cameraTraumaMult: 1.35 },
+      3: { tier: 3, name: '화염 도끼', shockwaveRadius: 3.4, fireSparks: true, minSplitPieces: 4, cameraTraumaMult: 1.48 },
     },
     dominoBaseDamage: 60,
     dominoTierGrowth: 1.45,
@@ -178,7 +216,7 @@ export const BALANCE = Object.freeze({
     dominoImpactRadius: 2.6,
     bucking: {
       sideAngleDeg: 45,   // 시선과 원목 축의 각도가 이 값 이상이면 측면 접근 (사선 V-컷)
-      cutTiltDeg: 45,     // 사선 V-컷 날 기울기
+      cutTiltDeg: 35,     // 사선 V-컷 날 기울기
       roundSpinRad: Math.PI * 1.5, // 잘린 토막이 세워지며 착지할 때까지 도는 각도
       roundSpinRadPerSec: 8.4,
     },
@@ -737,16 +775,6 @@ export function getSafeWoodLaunchAngle(
 }
 
 /**
- * 3.2 도끼 스윙 주기 (초): max(0.22, 0.48 / (1 + 0.04 * L_axe))
- */
-export function getSwingCooldownSec(axeLevel = 0) {
-  return Math.max(
-    BALANCE.chop.minSwingCooldownSec,
-    BALANCE.chop.baseSwingCooldownSec / (1 + BALANCE.chop.swingCooldownSpeedPerLevel * Math.max(0, axeLevel))
-  );
-}
-
-/**
  * 3.2 분할 조각 수 (splitPieces)
  */
 export function getSplitPieces(splitLevel = 0) {
@@ -885,22 +913,20 @@ export function isTreeCreaking(tree) {
 }
 
 /**
- * 도끼 티어별 4구간 스윙(Wind-up -> Apex Hold 0.04s -> Strike -> Recoil -> Recovery) 프로파일
+ * 도끼 레벨별 4구간 스윙. 예비·회수만 레벨에 따라 빨라지고, 회수는 박힘(recoil)과 복귀(recovery)로 나뉨
  */
 export function getAxeSwingProfile(axeLevel = 0) {
   const tier = getAxeVisualTier(axeLevel);
   const tierSpec = BALANCE.chop.axeTierProfiles[tier] || BALANCE.chop.axeTierProfiles[0];
-  const totalDuration = Math.max(
-    BALANCE.chop.minSwingCooldownSec + 0.06,
-    getSwingCooldownSec(axeLevel) * tierSpec.weightDurationMult
-  );
-  const apexHoldSec = BALANCE.chop.swing.apexHoldSec;
-  const activeMotionSec = Math.max(0.18, totalDuration - apexHoldSec);
-  const windupSec = activeMotionSec * BALANCE.chop.swing.windupFrac;
-  const strikeSec = activeMotionSec * BALANCE.chop.swing.strikeFrac;
-  const recoilSec = activeMotionSec * BALANCE.chop.swing.recoilFrac;
-  const recoverySec = activeMotionSec * BALANCE.chop.swing.recoveryFrac;
+  const spec = BALANCE.chop.swing;
+  const speed = 1 + spec.speedPerLevel * Math.max(0, axeLevel);
+  const { apexHoldSec, strikeSec } = spec;
+  const windupSec = Math.max(spec.windupMinSec, spec.windupBaseSec / speed);
+  const pullBackSec = Math.max(spec.recoveryMinSec, spec.recoveryBaseSec / speed);
+  const recoilSec = pullBackSec * spec.biteFrac;
+  const recoverySec = pullBackSec - recoilSec;
   const impactDelaySec = windupSec + apexHoldSec + strikeSec;
+  const totalDuration = impactDelaySec + pullBackSec;
   return {
     tier,
     tierSpec,

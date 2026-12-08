@@ -50,7 +50,7 @@
 ### 3.2 도끼 위력 & 다중 분할
 - **도끼 스윙 위력 (`axePower`):**
   $$P_{	ext{axe}}(L_{	ext{axe}}, K_{	ext{steel}}) = \left(10 + 4.5 \cdot L_{	ext{axe}} \cdot 1.14^{L_{	ext{axe}} - 1}ight) \cdot (1 + 0.85 \cdot K_{	ext{steel}})$$
-- **도끼 스윙 주기 (`swingCooldownSec`):** `0.48 / (1 + 0.04 * L_axe)` 초 (최소 `0.22초`, 홀드 시 자동 리듬 타격).
+- **도끼 스윙 주기 (`swingCooldownSec`):** `예비 max(0.075, 0.45 / S) + 정점 0.06 + 타격 0.10 + 회수 max(0.055, 0.32 / S)` 초, `S = 1 + 0.16 * L_axe` (Lv.0 `0.93초`, 홀드 시 자동 리듬 타격). 타격 구간은 레벨과 무관하게 `0.10초` 고정.
 - **토막당 분할 조각 수 (`splitPieces`):**
   $$N_{	ext{pieces}}(L_{	ext{split}}) = egin{cases} 2 & (L_{	ext{split}} = 0) \ 4 & (L_{	ext{split}} = 1,\;	ext{십자}) \ 6 & (L_{	ext{split}} = 2,\;	ext{피자 6}) \ 8 & (L_{	ext{split}} = 3,\;	ext{피자 8}) \ 8 + 4 \cdot (L_{	ext{split}} - 3) & (L_{	ext{split}} \ge 4,\;	ext{다단 피자}) \end{cases}$$
 - **결 정밀 절단 보너스 (선택적 크리티컬):**

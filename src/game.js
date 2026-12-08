@@ -33,7 +33,6 @@ import {
   getStumpMaxHp,
   getStumpBonusDrop,
   getSafeWoodLaunchAngle,
-  getSwingCooldownSec,
   getSplitPieces,
   getEffectiveSplitPieces,
   getAxeSwingProfile,
@@ -65,9 +64,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=23';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=23';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=23';
+} from './data/balance.js?v=24';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=24';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=24';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -996,6 +995,7 @@ export class GameController {
     const p = this.state.player;
     if (p.carryTrunks.length > 0 || (p.carryRounds && p.carryRounds.length > 0)) {
       p.viewmodelState = 'carry_log';
+      p.pendingSwing = null; // 휘두르던 중에 짊어지면 그 스윙은 취소
     } else if (p.carryFirewood.length > 0) {
       p.viewmodelState = 'carry_wood';
     } else {
@@ -1454,7 +1454,7 @@ export class GameController {
 
   /**
    * [좌클릭] 도끼 휘두르기 시작 (벌목=횡베기, 바닥 원목/모탕/채굴=내려찍기)
-   * 스윙 시작 후 swingImpactDelaySec 시점에 실제 데미지·파편·쓰러짐·히트스톱이 동기화됨
+   * 스윙 시작 후 impactDelaySec 시점에 실제 데미지·파편·쓰러짐·히트스톱이 동기화됨
    */
   performPrimarySwing(opts = {}) {
     const p = this.state.player;
