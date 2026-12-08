@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=25';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=26';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -27,7 +27,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=25';
+} from './data/balance.js?v=26';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -222,6 +222,8 @@ export class GameRenderer {
     this._projVec = new THREE.Vector3();
     this._tmpVec = new THREE.Vector3();
     this._overburnBlend = 0;
+    this._fireHeat = 0;   // 화면 속 불꽃이 따라가는 화력
+    this._draftBlend = 0; // 풀무질로 세진 바람
     this._rareFireBlend = 0;
     this._overburnFlameBlue = new THREE.Color(0xdcf4ff);
     this._overburnFlameGold = new THREE.Color(0xfff6b8);
@@ -1774,7 +1776,7 @@ export class GameRenderer {
     }
   }
 
-  /** 화구(또는 연통) 위로 솟는 불기둥. size 1 = 완전 연소, 작을수록 짧고 낮음 */
+  /** 화구(또는 연통) 위로 솟는 불기둥. size 1 = 백열 연소, 작을수록 짧고 낮음 */
   _shootFireColumn(size) {
     if (size < this.fireColumn.size && this.fireColumn.t < 1) return;
     this.fireColumn.size = size;
@@ -1855,12 +1857,14 @@ export class GameRenderer {
     this.damperGroup.visible = id === 'damper';
     this.valveGroup.visible = id === 'valve';
     const animLeft = hearth.bellowsAnimTimer / BALANCE.hearth.bellowsPumpAnimSec;
-    const squeeze = animLeft > 0 ? Math.sin((1 - animLeft) * Math.PI) : 0;
-    this.bellowsTopPivot.rotation.z = -0.38 * squeeze;
-    this.bellowsBag.scale.set(1 + 0.08 * squeeze, 1 - 0.50 * squeeze, 1 + 0.14 * squeeze);
+    // 앞쪽 40%에 꾹 눌러 짜내고, 나머지 동안 천천히 다시 부풂
+    const stroke = 1 - animLeft;
+    const squeeze = stroke < 0.4 ? 1 - Math.pow(1 - stroke / 0.4, 3) : 0.5 + 0.5 * Math.cos(((stroke - 0.4) / 0.6) * Math.PI);
+    this.bellowsTopPivot.rotation.z = -0.44 * squeeze;
+    this.bellowsBag.scale.set(1 + 0.1 * squeeze, 1 - 0.58 * squeeze, 1 + 0.18 * squeeze);
 
-    // 조작할 때마다 한 칸씩, 완전 연소 중에는 활짝 열림
-    const open = hearth.bellowsTimer > 0 ? 1 : hearth.bellowsPumps / BALANCE.hearth.bellowsRequiredPumps;
+    // 조작할 때마다 한 칸씩, 백열 연소 중에는 활짝 열림
+    const open = hearth.bellowsTimer > 0 ? 1 : hearth.bellowsPumps / BALANCE.hearth.bellowsPumpsToFill;
     this.oxygenOpen += (open - this.oxygenOpen) * Math.min(1, dt * (open > this.oxygenOpen ? 26 : 5));
     this.damperLever.rotation.z = -0.55 + 1.3 * this.oxygenOpen + 0.12 * squeeze;
     this.damperFlap.rotation.z = -1.35 * this.oxygenOpen;
@@ -4262,7 +4266,7 @@ export class GameRenderer {
       const invLen = 1 / Math.max(0.01, Math.hypot(toFireX, toFireZ));
       const nx = toFireX * invLen;
       const nz = toFireZ * invLen;
-      const count = ev.triggered ? 24 : 12;
+      const count = ev.triggered ? 26 : 8 + ev.pumpCount * 2;
       for (let i = 0; i < count; i++) {
         const spd = (2.6 + Math.random() * 2.4) * (ev.triggered ? 1.35 : 1.0);
         this.spawnParticle({
@@ -4280,7 +4284,20 @@ export class GameRenderer {
             : (i % 3 === 0 ? 0xdce6f2 : 0xfff3b0),
         });
       }
-      this.pitchKick = Math.min(this.pitchKick, -0.018);
+      this.pitchKick = Math.min(this.pitchKick, -0.02 - 0.002 * ev.pumpCount);
+      if (!ev.triggered) {
+        // 펌핑할 때마다 불길과 불티가 한 단계씩 커짐 (마지막 회차는 백열 연소 불기둥이 대신함)
+        const { pump } = BALANCE.heatFx.sparks;
+        const boost = pump.speedPerPump * ev.pumpCount;
+        this._shootSparks({
+          count: pump.count + pump.countPerPump * ev.pumpCount,
+          sec: pump.sec,
+          speedMin: pump.speedMin + boost,
+          speedMax: pump.speedMax + boost,
+        }, 1);
+        this._shootFireColumn(0.16 + 0.07 * ev.pumpCount);
+        this.hearthFlareTimer = BALANCE.hearth.flareDurationSec * (0.4 + 0.1 * ev.pumpCount);
+      }
     } else if (ev.type === 'bellows_overburn_start') {
       this.hearthFlareTimer = BALANCE.hearth.flareDurationSec * 1.4;
       this._shootFireColumn(1);
@@ -5381,7 +5398,9 @@ export class GameRenderer {
 
     const stageSpec = getHearthStageSpec(stage);
     const { fuel: heatFuel, radius: rTotal } = getHearthHeat(state);
-    const fuelRatio = Math.min(1, heatFuel / stageSpec.maxFuel);
+    const heatNow = Math.min(1, heatFuel / stageSpec.maxFuel);
+    this._fireHeat += (heatNow - this._fireHeat) * Math.min(1, clampedDt * 16);
+    const fuelRatio = this._fireHeat;
     const isWave = state.hearth.heatWaveTimer > 0;
     const isOverburn = (state.hearth.bellowsTimer || 0) > 0;
     const targetOverburn = isOverburn ? 1 : 0;
@@ -5404,7 +5423,9 @@ export class GameRenderer {
 
     // 스타일라이즈드 GLSL 활활 타오르는 불꽃 (Stage 1~5 공용) + 다이아몬드 불티 + GLB 숯불 발광 맥동
     const doorSurge = doorOpen && stage >= 3 ? 0.35 : 0;
-    const overburnScale = 1 + 0.24 * ob;
+    const draft = state.hearth.bellowsPumps / BALANCE.hearth.bellowsPumpsToFill;
+    this._draftBlend += (draft - this._draftBlend) * Math.min(1, clampedDt * (draft > this._draftBlend ? 16 : 4));
+    const overburnScale = 1 + 0.24 * Math.max(ob, this._draftBlend);
     const spreadScale = (0.76 + 0.42 * fuelRatio) * (isWave ? 1.24 : 1.0) * flareScale * overburnScale * (1 + doorSurge * 0.4);
     const heightScale = Math.min(1.42, (0.64 + 0.46 * fuelRatio + doorSurge) * (isWave ? 1.18 : 1.0) * overburnScale) * flareScale;
 

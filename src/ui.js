@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md
  */
 
-import { WORLD } from './config.js?v=25';
+import { WORLD } from './config.js?v=26';
 import {
   BALANCE,
   getAxePower,
@@ -21,17 +21,17 @@ import {
   getAutoWedgePeriod,
   getBellowsMeltMultiplier,
   getHearthHeat,
-  getOxygenDevice,
+  getHeatLevelName,
   getSmolderingLogs,
-} from './data/balance.js?v=25';
+} from './data/balance.js?v=26';
 import {
   UPGRADE_TABS,
   UPGRADES,
   CURRENCY_LABELS,
   RELICS,
   getUpgradeCost,
-} from './data/upgrades.js?v=25';
-import { audio } from './audio.js?v=25';
+} from './data/upgrades.js?v=26';
+import { audio } from './audio.js?v=26';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
@@ -105,7 +105,17 @@ export class GameUI {
     this.elCarryStatus = document.getElementById('hud-carry-status');
     this.elHearthTitle = document.getElementById('hearth-stage-title');
     this.elHearthStats = document.getElementById('hearth-live-stats');
-    this.elFuelFill = document.getElementById('hearth-fuel-fill');
+    this.elFlameGauge = document.getElementById('flame-gauge');
+    this.elFlameLevel = document.getElementById('fg-level-path');
+    this.elFlameTarget = document.getElementById('fg-target');
+    this.elFlameTargetMark = document.getElementById('fg-target-mark');
+    this.elHeatLevel = document.getElementById('hearth-heat-level');
+    this.elHeatPct = document.getElementById('hearth-heat-pct');
+    this.elSnowLeft = document.getElementById('hearth-snow-left');
+    this.elWaveBadge = document.getElementById('hearth-wave-badge');
+    this._gaugeHeat = 0;
+    this._gaugeTarget = 0;
+    this._gaugeAt = 0;
     this.elWaveFill = document.getElementById('hearth-wave-fill');
     this.elWaveHint = document.getElementById('hearth-wave-hint');
 
@@ -473,11 +483,17 @@ export class GameUI {
     } else if (ev.type === 'zone_unlocked') {
       this.spawnBanner(`ZONE ${ev.zone} 해금!`, true);
     } else if (ev.type === 'bellows_pumped') {
-      if (!ev.triggered) {
-        this.showCrosshairFeedback(`${getOxygenDevice(this.game.state.hearth.stage).action} (${ev.pumpCount}/${BALANCE.hearth.bellowsRequiredPumps})`);
+      // 펌핑한 순간 불꽃 게이지가 아래를 딛고 쑥 늘어남
+      this.elFlameGauge?.animate(
+        [{ transform: 'none', filter: 'brightness(1)' }, { transform: `scaleY(${1.04 + 0.012 * ev.pumpCount})`, filter: 'brightness(1.35)' }, { transform: 'none', filter: 'brightness(1)' }],
+        { duration: 260, easing: 'ease-out' }
+      );
+    } else if (ev.type === 'resin_pop') {
+      if (ev.waveGain > 0) {
+        this.elWaveFill?.animate([{ stroke: '#fff6d0', strokeWidth: '10px' }, { strokeWidth: '6.5px' }], { duration: 340, easing: 'ease-out' });
       }
     } else if (ev.type === 'bellows_overburn_start') {
-      this.spawnBanner(`완전 연소! ${ev.duration}초간 해빙 속도 ${ev.meltMult.toFixed(1)}배`, true, 3600);
+      this.spawnBanner(`백열 연소! ${ev.duration}초간 해빙 속도 ${ev.meltMult.toFixed(1)}배`, true, 3600);
     } else if (ev.type === 'bellows_blocked') {
       this.showCrosshairFeedback('장작을 넣거나 연료 20% 이상일 때 사용 가능');
     } else if (ev.type === 'heat_wave_triggered') {
@@ -789,6 +805,7 @@ export class GameUI {
     if (this.elSnowArea) {
       const remainM2 = Math.max(0, Math.round(state.world.remainingSnowAreaM2 || 0));
       this.elSnowArea.textContent = `남은 설원 ${remainM2.toLocaleString()} m²`;
+      if (this.elSnowLeft) this.elSnowLeft.textContent = `${remainM2.toLocaleString()} m²`;
     }
     const pct = (state.world.thawRatio * 100).toFixed(1);
     if (this.elThawPct) this.elThawPct.textContent = `${pct}%`;
@@ -893,7 +910,7 @@ export class GameUI {
     }
     if (this.elActionCallout) {
       if (isOverburn) {
-        this.elActionCallout.textContent = `🔥 완전 연소 중 ${bellowsTimer.toFixed(1)}s — 해빙 속도 ${getBellowsMeltMultiplier(bellowsTimer).toFixed(1)}배`;
+        this.elActionCallout.textContent = `🔥 백열 연소 중 ${bellowsTimer.toFixed(1)}s — 해빙 속도 ${getBellowsMeltMultiplier(bellowsTimer).toFixed(1)}배`;
         this.elActionCallout.classList.add('is-visible', 'is-wave');
       } else if (feverTimer > 0) {
         this.elActionCallout.textContent = `🔥 화염 도끼 피버 ${feverTimer.toFixed(1)}s — 타격 +50% · 숯불 장작 1.5x`;
@@ -921,24 +938,26 @@ export class GameUI {
       this.elHearthTitle.textContent = `STAGE ${stage} · ${stageSpec.name}`;
     }
     if (this.elHearthStats) {
-      const overburnTag = isOverburn ? ` · 완전 연소 ${bellowsTimer.toFixed(1)}s (2.0x)` : '';
+      const overburnTag = isOverburn ? ` · 백열 연소 ${bellowsTimer.toFixed(1)}s` : '';
       const igniteTag = state.hearth.igniteTimer > 0 ? ` · 점화 ${Math.ceil(state.hearth.igniteTimer)}s` : '';
       const tinderTag = state.hearth.tinderTimer > 0 ? ` · 연료 절약 ${Math.ceil(state.hearth.tinderTimer)}s` : '';
       const smolderTag = getSmolderingLogs(state.hearth).length > 0 ? ' · 불붙는 중' : '';
       const afterglowTag = state.hearth.oakAfterglowTimer > 0 ? ` · 참나무 잔열 ${Math.ceil(state.hearth.oakAfterglowTimer)}s` : '';
       this.elHearthStats.textContent = `반경 ${rTotal.toFixed(1)}m · 화력 ${pTotal.toFixed(1)}${overburnTag}${smolderTag}${igniteTag}${tinderTag}${afterglowTag}`;
     }
-    if (this.elFuelFill) {
-      const fRatio = Math.min(100, (state.hearth.currentFuel / stageSpec.maxFuel) * 100);
-      this.elFuelFill.style.width = `${fRatio.toFixed(1)}%`;
-    }
+    if (this.elFlameGauge) this._updateFlameGauge(state.hearth, isOverburn);
     if (this.elWaveFill) {
-      const wRatio = isWave
+      const charge = Math.min(100, isWave
         ? (state.hearth.heatWaveTimer / Math.max(1, stageSpec.waveDuration)) * 100
-        : state.hearth.overdriveGauge;
-      this.elWaveFill.style.width = `${Math.min(100, wRatio).toFixed(1)}%`;
-      this.elWaveFill.classList.toggle('is-ready', !isWave && state.hearth.overdriveGauge >= 100);
-      this.elWaveFill.classList.toggle('is-active', isWave);
+        : state.hearth.overdriveGauge);
+      this.elWaveFill.style.strokeDasharray = `${charge.toFixed(1)} 200`;
+      this.elWaveFill.classList.toggle('is-empty', charge < 0.5);
+      this.elFlameGauge.classList.toggle('is-wave-locked', stage < 2);
+      this.elFlameGauge.classList.toggle('is-wave-ready', heatWaveReady);
+      this.elFlameGauge.classList.toggle('is-wave-active', isWave);
+      this.elWaveBadge.classList.toggle('is-locked', stage < 2);
+      this.elWaveBadge.classList.toggle('is-ready', heatWaveReady);
+      this.elWaveBadge.classList.toggle('is-active', isWave);
     }
     if (this.elWaveHint) {
       if (stage < 2) {
@@ -953,5 +972,25 @@ export class GameUI {
         this.elWaveHint.textContent = `폭염 충전 ${Math.floor(state.hearth.overdriveGauge)}%`;
       }
     }
+  }
+
+  /** 불꽃 게이지: 실제 화력은 아래에서 차오르고, 예고 화력은 사선 무늬로 먼저 올라가 있음 */
+  _updateFlameGauge(hearth, isOverburn) {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - this._gaugeAt) / 1000);
+    this._gaugeAt = now;
+    const follow = 1 - Math.exp(-14 * dt);
+    this._gaugeHeat += (hearth.currentHeat - this._gaugeHeat) * follow;
+    this._gaugeTarget += (hearth.targetHeat - this._gaugeTarget) * follow;
+    const heightOf = (heat) => 104 - 100 * heat; // 받침대 위로 보이는 구간
+    const sway = (now / 70) % 28; // 불꽃 혀 한 칸(28)만큼 흐르면 처음 모양과 같아짐
+    this.elFlameLevel.setAttribute('transform', `translate(${sway.toFixed(2)} ${(heightOf(this._gaugeHeat) + 9 * (1 - this._gaugeHeat) + Math.sin(now / 210)).toFixed(2)})`);
+    const targetY = heightOf(this._gaugeTarget).toFixed(2);
+    this.elFlameTarget.setAttribute('transform', `translate(0 ${targetY})`);
+    this.elFlameTargetMark.setAttribute('transform', `translate(0 ${targetY})`);
+    this.elFlameGauge.classList.toggle('has-target', hearth.targetHeat - hearth.currentHeat > 0.01);
+    this.elFlameGauge.classList.toggle('is-overburn', isOverburn);
+    this.elHeatLevel.textContent = isOverburn ? '백열 연소' : getHeatLevelName(hearth.currentHeat);
+    this.elHeatPct.textContent = `${Math.round(hearth.currentHeat * 100)}%`;
   }
 }

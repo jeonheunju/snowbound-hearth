@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=25';
+import { GameController } from '../src/game.js?v=26';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -54,9 +54,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=25';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=25';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=25';
+} from '../src/data/balance.js?v=26';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=26';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=26';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -1325,7 +1325,16 @@ function runQA() {
   assert.equal(game.performInteract()?.action, 'exit_block_work', '[E] cleanly exits work mode');
   assert.equal(work().active, false);
 
-  // 25. Milestone 2.7 Step 4/4: Stage 2+ 난로 풀무질(Bellows) 3연타 -> 10초 백열 연소(해빙 2.0x) & 쿨다운 25초 & Step 1~4 통합 검증
+  const pumpAll = (g, n = BALANCE.hearth.bellowsPumpsToFill) => {
+    let res;
+    for (let i = 0; i < n; i++) {
+      g.state.hearth.bellowsAnimTimer = 0;
+      res = g.pumpBellows();
+    }
+    return res;
+  };
+
+  // 25. Milestone 2.7 Step 4/4: Stage 2+ 난로 풀무질(Bellows) 6회 -> 10초 백열 연소(해빙 2.0x) & 쿨다운 25초 & Step 1~4 통합 검증
   assert.equal(game.state.hearth.stage, 1);
 
   game.state.resources.firewood = Math.max(game.state.resources.firewood, 120);
@@ -1345,7 +1354,7 @@ function runQA() {
     'Low fuel emits bellows_blocked event'
   );
 
-  // 연료 >= 20% 상태에서 3D 풀무 조준 레이캐스트 + [E] 3회 펌핑
+  // 연료 >= 20% 상태에서 3D 풀무 조준 레이캐스트 + [E] 6회 펌핑
   game.state.hearth.currentFuel = stage2MaxFuel * 0.65;
   const bPos = game.getBellowsWorldPos();
   game.state.player.x = bPos.x - 1.5;
@@ -1356,18 +1365,18 @@ function runQA() {
   game.state.player.pitch = Math.atan2((bGy + 0.58) - pEye, 1.5);
   const bHit = game.updateTargetRaycast();
   assert.equal(bHit?.kind, 'bellows', 'Aiming at left-side bellows selects bellows target');
-  assert.ok(bHit?.prompt.includes('(0/3)'), 'Initial bellows prompt shows (0/3)');
+  assert.ok(bHit?.prompt.includes('(0/6)'), 'Initial bellows prompt shows (0/6)');
 
   game.consumeEvents();
   const pump1 = game.performInteract();
   assert.equal(pump1?.action, 'bellows_pumped');
   assert.equal(pump1?.pumps, 1);
   assert.ok(game.state.hearth.bellowsAnimTimer > 0, 'Pump 1 starts bellows squeeze animation');
-  const pump2 = game.performInteract();
-  assert.equal(pump2?.pumps, 2);
-  const pump3 = game.performInteract();
-  assert.equal(pump3?.action, 'bellows_overburn');
-  assert.equal(pump3?.triggered, true);
+  assert.equal(game.performInteract()?.reason, 'stroke', 'One stroke at a time');
+  stepSim(game, BALANCE.hearth.bellowsPumpAnimSec + 0.05);
+  assert.equal(game.state.hearth.bellowsPumps, 2, '[E] pressed mid-stroke runs right after it');
+  game.state.hearth.bellowsPumps = 1;
+  assert.equal(pumpAll(game, 5).action, 'bellows_overburn');
   assert.equal(game.state.hearth.bellowsPumps, 0);
   assert.equal(game.state.hearth.bellowsTimer, BALANCE.hearth.bellowsDurationSec);
   assert.equal(game.state.hearth.bellowsCooldown, BALANCE.hearth.bellowsCooldownSec);
@@ -1404,11 +1413,15 @@ function runQA() {
   game.state.hearth.currentFuel = stage2MaxFuel * 0.7;
   assert.equal(game.pumpBellows().ok, true, 'Bellows works again after 25s cooldown');
 
+  stepSim(game, BALANCE.hearth.bellowsPumpHoldSec + 0.1);
+  assert.equal(game.state.hearth.bellowsPumps, 0, 'Unfinished pumping is released');
+
   // 26. Milestone 2.9 Step 1/2: 화구 장작 적재 · 착화 대기 · 산소 공급 · 수종별 연소
   const { combustion } = BALANCE;
   const burnGame = (stage = 1, fuel = 20) => {
     const g = new GameController();
     Object.assign(g.state.hearth, { stage, currentFuel: fuel });
+    g._stepHeat(0);
     g.consumeEvents();
     return g;
   };
@@ -1425,8 +1438,7 @@ function runQA() {
   near(fg.state.hearth.currentFuel, 40, 'Fuel is credited at once');
   near(getHearthHeat(fg.state).power, heatBefore, 'Smoldering never lowers current heat');
   stepSim(fg, combustion.igniteSec * 0.5);
-  const heatHalf = getHeatFuel(fg.state.hearth);
-  assert.ok(heatHalf > 20 && heatHalf < fg.state.hearth.currentFuel);
+  assert.ok(fg.state.hearth.currentHeat > 0.2 && fg.state.hearth.currentHeat < fg.state.hearth.targetHeat);
   stepSim(fg, combustion.igniteSec * 0.5 + 0.1);
   near(getHeatFuel(fg.state.hearth), fg.state.hearth.currentFuel, 'Full output after ignition, nothing lost');
 
@@ -1443,10 +1455,34 @@ function runQA() {
   stepSim(fg, combustion.igniteSec + getLogBurnSec('oak') + 1);
   assert.equal(fg.state.hearth.logs.length, 0, 'Logs burn to ash and return to the pool');
 
-  // 착화 대기 중 산소 공급: 연료 20% 미만이어도 한 번에 완전 연소 (Stage 1 포함)
+  // M2.10 Step 3/3: 예고 화력은 바로, 실제 화력은 10~12초에 걸쳐. 풀무 1회 = 처음 격차의 1/6
+  assert.ok(combustion.igniteSec >= 10 && combustion.igniteSec <= 12);
+  fg = burnGame(2, 90);
+  feed(fg, 'pine', 4, 45);
+  near(fg.state.hearth.targetHeat, 0.6, 'Target heat jumps at once');
+  near(fg.state.hearth.currentHeat, 0.2, 'Current heat waits');
+  for (let i = 1; i <= 5; i++) {
+    pumpAll(fg, 1);
+    near(fg.state.hearth.currentHeat, 0.2 + (0.4 * i) / 6, 'Each pump pulls one sixth of the gap');
+  }
+  assert.equal(fg.state.hearth.bellowsTimer, 0);
+  pumpAll(fg, 1);
+  near(fg.state.hearth.currentHeat, 0.6, 'Sixth pump reaches the target');
+  assert.ok(fg.state.hearth.bellowsTimer > 0);
+  fg = burnGame(2, 90);
+  feed(fg, 'pine', 4, 45);
+  stepSim(fg, combustion.igniteSec * 0.8);
+  assert.ok(fg.state.hearth.targetHeat - fg.state.hearth.currentHeat > 0.04, 'Still rising at 80% of the time');
+  stepSim(fg, combustion.igniteSec * 0.2 + 0.1);
+  near(fg.state.hearth.currentHeat, fg.state.hearth.targetHeat, 'Meets the target');
+  const heatPeak = fg.state.hearth.currentHeat;
+  stepSim(fg, 5);
+  assert.ok(fg.state.hearth.currentHeat < heatPeak, 'Then cools with the fuel');
+
+  // 착화 대기 중 산소 공급: 연료 20% 미만이어도 6회로 백열 연소 (Stage 1 포함)
   fg = burnGame(1, 0);
   feed(fg, 'pine', 2, 2);
-  const blast = fg.pumpBellows();
+  const blast = pumpAll(fg);
   assert.equal(blast.action, 'bellows_overburn');
   assert.equal(getSmolderingLogs(fg.state.hearth).length, 0);
   assert.equal(fg.consumeEvents().find((e) => e.type === 'bellows_overburn_start').ignited, 2);
@@ -1462,7 +1498,7 @@ function runQA() {
   assert.equal(fg.performInteract()?.action, 'feed_hearth');
   stepSim(fg, 0.6);
   assert.deepEqual(fg.state.hearth.logs.map((l) => l.species), ['pine', 'oak', 'pine'], 'Carried species are interleaved');
-  assert.equal(fg.performInteract()?.action, 'bellows_overburn', 'Second [E] at the hearth blows the fire up');
+  assert.equal(fg.performInteract()?.action, 'bellows_pumped', 'Next [E] at the hearth works the bellows');
 
   // 수종 보너스
   fg = burnGame(2, 200);

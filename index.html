@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=25" />
+  <link rel="stylesheet" href="./style.css?v=26" />
   <script type="importmap">
     {
       "imports": {
@@ -94,19 +94,62 @@
   <!-- 플로팅 타격/크리티컬/이벤트 배너 -->
   <div id="toast-layer" class="toast-layer"></div>
 
-  <!-- 하단 중앙 열원 단계 & 연료/폭염 게이지 -->
+  <!-- 하단 중앙: 무쇠 화구 위 불꽃 게이지(현재/예고 화력) + 폭염 열압 아크 -->
   <section class="hud-bottom-center">
-    <div class="hearth-title-row">
+    <div class="hearth-side is-left">
       <span id="hearth-stage-title" class="hearth-stage-name">STAGE 1 · 작은 모닥불</span>
       <span id="hearth-live-stats" class="hearth-live-stats">반경 3.2m · 화력 1.0</span>
     </div>
-    <div class="hearth-bars-wrap">
-      <div class="fuel-bar-track">
-        <div id="hearth-fuel-fill" class="fuel-bar-fill"></div>
-      </div>
-      <div class="wave-bar-track">
-        <div id="hearth-wave-fill" class="wave-bar-fill"></div>
-      </div>
+    <div class="flame-gauge-wrap">
+      <svg id="flame-gauge" class="flame-gauge" viewBox="0 0 160 172" aria-hidden="true">
+        <defs>
+          <clipPath id="fg-clip"><path d="M82 4C84 24 104 34 108 52C111 48 112 42 111 36C122 48 126 64 122 80C118 98 102 110 80 110C56 110 40 97 38 78C36 62 44 52 50 40C52 48 55 52 60 54C58 34 68 18 82 4Z"/></clipPath>
+          <linearGradient id="fg-hot" gradientUnits="userSpaceOnUse" x1="0" y1="110" x2="0" y2="8">
+            <stop offset="0.05" stop-color="#FF3B00"/><stop offset="0.5" stop-color="#FF9A1F"/><stop offset="0.95" stop-color="#FFF3A1"/>
+          </linearGradient>
+          <linearGradient id="fg-white" gradientUnits="userSpaceOnUse" x1="0" y1="110" x2="0" y2="20">
+            <stop offset="0" stop-color="#7CE8FF"/><stop offset="0.8" stop-color="#FFFFFF"/>
+          </linearGradient>
+          <linearGradient id="fg-iron" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#565c63"/><stop offset="0.25" stop-color="#34383d"/><stop offset="1" stop-color="#1b1d20"/>
+          </linearGradient>
+          <linearGradient id="fg-brass" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#8e2a12"/><stop offset="0.55" stop-color="#d2602a"/><stop offset="1" stop-color="#f0a94e"/>
+          </linearGradient>
+          <pattern id="fg-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="7" height="7" fill="#ffc56b" fill-opacity="0.2"/><rect width="3" height="7" fill="#ffd488" fill-opacity="0.5"/>
+          </pattern>
+        </defs>
+        <path class="fg-back" d="M82 4C84 24 104 34 108 52C111 48 112 42 111 36C122 48 126 64 122 80C118 98 102 110 80 110C56 110 40 97 38 78C36 62 44 52 50 40C52 48 55 52 60 54C58 34 68 18 82 4Z"/>
+        <g clip-path="url(#fg-clip)">
+          <g id="fg-target" class="fg-target">
+            <rect x="20" y="0" width="120" height="140" fill="url(#fg-hatch)"/>
+            <path d="M20 0H140" class="fg-target-line"/>
+          </g>
+          <g clip-path="url(#fg-level)">
+            <rect class="fg-hot" x="20" y="0" width="120" height="114" fill="url(#fg-hot)"/>
+            <rect class="fg-white" x="20" y="0" width="120" height="114" fill="url(#fg-white)"/>
+            <path class="fg-core" d="M81 48C84 62 99 70 99 88C99 102 91 109 80 109C68 109 60 101 61 88C62 74 76 66 81 48Z"/>
+          </g>
+        </g>
+        <clipPath id="fg-level"><path id="fg-level-path" d="M-70 0c6 -2 9 -10 10 -18c3 8 2 12 8 10c4 -1 5 4 10 8c6 -2 9 -10 10 -18c3 8 2 12 8 10c4 -1 5 4 10 8c6 -2 9 -10 10 -18c3 8 2 12 8 10c4 -1 5 4 10 8c6 -2 9 -10 10 -18c3 8 2 12 8 10c4 -1 5 4 10 8c6 -2 9 -10 10 -18c3 8 2 12 8 10c4 -1 5 4 10 8c6 -2 9 -10 10 -18c3 8 2 12 8 10c4 -1 5 4 10 8c6 -2 9 -10 10 -18c3 8 2 12 8 10c4 -1 5 4 10 8c6 -2 9 -10 10 -18c3 8 2 12 8 10c4 -1 5 4 10 8c6 -2 9 -10 10 -18c3 8 2 12 8 10c4 -1 5 4 10 8c6 -2 9 -10 10 -18c3 8 2 12 8 10c4 -1 5 4 10 8V140H-70Z"/></clipPath>
+        <path class="fg-rim" d="M82 4C84 24 104 34 108 52C111 48 112 42 111 36C122 48 126 64 122 80C118 98 102 110 80 110C56 110 40 97 38 78C36 62 44 52 50 40C52 48 55 52 60 54C58 34 68 18 82 4Z"/>
+        <path id="fg-target-mark" class="fg-target-mark" d="M130 0l9 -5v10z"/>
+        <path class="arc-frame" d="M16 106A64 54 0 0 0 144 106"/>
+        <path class="arc-groove" d="M16 106A64 54 0 0 0 144 106"/>
+        <path id="hearth-wave-fill" class="arc-fill" d="M16 106A64 54 0 0 0 144 106" pathLength="100"/>
+        <path class="arc-ticks" d="M16 106A64 54 0 0 0 144 106" pathLength="100"/>
+        <path class="fg-bowl" d="M26 100H134V107H131C129 134 110 149 80 149C50 149 31 134 29 107H26Z"/>
+        <path class="fg-bowl-lip" d="M27 101.5H133"/>
+        <g class="fg-rivets"><circle cx="38" cy="109" r="2.3"/><circle cx="122" cy="109" r="2.3"/><circle cx="46" cy="129" r="2.3"/><circle cx="114" cy="129" r="2.3"/></g>
+        <text id="hearth-heat-level" class="fg-level-name" x="80" y="118">약불</text>
+        <text id="hearth-heat-pct" class="fg-level-pct" x="80" y="138">35%</text>
+      </svg>
+      <div id="hearth-wave-badge" class="wave-badge">[Q] 폭염 파동</div>
+    </div>
+    <div class="hearth-side is-right">
+      <span class="hearth-live-stats">남은 설원</span>
+      <span id="hearth-snow-left" class="hearth-snow-left">4,536 m²</span>
     </div>
     <div id="hearth-wave-hint" class="wave-hint-text"></div>
   </section>
@@ -220,6 +263,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=25"></script>
+  <script type="module" src="./src/main.js?v=26"></script>
 </body>
 </html>

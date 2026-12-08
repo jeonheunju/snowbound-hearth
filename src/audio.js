@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 4)
  */
 
-import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=25';
+import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=26';
 
 // 실제 녹음 효과음 (assets/sfx/<이름><번호>.wav). 로드 전이거나 실패하면 기존 합성음으로 재생
 const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, clatter: 4, thump: 3 };
@@ -1328,7 +1328,7 @@ class SoundEngine {
   }
 
   /**
-   * 11. 풀무질 송풍 ('쉭—' 필터링 바람 소리 + 3회차 백열 연소 점화 포효)
+   * 11. 풀무질 송풍 ('쉭—' 필터링 바람 소리 + 마지막 회차 백열 연소 점화 포효)
    */
   playBellowsWhoosh(pumpCount = 1, triggeredOverburn = false, device = 'bellows') {
     this.init();
@@ -1343,8 +1343,11 @@ class SoundEngine {
       // 김이 뿜어져 나오는 '치이익'
       this._noiseBurst({ at: now, dur: triggeredOverburn ? 0.9 : 0.35, vol: 0.4, from: 5200, to: 3000, q: 0.9 });
     }
-    const pitchBoost = 1 + Math.max(0, pumpCount - 1) * 0.14;
-    const dur = triggeredOverburn ? 0.36 : 0.24;
+    // 회차가 쌓일수록 바람이 높고 세지고, 불길이 '훅' 하고 받아침
+    const step = Math.max(0, pumpCount - 1);
+    const pitchBoost = 1 + step * 0.07;
+    const dur = triggeredOverburn ? 0.4 : 0.31;
+    this._noiseBurst({ at: now + 0.09, dur: 0.2 + step * 0.02, vol: 0.35 + step * 0.09, from: 190 + step * 24, to: 110, q: 0.8 });
 
     // 1) '쉭—' 송풍 노즐 에어 스윕 (밴드패스 노이즈)
     const airSrc = this.ctx.createBufferSource();
@@ -1358,7 +1361,7 @@ class SoundEngine {
 
     const airGain = this.ctx.createGain();
     airGain.gain.setValueAtTime(0.001, now);
-    airGain.gain.linearRampToValueAtTime(triggeredOverburn ? 0.36 : 0.28, now + 0.04);
+    airGain.gain.linearRampToValueAtTime(0.28 + step * 0.02, now + 0.05);
     airGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     airSrc.connect(bp);
@@ -1373,14 +1376,14 @@ class SoundEngine {
     lp.type = 'lowpass';
     lp.frequency.setValueAtTime(340, now);
     const tapGain = this.ctx.createGain();
-    tapGain.gain.setValueAtTime(0.22, now);
-    tapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    tapGain.gain.setValueAtTime(0.34, now);
+    tapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     tap.connect(lp);
     lp.connect(tapGain);
     tapGain.connect(this.sfxBus || this.masterGain);
-    tap.start(now, Math.random() * 0.4, 0.06);
+    tap.start(now, Math.random() * 0.4, 0.1);
 
-    // 3) 3회차 백열 연소 발동 시 화염 포효 + 고열 점화 음향
+    // 3) 마지막 회차 백열 연소 발동 시 화염 포효 + 고열 점화 음향
     if (triggeredOverburn) {
       const roarOsc = this.ctx.createOscillator();
       const roarGain = this.ctx.createGain();

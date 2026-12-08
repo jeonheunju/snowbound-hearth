@@ -407,13 +407,14 @@ export const BALANCE = Object.freeze({
     feverAxePowerMult: 1.5,
     feverCharcoalFuelMult: 1.5,
     fireboxDoorOpenMinSec: 0.65,
-    bellowsRequiredPumps: 3,
+    bellowsPumpsToFill: 6,    // 1회 당김 = 남은 격차 / (6 - 이미 한 횟수) = 처음 격차의 1/6씩
+    bellowsPumpHoldSec: 4.0,  // 이만큼 손을 놓으면 횟수가 풀림 (당겨 올린 화력은 그대로)
     bellowsDurationSec: 10.0,
     bellowsCooldownSec: 25.0,
     bellowsMinFuelRatio: 0.20,
     bellowsMeltMult: 2.0,
     bellowsEmberSpeedMult: 2.0,
-    bellowsPumpAnimSec: 0.34,
+    bellowsPumpAnimSec: 0.32, // 한 번 누르고 되돌아오는 시간. 이 동안 누른 [E]는 이어서 실행
     fireboxDoorHoldSec: 1.1, // 마지막 장작이 들어간 뒤 안을 볼 수 있게 문을 열어두는 시간
     // 열원 단계에 맞춰 바뀌는 산소 공급 장치
     oxygenDevices: {
@@ -427,10 +428,17 @@ export const BALANCE = Object.freeze({
   combustion: {
     maxLogs: 12,            // 화구에 보이는 장작 수 (오브젝트 풀 크기)
     maxQueue: 24,           // 자리가 나면 이어서 올라갈 대기 장작 (speciesQueue)
-    igniteSec: 3.5,         // 착화 대기: 화력이 최대까지 오르는 시간
+    igniteSec: 11,          // 장작에 불이 붙고 currentHeat가 targetHeat까지 자연히 오르는 시간
     hotBedIgniteMult: 0.25, // 대기열에서 이글거리는 불 위로 올라간 장작은 금방 붙음
     burnSec: 36,            // 불이 붙은 뒤 재가 될 때까지
     phases: { smolder: 0.15, char: 0.55, ember: 0.88 }, // burnProgress 구간 경계
+    heatLevels: [           // 하단 불꽃 게이지의 화력 단계 이름
+      { from: 0, name: '잔불' },
+      { from: 0.2, name: '약불' },
+      { from: 0.45, name: '중불' },
+      { from: 0.7, name: '강불' },
+      { from: 0.9, name: '맹화' },
+    ],
     waveFullChargeSec: 40,  // 폭염 게이지 0 -> 100%를 쿨타임 몇 초로 볼지 (송진 파열 단축 환산)
     traits: {
       pine: {
@@ -459,7 +467,7 @@ export const BALANCE = Object.freeze({
       hotColor: 0xb82500,
       maxColor: 0xff5a14,
       hotIntensity: 0.42,     // hotAt에서의 발광 세기
-      maxIntensity: 0.82,     // 최대 화력 / 완전 연소
+      maxIntensity: 0.82,     // 최대 화력 / 백열 연소
       pulse: 0.14,            // 최대 적열일 때 맥동 폭 (화구 조명과 같은 박자)
       pulseHz: 0.55,
       heatRate: 0.8,          // 무쇠가 달아오르는 속도 (1/초)
@@ -479,6 +487,7 @@ export const BALANCE = Object.freeze({
     },
     sparks: {
       pine: { count: 60, sec: 0.35, speedMin: 5, speedMax: 9 },
+      pump: { count: 14, countPerPump: 12, sec: 0.22, speedMin: 3.5, speedMax: 6, speedPerPump: 0.6 },
       overburn: { count: 320, sec: 1.3, speedMin: 7, speedMax: 13 },
     },
     sound: {
@@ -1178,10 +1187,42 @@ export function getCombustionModifiers(hearth) {
   };
 }
 
-/** 화력으로 나오고 있는 연료 = 현재 연료 - sum(아직 불이 덜 붙은 장작의 연료 * (1 - 착화 진행도)) */
+/** 목표 예고 화력 0~1 = 현재 연료 / 최대 연료 */
+export function getTargetHeat(hearth) {
+  return Math.min(1, Math.max(0, hearth.currentFuel / getHearthStageSpec(hearth.stage).maxFuel));
+}
+
+/**
+ * 자연 상승: H += (목표 - H) * dt / 남은 시간. 목표가 줄어드는 중에도 남은 시간이 끝나면 정확히 만남.
+ * 목표가 더 낮으면(연료 감소) 그대로 따라 내려감
+ */
+export function stepCurrentHeat(currentHeat, targetHeat, riseSec, dt) {
+  if (currentHeat >= targetHeat || riseSec <= dt) return { currentHeat: targetHeat, riseSec: 0 };
+  return { currentHeat: currentHeat + ((targetHeat - currentHeat) * dt) / riseSec, riseSec: riseSec - dt };
+}
+
+/** 상승 중에 장작을 더 넣으면 남은 시간 = 격차로 가중 평균 */
+export function getMergedRiseSec(gap, riseSec, gain, gainSec) {
+  return gap + gain > 0 ? (gap * riseSec + gain * gainSec) / (gap + gain) : 0;
+}
+
+/** 풀무 1회가 남은 것 중 끌어올리는 비율 = 1 / (bellowsPumpsToFill - 이미 한 횟수). 마지막 회차는 1 */
+export function getBellowsPullRatio(pumpsDone = 0) {
+  return 1 / Math.max(1, BALANCE.hearth.bellowsPumpsToFill - pumpsDone);
+}
+
+/** 풀무로 당겨 올릴 여지가 있는지 (불이 덜 붙은 장작 또는 예고 화력과의 격차) */
+export function isFireRising(hearth) {
+  return getSmolderingLogs(hearth).length > 0 || getTargetHeat(hearth) - hearth.currentHeat > 0.01;
+}
+
+export function getHeatLevelName(heat = 0) {
+  return BALANCE.combustion.heatLevels.filter((l) => heat >= l.from).pop().name;
+}
+
+/** 화력으로 나오고 있는 연료 = currentHeat * 최대 연료 */
 export function getHeatFuel(hearth) {
-  const pending = hearth.logs.reduce((sum, log) => sum + log.fuel * (1 - log.ignite), 0);
-  return Math.max(0, hearth.currentFuel - pending);
+  return hearth.currentHeat * getHearthStageSpec(hearth.stage).maxFuel;
 }
 
 /** 지금 열원이 내는 화력과 반경 (착화 진행도와 수종 보너스 포함) */
@@ -1194,13 +1235,12 @@ export function getHearthHeat({ hearth, upgrades, relics }) {
   };
 }
 
-/** 화력 비율 0~1 = 화력으로 나오는 연료 / 최대 연료 * 수종 보너스 */
+/** 화력 비율 0~1 = currentHeat * 수종 보너스 */
 export function getHeatRatio(hearth) {
-  const ratio = getHeatFuel(hearth) / getHearthStageSpec(hearth.stage).maxFuel;
-  return Math.min(1, ratio * getCombustionModifiers(hearth).powerMult);
+  return Math.min(1, hearth.currentHeat * getCombustionModifiers(hearth).powerMult);
 }
 
-/** 무쇠 온도는 목표(화력, 완전 연소 중에는 1)를 천천히 따라감: T += (목표 - T) * (1 - e^(-rate * dt)) */
+/** 무쇠 온도는 목표(화력, 백열 연소 중에는 1)를 천천히 따라감: T += (목표 - T) * (1 - e^(-rate * dt)) */
 export function stepIronHeat(iron, heatRatio, isOverburn, dt) {
   const { heatRate, overburnHeatRate, coolRate } = BALANCE.heatFx.redHot;
   const target = isOverburn ? 1 : heatRatio;
