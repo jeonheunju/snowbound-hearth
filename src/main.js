@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=37';
-import { GameRenderer } from './render.js?v=37';
-import { GameUI } from './ui.js?v=37';
-import { audio } from './audio.js?v=37';
-import { PLAYER, WORLD } from './config.js?v=37';
-import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=37';
+import { GameController } from './game.js?v=38';
+import { GameRenderer } from './render.js?v=38';
+import { GameUI } from './ui.js?v=38';
+import { audio } from './audio.js?v=38';
+import { PLAYER, WORLD } from './config.js?v=38';
+import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=38';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -101,12 +101,10 @@ function requestLock() {
       const maybePromise = canvas.requestPointerLock();
       if (maybePromise && typeof maybePromise.catch === 'function') {
         maybePromise.catch(() => {
-          ui.overlayDismissed = true;
           ui.setPointerLocked(false);
         });
       }
     } catch {
-      ui.overlayDismissed = true;
       ui.setPointerLocked(false);
     }
   }

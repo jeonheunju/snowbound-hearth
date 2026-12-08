@@ -2,7 +2,7 @@
 :root {
   --top-center-w: clamp(260px, 25vw, 360px);
   --top-center-h: calc(var(--top-center-w) * 0.306); /* 아래 칸을 접은 높이 */ /* 아래 안내 줄들이 이 밑에서 시작 */
-  --hearth-hud: clamp(138px, 17vh, 172px); /* 하단 화로 HUD 한 변 */
+  --hearth-hud: clamp(188px, 21vh, 224px); /* 하단 화로 HUD 한 변 */
   --text-main: #fff3dc;
   --text-sub: #d8c8b4;
   --amber: #d4943a;
@@ -73,7 +73,7 @@ html, body {
 }
 
 /* 무쇠 명판: 안내·알림·카드 공용 바탕 */
-:is(.crosshair-prompt, .crosshair-feedback, .hearth-action-callout, .snow-wall-hint, .pointer-overlay,
+:is(.crosshair-prompt, .crosshair-feedback, .hearth-action-callout, .snow-wall-hint,
   .floating-banner, .strike-result, .upgrade-card, .drawer-rebuild-card,
   .drawer-smelt-card, .drawer-relic-strip, .rare-slot, .drawer-tab-btn, .relic-choice-card,
   .choice-modal-panel, .settings-keybinds, .ghost-action-btn, .drawer-close-btn) {
@@ -415,27 +415,6 @@ html, body {
   opacity: 1;
 }
 
-/* 포인터 락 진입 / ESC 복귀 반투명 안내 */
-.pointer-overlay {
-  position: fixed;
-  width: max-content;
-  max-width: 94vw;
-  bottom: calc(var(--hearth-hud) + 24px);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 9px 18px;
-  font-size: 0.84rem;
-  font-weight: 700;
-  cursor: pointer;
-  z-index: 18;
-  transition: opacity 0.18s ease;
-}
-
-.pointer-overlay.is-hidden {
-  opacity: 0;
-  pointer-events: none;
-}
-
 /* 상단 손그림 HUD 2종. 칸 위치는 그림 속 숯색 철판의 실제 자리, 글자 크기는 액자 너비 기준 */
 .top-left-hud,
 .top-center-hud {
@@ -451,7 +430,7 @@ html, body {
 .top-left-hud {
   top: 10px;
   left: 12px;
-  width: clamp(240px, 22vw, 320px);
+  width: clamp(390px, 31vw, 490px);
   aspect-ratio: 4 / 1;
 }
 
@@ -497,14 +476,19 @@ html, body {
 }
 
 .top-resources {
-  --size: clamp(13px, 5cqw, 16px);
-  inset: 22% 9% 40%;
-  justify-content: space-around;
+  --size: clamp(13px, 1.05vw, 16px);
+  inset: 22% 0 40%;
+  padding: 0 7%;
+  justify-content: space-evenly;
+  gap: 6px;
 }
 
 .top-resources > span {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .top-resources > [hidden] {
@@ -512,21 +496,20 @@ html, body {
 }
 
 .top-resources img {
-  width: 1.75em;
-  height: 1.75em;
+  width: clamp(20px, 1.6vw, 26px);
+  height: clamp(20px, 1.6vw, 26px);
+  flex-shrink: 0;
+  object-fit: contain;
 }
 
-/* 칸이 5개 이상이면 숫자를 아이콘 모서리에 겹쳐 아이콘 크기를 지킴 */
-.top-resources.is-crowded b {
-  margin-left: -0.45em;
-  font-size: 0.85em;
-  -webkit-text-stroke: 3px #17110c;
-  paint-order: stroke;
+.top-resources b {
+  font-weight: 800;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 2px #000000;
 }
 
 .top-carry,
 .top-forge {
-  --size: clamp(10px, 4.2cqw, 13px);
+  --size: clamp(11px, 0.9vw, 13px);
   gap: 0.4em;
   line-height: 1;
 }
@@ -581,35 +564,87 @@ html, body {
 
 .top-thaw {
   position: absolute;
-  inset: 32.8% 7.7% 38.1%;
+  inset: 32.8% 8.5% 38.1%;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 0.4cqw;
-  padding: 0 4%;
-  clip-path: polygon(4.2% 0, 95.8% 0, 100% 28%, 100% 71%, 95.8% 100%, 4.2% 100%, 0 71%, 0 28%);
-}
-
-/* 얼음에서 열기로. 색은 칸 전체 너비에 고정되고 채워진 만큼만 드러남 */
-.top-thaw-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: linear-gradient(90deg, #2f6f9c, #5a7f8e 35%, #b8642a 70%, #f0912c) 0 0 / 84.6cqw 100% no-repeat;
-  box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.45), inset -2px 0 0 #ffe0a0;
-  opacity: 0.85;
-  transition: width 0.4s ease-out;
+  align-items: center;
+  gap: 4px;
+  padding: 0 3.5%;
 }
 
 .top-rate {
-  --size: 6cqw;
+  --size: clamp(12px, 4.4cqw, 15px);
   position: relative;
-  line-height: 1.25;
-  paint-order: stroke;
-  -webkit-text-stroke: 3px rgba(12, 9, 7, 0.85);
+  line-height: 1.1;
+  color: #f6e7c8;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.96), 0 0 2px #0d0907;
+}
+
+.top-rate b {
+  color: #ffd882;
+  font-weight: 900;
 }
 
 .top-rate span {
-  color: color-mix(in srgb, #ff9a2e var(--heat, 0%), #fff3dc);
+  color: color-mix(in srgb, #ffb04a var(--heat, 0%), #f6e7c8);
+}
+
+.top-thaw-track {
+  position: relative;
+  width: 100%;
+  height: clamp(10px, 1.1vh, 13px);
+  background: #141110;
+  border: 1px solid #4a3f38;
+  border-radius: 3px;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9);
+  overflow: hidden;
+}
+
+/* 10% 단위 미세 눈금 분할선으로 트랙 밋밋함 제거 */
+.top-thaw-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc(10% - 1px),
+    rgba(10, 8, 7, 0.48) calc(10% - 1px) 10%
+  );
+}
+
+/* 따뜻한 열기 그라데이션 + 상단 1px 유리 광택 + 끝단 밝은 포인트 글로우 */
+.top-thaw-fill {
+  position: relative;
+  height: 100%;
+  width: 0%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #b8370b 0%, #f58216 65%, #ffe07d 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 8px #ffc45c;
+  transition: width 0.4s ease-out;
+}
+
+.top-thaw-fill::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 3px;
+  background: #fff6d1;
+  box-shadow: 0 0 8px 2px #ffc45c;
+}
+
+.top-thaw-fill.is-empty {
+  box-shadow: none;
+}
+
+.top-thaw-fill.is-empty::after {
+  display: none;
 }
 
 .top-goal {
@@ -637,8 +672,10 @@ html, body {
 /* 하단 중앙 손그림 화염관 & 폭염 아크 */
 .hud-bottom-center {
   position: fixed;
-  bottom: 6px;
+  bottom: 8px;
   left: 50%;
+  width: var(--hearth-hud);
+  height: var(--hearth-hud);
   transform: translateX(-50%);
   z-index: 10;
   pointer-events: none;
@@ -646,7 +683,7 @@ html, body {
 
 /* 모탕 작업 중에는 충전 게이지 아래로 작게 물러남 */
 .is-block-work .hud-bottom-center {
-  --hearth-hud: 125px;
+  --hearth-hud: 140px;
 }
 
 .hearth-hud {
@@ -714,7 +751,7 @@ html, body {
   animation: waveReadyPulse 1.1s ease-in-out infinite;
 }
 
-.is-wave-ready :is(.hh-wave, .hh-wave-text) {
+.is-wave-ready .hh-wave {
   animation: waveReadyPulse 1.1s ease-in-out infinite;
 }
 
@@ -723,31 +760,33 @@ html, body {
   50% { filter: brightness(1.4) drop-shadow(0 0 12px #ffbe4d); }
 }
 
-.hh-text {
-  fill: #ffeccb;
-  stroke: #17110c;
-  stroke-width: 12;
-  stroke-linejoin: round;
-  paint-order: stroke;
-  text-anchor: middle;
-  dominant-baseline: central;
+.hh-label {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: #ffeccb;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98), 0 0 5px rgba(14, 9, 5, 0.95);
 }
 
-.hh-heat-text {
-  font-size: 118px;
-  stroke-width: 22px;
+.hh-heat-label {
+  top: 75%;
+  font-size: clamp(13px, 1.3vh, 15px);
 }
 
-.hh-wave-text {
-  font-size: 84px;
-  stroke-width: 18;
+.hh-wave-label {
+  top: 89.8%;
+  font-size: clamp(11px, 1.1vh, 13px);
 }
 
-.is-wave-ready .hh-wave-text {
-  fill: #ffdf85;
-  font-size: 120px;
+.hud-bottom-center.is-wave-ready .hh-wave-label {
+  color: #ffdf85;
+  font-size: clamp(12px, 1.2vh, 14px);
+  animation: waveReadyPulse 1.1s ease-in-out infinite;
 }
 
 /* 플로팅 배너 */

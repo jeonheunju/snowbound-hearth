@@ -19,7 +19,7 @@ import {
   getAutoWedgePeriod,
   getBellowsMeltMultiplier,
   getHearthHeat,
-} from './data/balance.js?v=37';
+} from './data/balance.js?v=38';
 import {
   UPGRADE_TABS,
   UPGRADES,
@@ -27,11 +27,11 @@ import {
   RELICS,
   getUpgradeCost,
   canAffordUpgrade,
-} from './data/upgrades.js?v=37';
-import { audio } from './audio.js?v=37';
-import { loadUiFrames } from './ui/frameImage.js?v=37';
-import { HearthHud } from './ui/hearthHud.js?v=37';
-import { TopHud } from './ui/topHud.js?v=37';
+} from './data/upgrades.js?v=38';
+import { audio } from './audio.js?v=38';
+import { loadUiFrames } from './ui/frameImage.js?v=38';
+import { HearthHud } from './ui/hearthHud.js?v=38';
+import { TopHud } from './ui/topHud.js?v=38';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
@@ -69,7 +69,6 @@ export class GameUI {
     this.mouseSensScale = 1.0;
     this.activeTab = 'axe';
     this.pointerLocked = false;
-    this.overlayDismissed = false;
     this._lastRelicKey = null;
     this._lastPendingRelicKey = null;
     this._stagnationNotifiedKey = null;
@@ -113,7 +112,6 @@ export class GameUI {
     this.elEscapeStats = document.getElementById('escape-stats');
     this.elBtnEscapeContinue = document.getElementById('btn-escape-continue');
 
-    this.elOverlay = document.getElementById('pointer-overlay');
     this.elToastLayer = document.getElementById('toast-layer');
     this.elSettingsModal = document.getElementById('settings-modal');
     this.elBtnCloseSettings = document.getElementById('btn-close-settings');
@@ -223,16 +221,9 @@ export class GameUI {
       this.toggleSettings(false);
     });
 
-    this.elOverlay?.addEventListener('click', () => {
-      this.overlayDismissed = true;
-      this.elOverlay.classList.add('is-hidden');
-      this.callbacks.onRequestPointerLock?.();
-    });
-
     this.elBtnEscapeContinue?.addEventListener('click', () => {
       this.escapeModalOpen = false;
       if (this.elEscapeModal) this.elEscapeModal.style.display = 'none';
-      this._syncOverlayVisibility();
     });
   }
 
@@ -287,21 +278,10 @@ export class GameUI {
     } else if (this.elSettingsModal) {
       this.elSettingsModal.style.display = 'none';
     }
-    this._syncOverlayVisibility();
-  }
-
-  _syncOverlayVisibility() {
-    if (this.elOverlay) {
-      this.elOverlay.classList.toggle(
-        'is-hidden',
-        this.pointerLocked || this.drawerOpen || this.overlayDismissed || this.isModalOpen()
-      );
-    }
   }
 
   setPointerLocked(locked) {
     this.pointerLocked = Boolean(locked);
-    this._syncOverlayVisibility();
   }
 
   toggleDrawer(forceState) {
@@ -315,7 +295,6 @@ export class GameUI {
       }
       this.renderDrawer();
     }
-    this._syncOverlayVisibility();
   }
 
   renderRelicModal() {
@@ -325,7 +304,6 @@ export class GameUI {
 
     if (choices.length === 0) {
       this.elRelicModal.style.display = 'none';
-      this._syncOverlayVisibility();
       return;
     }
 
@@ -355,7 +333,6 @@ export class GameUI {
     }
 
     this.elRelicModal.style.display = 'flex';
-    this._syncOverlayVisibility();
   }
 
   showEscapeModal(elapsedSec = this.game.state.elapsedSec) {
@@ -376,7 +353,6 @@ export class GameUI {
     if (this.elEscapeModal) {
       this.elEscapeModal.style.display = 'flex';
     }
-    this._syncOverlayVisibility();
   }
 
   /** 조준점 안내 명판. [E] 같은 키 표시는 황동 키캡으로 */

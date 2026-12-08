@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=37" />
+  <link rel="stylesheet" href="./style.css?v=38" />
   <script type="importmap">
     {
       "imports": {
@@ -41,11 +41,6 @@
   <div id="snow-wall-hint" class="snow-wall-hint">깊은 눈</div>
   <div id="hearth-action-callout" class="hearth-action-callout" aria-live="polite"></div>
 
-  <!-- 초기/ESC PointerLock 진입 안내 -->
-  <button id="pointer-overlay" type="button" class="pointer-overlay">
-    화면을 클릭해 설산으로 들어가기 (WASD 이동 · 좌클릭 벌목/채굴/분할 · E 들기/투입/강화소 · ESC 일시정지)
-  </button>
-
   <!-- 좌상단 손그림 자원 HUD (src/ui/topHud.js) -->
   <header class="top-left-hud">
     <img class="ui-frame" data-ui-frame="ui_top_left_hud.png" alt="" />
@@ -73,8 +68,10 @@
     <img class="ui-frame" data-ui-frame="ui_top_center_hud.png" alt="" />
     <div class="top-title" data-top="title" data-fit></div>
     <div class="top-thaw">
-      <div class="top-thaw-fill" data-top="thawFill"></div>
-      <div class="top-rate" data-fit><b data-top="pct"></b> • <span data-top="rate"></span></div>
+      <div class="top-rate" data-fit><b data-top="pct"></b> &nbsp;•&nbsp; <span data-top="rate"></span></div>
+      <div class="top-thaw-track">
+        <div class="top-thaw-fill" data-top="thawFill"></div>
+      </div>
     </div>
     <div class="top-goal" data-top="goal" data-fit></div>
   </section>
@@ -85,6 +82,8 @@
   <!-- 하단 중앙: 손그림 화염관(현재/예고 화력) + 폭염 아크 (src/ui/hearthHud.js) -->
   <section class="hud-bottom-center">
     <svg id="hearth-hud" class="hearth-hud" aria-hidden="true"></svg>
+    <span id="hh-heat-text" class="hh-label hh-heat-label">0%</span>
+    <span id="hh-wave-text" class="hh-label hh-wave-label"></span>
   </section>
 
   <!-- 강화소: 손그림 철판 액자 (명판 제목 + 안쪽 스크롤 본문) -->
@@ -196,6 +195,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=37"></script>
+  <script type="module" src="./src/main.js?v=38"></script>
 </body>
 </html>

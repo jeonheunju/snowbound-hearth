@@ -4,8 +4,8 @@
  * 좌표는 모두 그림을 1000x1000으로 본 값
  */
 
-import { getTopFlameRatio } from '../data/balance.js?v=37';
-import { clearOuterBackground, loadUiImage } from './frameImage.js?v=37';
+import { getTopFlameRatio } from '../data/balance.js?v=38';
+import { clearOuterBackground, loadUiImage } from './frameImage.js?v=38';
 
 const SIZE = 1000;
 const TEXTURE_SIZE = 1000; // SIZE보다 줄이면 화면 확대 때 흐려짐
@@ -230,17 +230,18 @@ const MARKUP = `
     </g>
   </g>
   <g data-el="wave" class="hh-wave"><g mask="url(#hh-arc)">${fullImage('lit')}</g></g>
-  <circle class="hh-socket" cx="${SOCKET.x}" cy="${SOCKET.y}" r="${SOCKET.r}"/>
-  <text data-el="heatText" class="hh-text hh-heat-text" x="500" y="770"></text>
-  <text data-el="waveText" class="hh-text hh-wave-text" x="${SOCKET.x}" y="${SOCKET.y}"></text>`;
+  <circle class="hh-socket" cx="${SOCKET.x}" cy="${SOCKET.y}" r="${SOCKET.r}"/>`;
 
 export class HearthHud {
   constructor(svg) {
     this.svg = svg;
+    this.container = svg.parentElement;
     svg.setAttribute('viewBox', `0 0 ${SIZE} ${SIZE}`);
     svg.innerHTML = MARKUP;
     this.el = {};
     svg.querySelectorAll('[data-el]').forEach((node) => { this.el[node.dataset.el] = node; });
+    this.el.heatText = this.container?.querySelector('#hh-heat-text') || null;
+    this.el.waveText = this.container?.querySelector('#hh-wave-text') || null;
     this.arms = svg.querySelectorAll('.hh-arm');
     this.heat = 0;
     this.target = 0;
@@ -290,8 +291,9 @@ export class HearthHud {
     classList.toggle('has-target', targetHeat > currentHeat + 0.02);
     classList.toggle('is-overburn', isOverburn);
     classList.toggle('is-wave-ready', isWaveReady);
-    el.heatText.textContent = `${Math.round(currentHeat * 100)}%`;
-    el.waveText.textContent = isWaveLocked ? '' : isWaveReady ? 'Q' : `${Math.floor(waveRatio * 100)}%`;
+    this.container?.classList.toggle('is-wave-ready', isWaveReady);
+    if (el.heatText) el.heatText.textContent = `${Math.round(currentHeat * 100)}%`;
+    if (el.waveText) el.waveText.textContent = isWaveLocked ? '' : isWaveReady ? 'Q' : `${Math.floor(waveRatio * 100)}%`;
   }
 
   /** 풀무 1회: 관 속 불이 번쩍 */

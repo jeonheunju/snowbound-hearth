@@ -2,8 +2,8 @@
  * 상단 손그림 HUD 2종: 좌측 자원 바(ui_top_left_hud.png), 중앙 해빙 진행도(ui_top_center_hud.png)
  */
 
-import { BALANCE, getMaterialCounts, getMaxCarryFirewood, getMaxCarryTrunks } from '../data/balance.js?v=37';
-import { canAffordUpgrade, UPGRADES } from '../data/upgrades.js?v=37';
+import { BALANCE, getMaterialCounts, getMaxCarryFirewood, getMaxCarryTrunks } from '../data/balance.js?v=38';
+import { canAffordUpgrade, UPGRADES } from '../data/upgrades.js?v=38';
 
 const RATE_WINDOW_SEC = 4;
 const RATE_SAMPLE_SEC = 0.25;
@@ -74,7 +74,6 @@ export class TopHud {
       set(id, shortCount(amount));
       el[id].parentElement.hidden = amount < 1 && !stats.foundMaterials.includes(id);
     }
-    this.resources.classList.toggle('is-crowded', this.resources.querySelectorAll('[hidden]').length < 2);
 
     let carry = `${trunks}/${getMaxCarryTrunks(upgrades.haul_capacity, relics)}`;
     if (rounds > 0) carry = `${rounds}/1`;
@@ -87,6 +86,7 @@ export class TopHud {
     set('title', BALANCE.zones[world.unlockedZone - 1].shortName);
     const pct = world.thawRatio * 100;
     el.thawFill.style.width = `${pct.toFixed(2)}%`;
+    el.thawFill.classList.toggle('is-empty', pct <= 0.05);
     set('pct', `${pct.toFixed(1)}%`);
     set('rate', `+${this._getMeltRate(state).toFixed(1)}/s`);
     el.rate.style.setProperty('--heat', `${Math.round(Math.min(1, hearth.currentHeat) * 100)}%`);
