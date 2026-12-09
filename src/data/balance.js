@@ -662,6 +662,7 @@ export const BALANCE = Object.freeze({
     gnawGrowth: 1.18,         // 갉기 DPS = baseGnawDps * 1.18^덧니 * 온기
     gnawTickSec: 0.45,        // 이 간격마다 한 입씩 피해
     gnawReachM: 1.1,          // 나무 밑동 앞 이 거리에서 갉음
+    gnawNotchY: 0.62,         // 비버가 처음 갉는 나무의 홈 높이 (m, 입 높이)
     warmth: {
       hotRatio: 0.70,         // 화력 이상이면 신남 버프
       hotMult: 1.25,

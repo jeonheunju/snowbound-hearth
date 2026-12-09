@@ -15,8 +15,8 @@ import {
   getRoundsPerTrunk,
   getRoundMaxHp,
   getTrunkMaxHp,
-} from './data/balance.js?v=45';
-import { WORLD, getGroundElevation } from './config.js?v=45';
+} from './data/balance.js?v=46';
+import { WORLD, getGroundElevation } from './config.js?v=46';
 
 export const BEAVER_UPGRADE_KEYS = ['crewCount', 'steelTeeth', 'leatherHarness', 'brassHelmet'];
 const BEAVER_UPGRADE_MAX = { crewCount: 4, steelTeeth: 10, leatherHarness: 8, brassHelmet: 3 };
@@ -522,11 +522,14 @@ function updateUnit(game, unit, dt, heat) {
       unit.workTimer += dt;
       while (unit.workTimer >= gnawTickSec && tree.state === 'standing') {
         unit.workTimer -= gnawTickSec;
+        if (tree.notchY == null) tree.notchY = BALANCE.beaver.gnawNotchY; // 입 높이에 홈이 파이게
+        tree.hitDir = Math.atan2(tree.z - unit.z, tree.x - unit.x);
         game._damageStandingTree(tree, getBeaverGnawDps(b.upgrades.steelTeeth, heat) * gnawTickSec);
         tree.hitFlash = 0.12;
         game.events.push({
           type: 'beaver_gnaw',
           unitId: unit.id,
+          treeId: tree.id,
           species: tree.species,
           x: unit.x + Math.sin(unit.yaw) * 0.55,
           y: getGroundElevation(tree.x, tree.z) + 0.35,

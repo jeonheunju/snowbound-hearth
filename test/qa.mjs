@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=45';
+import { GameController } from '../src/game.js?v=46';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -62,9 +62,9 @@ import {
   getBeaverCarryCap,
   getBeaverCount,
   isBeaverShivering,
-} from '../src/data/balance.js?v=45';
-import { UPGRADES, RELICS, getUpgradeCost, canAffordUpgrade } from '../src/data/upgrades.js?v=45';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=45';
+} from '../src/data/balance.js?v=46';
+import { UPGRADES, RELICS, getUpgradeCost, canAffordUpgrade } from '../src/data/upgrades.js?v=46';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=46';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {

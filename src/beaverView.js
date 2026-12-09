@@ -4,8 +4,8 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { BALANCE } from './data/balance.js?v=45';
-import { VERSION, getGroundElevation } from './config.js?v=45';
+import { BALANCE } from './data/balance.js?v=46';
+import { VERSION, getGroundElevation } from './config.js?v=46';
 
 const TAIL_Z = -0.17;          // 이보다 뒤(-Z)이고 낮은 삼각형은 꼬리로 분리해 따로 흔듦
 const TAIL_MAX_Y = 0.24;
@@ -238,14 +238,44 @@ export class BeaverView {
     }
   }
 
+  /** 갉는 나무 줄기 표면에서 입이 닿는 점 (줄기 반지름은 렌더 메시 기준) */
+  _getGnawContact(u) {
+    const game = this.r.game;
+    const tree = game.state.entities.trees.find((t) => t.id === u.targetTreeId);
+    if (!tree) return null;
+    const mesh = this.r.treeMeshMap?.get(tree.id);
+    const trunkR = mesh?.userData.trunkR ?? 0.35;
+    const dx = u.x - tree.x;
+    const dz = u.z - tree.z;
+    const d = Math.hypot(dx, dz) || 0.001;
+    return {
+      dist: d,
+      trunkR,
+      x: tree.x + (dx / d) * trunkR,
+      z: tree.z + (dz / d) * trunkR,
+      y: getGroundElevation(tree.x, tree.z) + (tree.notchY ?? BALANCE.beaver.gnawNotchY),
+      nx: dx / d,
+      nz: dz / d,
+    };
+  }
+
   onGnaw(ev) {
-    for (let i = 0; i < 4; i++) {
-      const a = Math.random() * Math.PI * 2;
+    const u = this.r.game.state.beavers.units.find((k) => k.id === ev.unitId);
+    const c = u && this._getGnawContact(u);
+    const ox = c ? c.x : ev.x;
+    const oy = c ? c.y : ev.y;
+    const oz = c ? c.z : ev.z;
+    const nx = c ? c.nx : 0;
+    const nz = c ? c.nz : 0;
+    // 나무껍질 조각이 비버 쪽(바깥)으로 튀어나옴
+    for (let i = 0; i < 9; i++) {
+      const side = (Math.random() - 0.5) * 2.2;
+      const s = 1.1 + Math.random() * 1.6;
       this.r.spawnParticle({
-        x: ev.x, y: ev.y, z: ev.z,
-        vx: Math.cos(a) * 1.3, vy: 1 + Math.random() * 1.6, vz: Math.sin(a) * 1.3,
-        gravity: -9.8, scale: 0.32 + Math.random() * 0.3, maxLife: 0.45 + Math.random() * 0.3,
-        color: i % 2 ? 0xc89a62 : 0xe2c08c,
+        x: ox, y: oy + (Math.random() - 0.5) * 0.12, z: oz,
+        vx: nx * s - nz * side, vy: 0.8 + Math.random() * 2.2, vz: nz * s + nx * side,
+        gravity: -9.8, scale: 0.4 + Math.random() * 0.45, maxLife: 0.55 + Math.random() * 0.4,
+        color: i % 3 === 0 ? 0x8a5a32 : i % 3 === 1 ? 0xc89a62 : 0xe8c890,
       });
     }
   }
@@ -336,8 +366,15 @@ export class BeaverView {
           body.position.y = Math.abs(Math.sin(ph)) * 0.028;
           body.rotation.x = 0.08;
         } else if (u.gnawing) {
-          body.rotation.x = 0.22 + Math.sin(t * 19 + u.id) * 0.1; // 앞으로 숙여 갉기
-          body.position.z = 0.4 + Math.sin(t * 19 + u.id) * 0.03; // 밑동 앞 1.1m 자리에서 몸을 쭉 내밀어 나무껍질에 닿게
+          // 뒷발로 일어서 줄기에 바짝 붙고, 머리를 앞뒤·좌우로 빠르게 비틀며 갉음
+          const c = this._getGnawContact(u);
+          const reach = c ? Math.max(0, Math.min(0.95, c.dist - c.trunkR - 0.2)) : 0.4;
+          const bite = Math.pow(Math.abs(Math.sin(t * 13 + u.id)), 0.5); // 툭툭 끊어 무는 리듬
+          body.scale.set(0.96, 1.14, 0.96);
+          body.position.z = reach + bite * 0.035;
+          body.rotation.x = -0.12 + bite * 0.2;
+          body.rotation.y = Math.sin(t * 6.5 + u.id) * 0.2;
+          body.rotation.z = Math.sin(t * 6.5 + u.id + 1) * 0.06;
         } else {
           body.position.y = Math.sin(t * 2 + u.id) * 0.006;  // 숨쉬기
         }

@@ -25,7 +25,7 @@ import {
   getBeaverGnawDps,
   getBeaverSpeed,
   getBeaverCarryCap,
-} from './data/balance.js?v=45';
+} from './data/balance.js?v=46';
 import {
   UPGRADE_TABS,
   UPGRADES,
@@ -35,12 +35,12 @@ import {
   canAffordUpgrade,
   getUpgradeLevel,
   isUpgradeLocked,
-} from './data/upgrades.js?v=45';
-import { audio } from './audio.js?v=45';
-import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=45';
-import { VERSION } from './config.js?v=45';
-import { HearthHud } from './ui/hearthHud.js?v=45';
-import { TopHud } from './ui/topHud.js?v=45';
+} from './data/upgrades.js?v=46';
+import { audio } from './audio.js?v=46';
+import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=46';
+import { VERSION } from './config.js?v=46';
+import { HearthHud } from './ui/hearthHud.js?v=46';
+import { TopHud } from './ui/topHud.js?v=46';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 // 강화소 v4 손그림 파츠 11종 (assets/ui/forge_v4). 하나라도 못 불러오면 loadUiImage가 빨간 오류 경로를 띄움
