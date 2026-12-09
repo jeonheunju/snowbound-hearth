@@ -4,9 +4,9 @@
  * 최악의 낭비에서도 열원 개축이 막히지 않는지 확인함. 장작·송진·해빙 속도는 계산하지 않음
  */
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=43';
-import { BALANCE, getAxePower, getAxeSwingProfile, getScrapVeinAmount, getSmeltRecipe } from '../src/data/balance.js?v=43';
-import { HEARTH_REBUILDS, UPGRADES, getUpgradeCost } from '../src/data/upgrades.js?v=43';
+import { GameController } from '../src/game.js?v=44';
+import { BALANCE, getAxePower, getAxeSwingProfile, getScrapVeinAmount, getSmeltRecipe } from '../src/data/balance.js?v=44';
+import { HEARTH_REBUILDS, UPGRADES, getUpgradeCost } from '../src/data/upgrades.js?v=44';
 
 const SCRAP_TIME_SHARE = 0.25; // 플레이 시간 중 고철을 캐러 다니는 비율
 const WALK_SEC = 10;           // 다음 더미까지 걷는 시간
@@ -17,7 +17,7 @@ const zoneOf = (z) => (z > -8 ? 0 : z > -17 ? 1 : z > -25 ? 2 : 3);
 const veins = new GameController().state.entities.props
   .filter((p) => p.type === 'scrap')
   .map((p) => ({ base: p.amount, hp: p.maxHp, zone: zoneOf(p.z), harvests: 0, readyAt: 0 }));
-const metals = UPGRADES.filter((u) => ['scrap', 'steel'].some((c) => c === u.primaryCurrency || c === u.secondaryCurrency));
+const metals = UPGRADES.filter((u) => !u.beaverKey && ['scrap', 'steel'].some((c) => c === u.primaryCurrency || c === u.secondaryCurrency));
 /** 강철은 제련에 드는 고철로 환산 */
 const inScrap = (cost, stage) => (cost.scrap || 0) + (cost.steel || 0) * getSmeltRecipe(stage).scrapCost;
 

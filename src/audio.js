@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 4)
  */
 
-import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=43';
+import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=44';
 
 // 실제 녹음 효과음 (assets/sfx/<이름><번호>.wav). 로드 전이거나 실패하면 기존 합성음으로 재생
 const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, clatter: 4, thump: 3 };
@@ -1214,6 +1214,20 @@ class SoundEngine {
   }
 
   /** 쓰러지기 직전 '끼이이익—': 마찰로 걸렸다 풀리는 떨림을 나무통 공명에 통과시킴 */
+  /** 비버가 나무를 갉는 소리: 플레이어 도끼질보다 gainDb만큼 작고, 멀수록 작아짐 (atten 0~1) */
+  playBeaverGnaw(gainDb = -8, atten = 1) {
+    this.init();
+    if (!this.ctx || this.muted || !this.whiteNoiseBuffer || atten <= 0.01) return;
+    const now = this.ctx.currentTime;
+    const g = Math.pow(10, gainDb / 20) * atten; // 도끼 타격(약 0.3) 기준 상대 음량
+    const j = 0.9 + Math.random() * 0.2;
+    for (let i = 0; i < 3; i++) {
+      const at = now + i * 0.055 + Math.random() * 0.01;
+      this._noiseBurst({ at, dur: 0.03, vol: 0.3 * g, from: 2300 * j, to: 1500 * j, q: 3.2 });
+      this._noiseBurst({ at: at + 0.006, dur: 0.018, vol: 0.16 * g, from: 5200 * j, q: 2 });
+    }
+  }
+
   playTreeCreak() {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;

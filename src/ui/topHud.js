@@ -2,8 +2,8 @@
  * 상단 손그림 HUD 2종: 좌측 자원 바(ui_top_left_hud.png), 중앙 해빙 진행도(ui_top_center_hud.png)
  */
 
-import { BALANCE, getMaterialCounts, getMaxCarryFirewood, getMaxCarryTrunks } from '../data/balance.js?v=43';
-import { canAffordUpgrade, UPGRADES } from '../data/upgrades.js?v=43';
+import { BALANCE, getMaterialCounts, getMaxCarryFirewood, getMaxCarryTrunks } from '../data/balance.js?v=44';
+import { canAffordUpgrade, UPGRADES } from '../data/upgrades.js?v=44';
 
 const RATE_WINDOW_SEC = 4;
 const RATE_SAMPLE_SEC = 0.25;

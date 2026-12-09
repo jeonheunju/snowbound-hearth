@@ -1296,6 +1296,13 @@ html, body {
   white-space: normal; /* 긴 수치는 두 줄로 */
 }
 
+/* 비버 구출 전 잠긴 장비: 안내 문구를 다 보이게 */
+.is-locked .fv4-stat {
+  font-size: calc(3.3 * var(--fv4-cu));
+  color: #b8d8ee;
+  text-overflow: clip;
+}
+
 .fv4-stat em {
   color: #ffe082;
   font-style: normal;

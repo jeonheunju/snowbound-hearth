@@ -5,7 +5,8 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=43';
+import { BeaverView } from './beaverView.js?v=44';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=44';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -27,7 +28,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=43';
+} from './data/balance.js?v=44';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -263,6 +264,7 @@ export class GameRenderer {
     this._initStaticScenery();
     this._initHearthStages();
     this._loadHearthGlbModels();
+    this.beaverView = new BeaverView(this);
     this._initChoppingBlockBase();
     this._initFirstPersonViewmodels();
     this._initEntityContainers();
@@ -3984,6 +3986,9 @@ export class GameRenderer {
   }
 
   handleGameEvent(ev) {
+    if (ev.type === 'beaver_rescued') return this.beaverView.onRescued(ev);
+    if (ev.type === 'beaver_gnaw') return this.beaverView.onGnaw(ev);
+    if (ev.type === 'beaver_deposit') return this.beaverView.onDeposit(ev);
     if (ev.type === 'axe_swing_start') {
       const prof = ev.profile || getAxeSwingProfile(this.game.state.upgrades.axe_power);
       this.swingAnim.active = true;
@@ -5908,6 +5913,7 @@ export class GameRenderer {
     this._updateSplittingRounds(Math.max(0, worldDt));
     this._updateFlyingFibers(Math.max(0, worldDt));
     this._syncDynamicEntities();
+    this.beaverView.update(Math.max(0, worldDt));
     this.syncCameraAndViewmodels(clampedDt);
 
     // 5. 폭염/폭발 충격파 링 & 부채꼴 화염 열풍 갱신

@@ -4,3 +4,7 @@ Thumbs.db
 *.log
 test-results/
 playwright-report/
+
+# 비공개 키·중간 산출물
+.env
+assets/models/beaver_raw.glb

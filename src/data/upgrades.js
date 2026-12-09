@@ -3,7 +3,7 @@
  * Reference: docs/01_GAME_DESIGN_AND_AGY_SPEC.md, docs/02_BALANCE_AND_FORMULAS.md
  */
 
-import { calcExponentialCost } from './balance.js?v=43';
+import { calcExponentialCost } from './balance.js?v=44';
 
 export const UPGRADE_TABS = Object.freeze([
   { id: 'axe', label: '도끼 & 운반', subLabel: 'AXE & HAUL' },
@@ -157,6 +157,72 @@ export const UPGRADES = Object.freeze([
     growth: 1.28,
     maxLevel: 12,
   },
+  // 비버 일꾼단 장비: 레벨은 state.beavers.upgrades[beaverKey]에 저장, 구출 전에는 잠김.
+  // secondaryBaseCost가 있으면 두 재화를 1레벨부터 함께 요구
+  {
+    id: 'beaver_crew',
+    beaverKey: 'crewCount',
+    requiresBeaver: true,
+    tab: 'automation',
+    icon: 'beaver',
+    name: '비버 동료 영입',
+    desc: '일꾼 비버 1마리 추가',
+    primaryCurrency: 'firewood',
+    secondaryCurrency: 'scrap',
+    baseCost: 140,
+    growth: 1.75,
+    secondaryBaseCost: 24,
+    secondaryGrowth: 1.6,
+    maxLevel: 4,
+  },
+  {
+    id: 'beaver_teeth',
+    beaverKey: 'steelTeeth',
+    requiresBeaver: true,
+    tab: 'automation',
+    icon: 'beaver',
+    name: '강철 덧니',
+    desc: '비버 갉기 속도 증가',
+    primaryCurrency: 'scrap',
+    secondaryCurrency: 'steel',
+    baseCost: 30,
+    growth: 1.3,
+    secondaryBaseCost: 2,
+    secondaryGrowth: 1.3,
+    maxLevel: 10,
+  },
+  {
+    id: 'beaver_harness',
+    beaverKey: 'leatherHarness',
+    requiresBeaver: true,
+    tab: 'automation',
+    icon: 'beaver',
+    name: '가죽 멜빵',
+    desc: '이동 속도·운반량 증가',
+    primaryCurrency: 'firewood',
+    secondaryCurrency: 'resin',
+    baseCost: 70,
+    growth: 1.32,
+    secondaryBaseCost: 3,
+    secondaryGrowth: 1.3,
+    maxLevel: 8,
+  },
+  {
+    id: 'beaver_helmet',
+    beaverKey: 'brassHelmet',
+    requiresBeaver: true,
+    tab: 'automation',
+    icon: 'beaver',
+    name: '황동 안전모',
+    desc: '하역 시 원목 자동 절단',
+    primaryCurrency: 'steel',
+    secondaryCurrency: 'resin',
+    baseCost: 6,
+    growth: 1.8,
+    secondaryBaseCost: 10,
+    secondaryGrowth: 1.6,
+    maxLevel: 3,
+  },
   {
     id: 'dozer_power',
     hidden: true, // 강화소에 안 보임. 예전 세이브의 레벨은 그대로 효과 유지
@@ -181,7 +247,9 @@ export function getUpgradeCost(upgradeDef, currentLevel = 0) {
   const primaryAmount = calcExponentialCost(upgradeDef.baseCost, upgradeDef.growth, currentLevel);
   const cost = { [upgradeDef.primaryCurrency]: primaryAmount };
 
-  if (upgradeDef.secondaryCurrency) {
+  if (upgradeDef.secondaryCurrency && upgradeDef.secondaryBaseCost != null) {
+    cost[upgradeDef.secondaryCurrency] = calcExponentialCost(upgradeDef.secondaryBaseCost, upgradeDef.secondaryGrowth ?? 1.35, currentLevel);
+  } else if (upgradeDef.secondaryCurrency) {
     const midThreshold = Math.floor(upgradeDef.maxLevel / 2);
     if (currentLevel >= midThreshold) {
       const tierOffset = currentLevel - midThreshold;
@@ -221,10 +289,21 @@ export const HEARTH_REBUILDS = Object.freeze({
   },
 });
 
+/** 현재 레벨 (비버 장비는 state.beavers.upgrades에 따로 저장) */
+export function getUpgradeLevel(def, state) {
+  return (def.beaverKey ? state.beavers?.upgrades?.[def.beaverKey] : state.upgrades?.[def.id]) || 0;
+}
+
+/** 비버를 아직 구출하지 못해 잠긴 강화인지 */
+export function isUpgradeLocked(def, state) {
+  return Boolean(def.requiresBeaver && !state.beavers?.rescued);
+}
+
 /** 최대 레벨이 아니고 지금 자원으로 살 수 있는지 */
-export function canAffordUpgrade(def, { upgrades, resources }) {
-  const level = upgrades[def.id] || 0;
-  return !def.hidden && level < def.maxLevel
+export function canAffordUpgrade(def, state) {
+  const { resources } = state;
+  const level = getUpgradeLevel(def, state);
+  return !def.hidden && !isUpgradeLocked(def, state) && level < def.maxLevel
     && Object.entries(getUpgradeCost(def, level)).every(([key, amount]) => (resources[key] || 0) >= amount);
 }
 

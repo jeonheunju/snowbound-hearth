@@ -21,7 +21,11 @@ import {
   getEffectiveResidual,
   getHearthHeat,
   getMaterialCounts,
-} from './data/balance.js?v=43';
+  getBeaverCount,
+  getBeaverGnawDps,
+  getBeaverSpeed,
+  getBeaverCarryCap,
+} from './data/balance.js?v=44';
 import {
   UPGRADE_TABS,
   UPGRADES,
@@ -29,12 +33,14 @@ import {
   RELICS,
   getUpgradeCost,
   canAffordUpgrade,
-} from './data/upgrades.js?v=43';
-import { audio } from './audio.js?v=43';
-import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=43';
-import { VERSION } from './config.js?v=43';
-import { HearthHud } from './ui/hearthHud.js?v=43';
-import { TopHud } from './ui/topHud.js?v=43';
+  getUpgradeLevel,
+  isUpgradeLocked,
+} from './data/upgrades.js?v=44';
+import { audio } from './audio.js?v=44';
+import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=44';
+import { VERSION } from './config.js?v=44';
+import { HearthHud } from './ui/hearthHud.js?v=44';
+import { TopHud } from './ui/topHud.js?v=44';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 // 강화소 v4 손그림 파츠 11종 (assets/ui/forge_v4). 하나라도 못 불러오면 loadUiImage가 빨간 오류 경로를 띄움
@@ -53,6 +59,7 @@ const FORGE_V4_ART_BY_ID = Object.freeze({
   boot_speed: 'boots',
   rebuild: 'hearth', heat_output: 'vent', heat_radius: 'reflector', overdrive_charge: 'catalyst', beacon_cap: 'hearth',
   tree_regrow: 'conifer', smelt: 'automation',
+  beaver_crew: 'beaver', beaver_teeth: 'beaver', beaver_harness: 'beaver', beaver_helmet: 'beaver',
 });
 const FORGE_V4_TAB_ART = Object.freeze({ axe: 'axe', hearth: 'hearth', automation: 'automation' });
 // 재료 손그림 아이콘 (강철은 손그림이 아직 없어 글자만)
@@ -447,6 +454,19 @@ export class GameUI {
   }
 
   handleGameEvent(ev) {
+    if (ev.type === 'beaver_rescued') {
+      this.spawnBanner('얼어붙은 비버를 구출했습니다! 앞마당 동료 합류', true, 3600);
+      if (this.drawerOpen) this.renderDrawer();
+      return;
+    }
+    if (ev.type === 'beaver_shiver') {
+      this.spawnBanner(ev.on ? '화로가 식어 비버들이 화로 앞에서 떨고 있습니다' : '화로가 따뜻해져 비버들이 다시 일하러 갑니다', false, 2600);
+      return;
+    }
+    if (ev.type === 'beaver_deposit' && ev.resin > 0) {
+      this.spawnBanner(`비버 안전모 절단 · 송진 +${ev.resin}`, true);
+      return;
+    }
     if (ev.type === 'axe_bounce') {
       this.showCrosshairFeedback(ev.message || '[E]로 들어 모탕으로 옮기세요');
     } else if (ev.type === 'block_charge_abort') {
@@ -595,6 +615,26 @@ export class GameUI {
         if (isMax) return `비콘 ${1 + curLv}개 · ${curR.toFixed(1)}m (MAX)`;
         return `비콘 ${1 + curLv}→${1 + nextLv}개 · ${curR.toFixed(1)}→${getBeaconRadius(nextLv).toFixed(1)}m`;
       }
+      case 'beaver_crew': {
+        const cur = getBeaverCount(true, curLv);
+        if (isMax) return `비버 ${cur}마리 (MAX)`;
+        return `비버 ${cur}마리 → ${getBeaverCount(true, nextLv)}마리`;
+      }
+      case 'beaver_teeth': {
+        const cur = getBeaverGnawDps(curLv, 0.5);
+        if (isMax) return `갉기 ${cur.toFixed(1)}/s (MAX)`;
+        return `갉기 ${cur.toFixed(1)}/s → ${getBeaverGnawDps(nextLv, 0.5).toFixed(1)}/s`;
+      }
+      case 'beaver_harness': {
+        const fmt = (lv) => `+${Math.round((getBeaverSpeed(lv, 0.5) / getBeaverSpeed(0, 0.5) - 1) * 100)}%·${getBeaverCarryCap(lv)}개`;
+        if (isMax) return `${fmt(curLv)} (MAX)`;
+        return `${fmt(curLv)} → ${fmt(nextLv)}`;
+      }
+      case 'beaver_helmet': {
+        const fmt = (lv) => ['절단 없음', '토막 절단', '송진 준비', '송진 25%'][lv];
+        if (isMax) return `${fmt(curLv)} (MAX)`;
+        return `${fmt(curLv)} → ${fmt(nextLv)}`;
+      }
       case 'tree_regrow': {
         const curPct = 100 + curLv * 14;
         if (isMax) return `재생 속도 ${curPct}% (MAX)`;
@@ -705,17 +745,18 @@ export class GameUI {
       });
     }
     for (const def of UPGRADES.filter((u) => u.tab === this.activeTab && !u.hidden)) {
-      const level = state.upgrades[def.id] || 0;
+      const level = getUpgradeLevel(def, state);
       const isMax = level >= def.maxLevel;
       const canBuy = canAffordUpgrade(def, state);
-      const label = this._getUpgradeDeltaLabel(def, level, isMax, state);
+      const locked = isUpgradeLocked(def, state);
+      const label = locked ? '눈더미를 녹여 비버를 구출하세요' : this._getUpgradeDeltaLabel(def, level, isMax, state);
       const arrow = label.indexOf('→');
       cards.push({
         id: def.id, art: def.id, name: def.name, level: isMax ? 'MAX' : `Lv.${level}/${def.maxLevel}`, desc: def.desc,
         stat: arrow < 0 ? [label] : [label.slice(0, arrow).trim(), label.slice(arrow + 1).trim()],
         progress: level / def.maxLevel,
         costs: isMax ? [] : Object.entries(getUpgradeCost(def, level)).map(([key, amount]) => ({ key, amount, have: resources[key] || 0 })),
-        button: isMax ? '최대' : canBuy ? '강화' : '부족', canBuy, isMax,
+        button: locked ? '잠김' : isMax ? '최대' : canBuy ? '강화' : '부족', canBuy, isMax, locked,
         onBuy: () => this.game.buyUpgrade(def.id),
       });
     }
@@ -738,7 +779,7 @@ export class GameUI {
       ? `${escapeHtml(info.stat[0])} <span class="fv4-arrow">→</span> <em>${escapeHtml(info.stat[1])}</em>`
       : escapeHtml(info.stat[0]);
     const card = document.createElement('div');
-    card.className = `forge-v4-card${info.canBuy ? ' is-affordable' : ''}${info.isMax ? ' is-max' : ''}${info.id && this._lastBoughtUpgradeId === info.id ? ' is-just-bought' : ''}`;
+    card.className = `forge-v4-card${info.canBuy ? ' is-affordable' : ''}${info.isMax ? ' is-max' : ''}${info.id && this._lastBoughtUpgradeId === info.id ? ' is-just-bought' : ''}${info.locked ? ' is-locked' : ''}`;
     card.innerHTML = `
       <div class="fv4-card-body">
         <div class="fv4-info">

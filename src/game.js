@@ -77,13 +77,14 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=43';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=43';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=43';
+} from './data/balance.js?v=44';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost, getUpgradeLevel, isUpgradeLocked } from './data/upgrades.js?v=44';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=44';
+import { createBeaverState, normalizeBeaverState, migrateBeaverSave, syncBeaverCount, updateBeavers } from './beavers.js?v=44';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
-const CURRENT_SAVE_VERSION = 3;
+const CURRENT_SAVE_VERSION = 4;
 
 /** 들고 있던 장작을 수종별로 번갈아 섞음 (수종 안에서는 원래 순서 유지) */
 function mixFirewoodBySpecies(pieces) {
@@ -180,6 +181,12 @@ const SAVE_MIGRATIONS = Object.freeze({
       },
     };
   },
+  // v4: 비버 일꾼단 상태 추가 (기존 진행은 그대로)
+  3: (payload) => ({
+    ...payload,
+    saveVersion: 4,
+    state: migrateBeaverSave(payload.state || {}),
+  }),
 });
 
 export function createInitialState() {
@@ -321,6 +328,7 @@ export function createInitialState() {
       cratesOpened: 0,
       foundMaterials: [], // 한 번이라도 얻은 재료 (HUD 칸은 얻은 뒤부터 표시)
     },
+    beavers: createBeaverState(),
     prototypeSplitOverride: null,
   };
 }
@@ -3076,8 +3084,9 @@ export class GameController {
   buyUpgrade(upgradeId) {
     const def = UPGRADES.find((u) => u.id === upgradeId);
     if (!def) return false;
+    if (isUpgradeLocked(def, this.state)) return false;
 
-    const curLv = this.state.upgrades[upgradeId] || 0;
+    const curLv = getUpgradeLevel(def, this.state);
     if (curLv >= def.maxLevel) return false;
 
     const costs = getUpgradeCost(def, curLv);
@@ -3088,7 +3097,12 @@ export class GameController {
       this.state.resources[resKey] -= amt;
     }
 
-    this.state.upgrades[upgradeId] = curLv + 1;
+    if (def.beaverKey) {
+      this.state.beavers.upgrades[def.beaverKey] = curLv + 1;
+      syncBeaverCount(this.state.beavers);
+    } else {
+      this.state.upgrades[upgradeId] = curLv + 1;
+    }
     if (upgradeId === 'split_tier') {
       this.state.prototypeSplitOverride = null;
     }
@@ -3096,7 +3110,7 @@ export class GameController {
     this.events.push({
       type: 'upgrade_bought',
       upgradeId,
-      level: this.state.upgrades[upgradeId],
+      level: curLv + 1,
     });
     return true;
   }
@@ -3200,8 +3214,11 @@ export class GameController {
             cutDamage: [],
             maxHp: tMaxHp,
             hitFlash: 0,
+            ...(tree.beaverFelledId != null ? { claimBeaverId: tree.beaverFelledId } : {}),
           });
-          this.events.push({ type: 'trunk_spawned', x: tx, z: tz });
+          delete tree.beaverFelledId;
+          delete tree.claimBeaverId;
+          this.events.push({ type: 'trunk_spawned', x: tx, z: tz, byBeaver: this.state.entities.trunks.at(-1).claimBeaverId != null });
           const rareDrop = getTreeRareDrop(tree);
           if (rareDrop) this._dropRareLoot(tree, rareDrop);
 
@@ -3559,6 +3576,9 @@ export class GameController {
       }
     }
 
+    // 비버 일꾼단 (구출 판정 · 벌목/운반 AI · 화로 온기 반응)
+    updateBeavers(this, clampedDt);
+
     if (this.state.upgrades.auto_cart > 0) {
       this.state.automation.cartTimer += clampedDt;
       const cartPeriod = Math.max(0.6, 3.2 - this.state.upgrades.auto_cart * 0.2);
@@ -3754,7 +3774,13 @@ export class GameController {
         world: { ...fresh.world, ...parsed.state.world },
         upgrades: { ...fresh.upgrades, ...parsed.state.upgrades },
         stats: { ...fresh.stats, ...(parsed.state.stats || {}) },
+        beavers: normalizeBeaverState(parsed.state.beavers),
       };
+      // 비버가 노리던 나무·원목 표시는 다시 찾게 비움
+      for (const t of [...this.state.entities.trees, ...this.state.entities.trunks]) {
+        delete t.claimBeaverId;
+        delete t.beaverFelledId;
+      }
 
       if (!Array.isArray(this.state.entities.mineralShards)) {
         this.state.entities.mineralShards = [];
@@ -3767,7 +3793,7 @@ export class GameController {
       const { crit_mastery: oldMastery = 0, ...upgrades } = this.state.upgrades;
       const masteryMax = UPGRADES.find((u) => u.id === 'charge_mastery').maxLevel;
       upgrades.charge_mastery = Math.min(masteryMax, Math.max(upgrades.charge_mastery, oldMastery));
-      for (const def of UPGRADES) upgrades[def.id] = Math.min(def.maxLevel, upgrades[def.id] || 0); // 상한이 낮아진 강화
+      for (const def of UPGRADES) if (!def.beaverKey) upgrades[def.id] = Math.min(def.maxLevel, upgrades[def.id] || 0); // 상한이 낮아진 강화
       this.state.upgrades = upgrades;
       // 앞마당 돌 하나를 화로 오른쪽 앞으로 옮김 (아직 안 캔 돌만)
       const movedStone = this.state.entities.props.find((pr) => pr.type === 'stone' && !pr.collected && pr.x === 2.4 && pr.z === -1.8);

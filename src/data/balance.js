@@ -651,6 +651,42 @@ export const BALANCE = Object.freeze({
     dozerPowerPerLevel: 0.25,
   },
 
+  // 비버 일꾼단: 기본 수종 벌목 + 원목 운반만 맡음 (희귀 수종·모탕 콤보는 플레이어 몫)
+  beaver: {
+    // 얼어붙은 눈더미: 반경 안 평균 눈 깊이가 기준 이하로 녹으면 자동 구출
+    rescue: { x: -6.4, z: -5.8, radiusM: 2.2, thawDepthM: 0.18, sampleStepM: 0.55, checkSec: 0.5 },
+    maxCount: 5,              // 구출 1마리 + 동료 영입 4
+    baseSpeed: 1.55,          // m/s
+    speedPerHarnessLv: 0.10,  // 이동 속도 = baseSpeed * (1 + 0.10 * 멜빵) * 온기
+    baseGnawDps: 2.6,
+    gnawGrowth: 1.18,         // 갉기 DPS = baseGnawDps * 1.18^덧니 * 온기
+    gnawTickSec: 0.45,        // 이 간격마다 한 입씩 피해
+    gnawReachM: 1.1,          // 나무 밑동 앞 이 거리에서 갉음
+    warmth: {
+      hotRatio: 0.70,         // 화력 이상이면 신남 버프
+      hotMult: 1.25,
+      normalMult: 1.0,
+      shiverBelow: 0.15,      // 화력이 이 아래로 떨어지면 작업 중단·화로 앞에서 떨기
+      resumeAt: 0.22,         // 이만큼 회복해야 다시 일하러 감
+    },
+    shiverRing: { minM: 2.5, maxM: 3.5 },
+    workSnowDepthM: 0.65,     // 이보다 얕은 곳의 나무만 벰
+    workSpecies: ['pine', 'birch', 'deadwood'],
+    carry: { base: 1, harnessLvPerLog: 2, max: 5, extraPickupRadiusM: 6, pickupReachM: 0.9 },
+    helmet: { autoBuckLv: 1, resinLv: 3, resinChance: 0.25 },
+    // 앞마당 하역 구역 (모탕 오른쪽 뒤)
+    deposit: { x: 7.6, z: 2.2, arriveM: 0.8, restSec: 0.6, zoneRadiusM: 3.2, slotGapM: 0.75, slotCount: 6, maxQueuedRounds: 6, looseRoundRingM: 1.1 },
+    waitFallSec: 4,           // 쓰러뜨린 나무가 원목이 될 때까지 기다리는 최대 시간
+    arriveM: 0.18,            // 목표 지점 도착 판정
+    turnRate: 9,              // rad/s
+    // 화로·설비 둘레를 피하는 간단한 반발 (A* 없음)
+    avoid: { marginM: 1.1, strength: 1.6, treeRadiusM: 0.55 },
+    stuck: { checkSec: 5, minProgressM: 0.5, sidestepSec: 1.2 },
+    spawnScatterM: 0.8,
+    gnawSoundDb: -8,          // 플레이어 도끼질보다 작게
+    soundFalloffM: 18,        // 이 거리면 거의 안 들림
+  },
+
   blizzard: {
     intervalSec: 240,
     warningSec: 15,
@@ -705,6 +741,46 @@ export function getRelicModifiers(relicIds = []) {
     if (def.overdriveBonusMult) mods.overdriveBonusMult += def.overdriveBonusMult;
   }
   return mods;
+}
+
+/** 비버 온기 배율: 화력 0.70 이상 신남 1.25, 그 아래 1.0 (떨기 구간은 상태 머신이 처리) */
+export function getBeaverWarmthMult(heatRatio = 0) {
+  const { hotRatio, hotMult, normalMult } = BALANCE.beaver.warmth;
+  return heatRatio >= hotRatio ? hotMult : normalMult;
+}
+
+/** 떨기 상태 판정 (내려갈 땐 0.15 미만, 다시 일하려면 0.22 이상) */
+export function isBeaverShivering(heatRatio = 0, wasShivering = false) {
+  const { shiverBelow, resumeAt } = BALANCE.beaver.warmth;
+  return wasShivering ? heatRatio < resumeAt : heatRatio < shiverBelow;
+}
+
+/** 이동 속도 = baseSpeed * (1 + 0.10 * 멜빵 Lv) * 온기 */
+export function getBeaverSpeed(harnessLv = 0, heatRatio = 0) {
+  const { baseSpeed, speedPerHarnessLv } = BALANCE.beaver;
+  return baseSpeed * (1 + speedPerHarnessLv * harnessLv) * getBeaverWarmthMult(heatRatio);
+}
+
+/** 갉기 DPS = baseGnawDps * 1.18^덧니 Lv * 온기 */
+export function getBeaverGnawDps(teethLv = 0, heatRatio = 0) {
+  const { baseGnawDps, gnawGrowth } = BALANCE.beaver;
+  return baseGnawDps * Math.pow(gnawGrowth, teethLv) * getBeaverWarmthMult(heatRatio);
+}
+
+/** 한 번에 나르는 원목 수 = 1 + floor(멜빵 Lv / 2), 최대 5 */
+export function getBeaverCarryCap(harnessLv = 0) {
+  const { base, harnessLvPerLog, max } = BALANCE.beaver.carry;
+  return Math.min(max, base + Math.floor(harnessLv / harnessLvPerLog));
+}
+
+/** 일꾼 수: 구출 전 0, 구출 후 1 + 동료 영입 Lv (최대 5) */
+export function getBeaverCount(rescued, crewLv = 0) {
+  return rescued ? Math.min(BALANCE.beaver.maxCount, 1 + crewLv) : 0;
+}
+
+/** 비버가 벨 수 있는 나무인지 (기본 수종만, 거대 황금 고목 제외) */
+export function isBeaverWorkTree(tree) {
+  return tree.state === 'standing' && !tree.isGoldenGiant && BALANCE.beaver.workSpecies.includes(tree.species || 'pine');
 }
 
 /**

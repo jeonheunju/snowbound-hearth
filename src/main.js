@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=43';
-import { GameRenderer } from './render.js?v=43';
-import { GameUI } from './ui.js?v=43';
-import { audio } from './audio.js?v=43';
-import { PLAYER, WORLD } from './config.js?v=43';
-import { BALANCE, getEffectiveResidual, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=43';
+import { GameController } from './game.js?v=44';
+import { GameRenderer } from './render.js?v=44';
+import { GameUI } from './ui.js?v=44';
+import { audio } from './audio.js?v=44';
+import { PLAYER, WORLD } from './config.js?v=44';
+import { BALANCE, getEffectiveResidual, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=44';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -353,6 +353,12 @@ function animate(now) {
       audio.playGlanceBounce();
     } else if (ev.type === 'prop_broken') {
       audio.playMineralStrike(ev.propType, true);
+    } else if (ev.type === 'beaver_gnaw') {
+      const pl = game.state.player;
+      const near = Math.max(0, 1 - Math.hypot(ev.x - pl.x, ev.z - pl.z) / BALANCE.beaver.soundFalloffM);
+      audio.playBeaverGnaw(BALANCE.beaver.gnawSoundDb, near * near);
+    } else if (ev.type === 'tree_falling' && ev.byBeaver) {
+      // 비버가 쓰러뜨린 나무는 기우는·떨어지는 소리만 (도끼 마무리 쿵 소리 없음)
     } else if (ev.type === 'tree_falling') {
       audio.playThud({ kind: 'tree', species: ev.species, damageRatio: 1, axeTier: ev.axeTier });
       if (ev.fibersSnapped) audio.playFiberSnap();
