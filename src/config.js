@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md, docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-export const VERSION = '38';
+export const VERSION = '39';
 
 export const PALETTE = Object.freeze({
   // Snow & Soil
@@ -78,7 +78,7 @@ export const WORLD = Object.freeze({
   hearthPos: { x: 0, y: 0, z: 0 },
   bellowsOffset: { x: -1.38, z: 0.38 },
   blockPos: { x: 5.0, y: 0, z: 0.2 },
-  anvilPos: { x: -5.0, y: 0, z: 0.2 },
+  anvilPos: { x: -5.0, y: 0, z: 3.4 },
   cabinPos: { x: 0, y: 0, z: 7.5 },
   woodshedPos: { x: 8.6, y: 0, z: 5.6 },
   yardSafeRadius: 9.5,

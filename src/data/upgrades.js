@@ -3,7 +3,7 @@
  * Reference: docs/01_GAME_DESIGN_AND_AGY_SPEC.md, docs/02_BALANCE_AND_FORMULAS.md
  */
 
-import { calcExponentialCost } from './balance.js?v=38';
+import { calcExponentialCost } from './balance.js?v=39';
 
 export const UPGRADE_TABS = Object.freeze([
   { id: 'axe', label: '도끼 & 운반', subLabel: 'AXE & HAUL' },
@@ -23,7 +23,7 @@ export const UPGRADES = Object.freeze([
     baseCost: 14,
     growth: 1.20,
     secondaryGrowth: 1.22,
-    maxLevel: 30,
+    maxLevel: 20,
   },
   {
     id: 'split_tier',
@@ -83,7 +83,7 @@ export const UPGRADES = Object.freeze([
     secondaryCurrency: null,
     baseCost: 40,
     growth: 1.28,
-    maxLevel: 40,
+    maxLevel: 25,
   },
   {
     id: 'heat_radius',
@@ -95,7 +95,7 @@ export const UPGRADES = Object.freeze([
     secondaryCurrency: 'resin',
     baseCost: 60,
     growth: 1.34,
-    maxLevel: 25,
+    maxLevel: 18,
   },
   {
     id: 'overdrive_charge',
@@ -159,6 +159,7 @@ export const UPGRADES = Object.freeze([
   },
   {
     id: 'dozer_power',
+    hidden: true, // 강화소에 안 보임. 예전 세이브의 레벨은 그대로 효과 유지
     tab: 'automation',
     icon: 'dozer',
     name: '제설 불도저 출력 강화',
@@ -223,7 +224,7 @@ export const HEARTH_REBUILDS = Object.freeze({
 /** 최대 레벨이 아니고 지금 자원으로 살 수 있는지 */
 export function canAffordUpgrade(def, { upgrades, resources }) {
   const level = upgrades[def.id] || 0;
-  return level < def.maxLevel
+  return !def.hidden && level < def.maxLevel
     && Object.entries(getUpgradeCost(def, level)).every(([key, amount]) => (resources[key] || 0) >= amount);
 }
 

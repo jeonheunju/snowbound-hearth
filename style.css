@@ -773,6 +773,10 @@ html, body {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98), 0 0 5px rgba(14, 9, 5, 0.95);
 }
 
+.is-residual .hh-heat-label {
+  color: #ff9a4a;
+}
+
 .hh-heat-label {
   top: 75%;
   font-size: clamp(13px, 1.3vh, 15px);

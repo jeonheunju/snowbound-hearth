@@ -187,7 +187,7 @@ export const BALANCE = Object.freeze({
         autoSplitUnlocked: false,   // 해빙수 물레방아: 손으로 쪼갤 필요가 없어짐
       },
       // 회수·리필 T(L) = max(min, base / (1 + swing.speedPerLevel * L_axe))
-      refillDelaySec: 0.65, // 분할 -> 다음 토막이 모탕에 '탁' 안착할 때까지
+      refillDelaySec: 0.35, // 분할 -> 다음 토막이 모탕에 '탁' 안착할 때까지
       refillMinSec: 0.30,
       pullMinSec: 0.14,
       refillHopSec: 0.22,   // 그중 토막이 모탕으로 날아오르는 시간
@@ -478,7 +478,14 @@ export const BALANCE = Object.freeze({
   rareLootHoldSec: 1.1, // 바닥에서 빛나다가 끌려오기 시작할 때까지
 
   hearth: {
-    minResidualRatio: 0.35,
+    startFuel: 90,            // 새 게임 시작 연료 (1단계 최대 100)
+    // 연료가 바닥나도 남는 잔열 비율 (단계별). 연료 0부터 residualDecayMaxSec 동안 0까지 선형 감쇠
+    minResidualRatio: [0.35, 0.22, 0.10, 0.05, 0.02],
+    residualDecayMaxSec: 180,
+    ignitionBurnMult: 0.5,    // 장작에 불이 붙는 중에는 연료가 이 배율로 탐
+    meltRateCapRatio: 0.15,   // HUD 해빙 속도 상한 = pi * R^2 * 이 값 (m²/s)
+    boilerScale: 0.62,        // 5단계 증기 보일러 모델 크기
+    boilerView: { dist: 5.2, pitch: -0.12 }, // 5단계 미리보기 시작 시점: 화로 앞 거리(m)와 내려다보는 각
     fuelRatioWeight: 0.65,
     heatPowerPerLevel: 0.18,
     heatRadiusPerLevel: 0.08,
@@ -584,6 +591,7 @@ export const BALANCE = Object.freeze({
       maxDist: 32,
       roarCutoffMin: 180,
       roarCutoffMax: 620,
+      roarMinHeat: 0.05,      // 화력이 이보다 낮거나 불씨가 완전히 꺼지면 웅웅 소리 없음
       roarGainMin: 0.1,
       roarGainMax: 0.42,
       crackleSlowSec: 1.5,    // 화력 0일 때 평균 간격
@@ -1235,11 +1243,20 @@ export function getHearthStageSpec(stage = 1) {
   return BALANCE.hearthStages[clamped];
 }
 
-export function getTotalHeatPower(stage = 1, heatLevel = 0, currentFuel = 0, relicIds = []) {
+/** 유효 잔열 = minResidualRatio[단계] * max(0, 1 - 연료 0 이후 경과초 / residualDecayMaxSec) */
+export function getEffectiveResidual(stage = 1, residualDecaySec = 0) {
+  const { minResidualRatio, residualDecayMaxSec } = BALANCE.hearth;
+  return minResidualRatio[getHearthStageSpec(stage).stage - 1] * Math.max(0, 1 - residualDecaySec / residualDecayMaxSec);
+}
+
+/** P = 기본 화력 * 열출력 레벨 * (유효 잔열 + 0.65 * 연료 비율). 연료와 잔열이 모두 0이면 0 */
+export function getTotalHeatPower(stage = 1, heatLevel = 0, currentFuel = 0, relicIds = [], residualDecaySec = 0) {
   const spec = getHearthStageSpec(stage);
   const mods = getRelicModifiers(relicIds);
   const fuelRatio = Math.min(1, Math.max(0, currentFuel / spec.maxFuel));
-  const fuelFactor = BALANCE.hearth.minResidualRatio + BALANCE.hearth.fuelRatioWeight * fuelRatio;
+  const residual = getEffectiveResidual(stage, residualDecaySec);
+  if (fuelRatio <= 0 && residual <= 0) return 0;
+  const fuelFactor = residual + BALANCE.hearth.fuelRatioWeight * fuelRatio;
   return spec.basePower * (1 + BALANCE.hearth.heatPowerPerLevel * Math.max(0, heatLevel)) * fuelFactor * mods.heatPowerMult;
 }
 
@@ -1384,7 +1401,7 @@ export function getHearthHeat({ hearth, upgrades, relics }) {
   const fuel = getHeatFuel(hearth);
   return {
     fuel,
-    power: getTotalHeatPower(hearth.stage, upgrades.heat_output, fuel, relics) * getCombustionModifiers(hearth).powerMult,
+    power: getTotalHeatPower(hearth.stage, upgrades.heat_output, fuel, relics, hearth.residualDecaySec) * getCombustionModifiers(hearth).powerMult,
     radius: getTotalHeatRadius(hearth.stage, upgrades.heat_radius, hearth.heatWaveTimer > 0, fuel, hearth.stokePulseTimer),
   };
 }
@@ -1427,14 +1444,14 @@ export function getHearthSoundNear(dist) {
 }
 
 /** 화로 소리 4단 중 지속음의 크기와 파열음 간격. edgeDist = 플레이어와 해빙 경계의 거리 */
-export function getHearthSoundMix({ heatRatio, isOverburn = false, dist = 0, edgeDist = Infinity }) {
+export function getHearthSoundMix({ heatRatio, isOverburn = false, dist = 0, edgeDist = Infinity, isDead = false }) {
   const s = BALANCE.heatFx.sound;
   const drive = isOverburn ? 1 : heatRatio;
   const near = getHearthSoundNear(dist);
   return {
     near,
     roarCutoff: s.roarCutoffMin * Math.pow(s.roarCutoffMax / s.roarCutoffMin, drive),
-    roarGain: near * (s.roarGainMin + (s.roarGainMax - s.roarGainMin) * drive),
+    roarGain: !isOverburn && (isDead || heatRatio < s.roarMinHeat) ? 0 : near * (s.roarGainMin + (s.roarGainMax - s.roarGainMin) * drive),
     crackleGain: near * s.crackleGain,
     crackleIntervalSec: s.crackleSlowSec * Math.pow(s.crackleFastSec / s.crackleSlowSec, drive),
     sizzleGain: Math.pow(Math.max(0, 1 - edgeDist / s.sizzleRange), 2) * (s.sizzleGainMin + (s.sizzleGainMax - s.sizzleGainMin) * drive),

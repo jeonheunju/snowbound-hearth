@@ -77,9 +77,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=38';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=38';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=38';
+} from './data/balance.js?v=39';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=39';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=39';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -222,9 +222,10 @@ export function createInitialState() {
     // 열원 5단계 상태
     hearth: {
       stage: 1,
-      currentFuel: 35,
-      currentHeat: 0.35,     // 실제 화력 0~1
-      targetHeat: 0.35,      // 넣은 장작으로 도달할 예고 화력 0~1 (= 연료 비율)
+      currentFuel: BALANCE.hearth.startFuel,
+      currentHeat: BALANCE.hearth.startFuel / BALANCE.hearthStages[1].maxFuel, // 실제 화력 0~1
+      targetHeat: BALANCE.hearth.startFuel / BALANCE.hearthStages[1].maxFuel,     // 넣은 장작으로 도달할 예고 화력 0~1 (= 연료 비율)
+      residualDecaySec: 0,   // 연료가 0이 된 뒤 흐른 초 (잔열 감쇠)
       heatRiseTimer: 0,      // currentHeat가 targetHeat에 닿을 때까지 남은 초
       overdriveGauge: 0,
       heatWaveTimer: 0,
@@ -703,7 +704,7 @@ function createInitialEntities(unlockedZone = 1) {
   const propDefs = [
     // Zone 1 앞마당 돌 3개 (Stage 2 조건)
     { type: 'stone', x: -2.4, z: -1.8, amount: 1, hp: 1, revealDepth: 0.56 },
-    { type: 'stone', x: 2.4, z: -1.8, amount: 1, hp: 1, revealDepth: 0.56 },
+    { type: 'stone', x: 3.4, z: -0.6, amount: 1, hp: 1, revealDepth: 0.56 },
     { type: 'stone', x: -2.6, z: 3.8, amount: 1, hp: 1, revealDepth: 0.56 },
 
     // Zone 1 고철 광맥 7개 + 가스통 + 첫 보급상자
@@ -1201,7 +1202,7 @@ export class GameController {
       return bestTarget;
     }
 
-    if (tHearth < Infinity && (p.carryFirewood.length > 0 || rebuildCheck.can || this.state.hearth.stage >= 4)) {
+    if (tHearth < Infinity) {
       if (p.carryFirewood.length > 0) {
         bestTarget = {
           kind: 'hearth',
@@ -1216,18 +1217,18 @@ export class GameController {
           dist: tHearth,
           prompt: '[E] 개축',
         };
-      } else if (this.state.hearth.stage >= 4) {
+      } else if (this.state.hearth.stage >= 4 && this.canSmeltSteel().can) {
         bestTarget = {
           kind: 'smelt',
           id: 'hearth',
           dist: tHearth,
           prompt: '[E] 제련',
         };
+      } else {
+        bestTarget = { kind: 'hearth', id: 'hearth', dist: tHearth, prompt: '[E] 화로 (장작 필요)' };
       }
-      if (bestTarget) {
-        p.targetInfo = bestTarget;
-        return bestTarget;
-      }
+      p.targetInfo = bestTarget;
+      return bestTarget;
     }
 
     // 1-1. 앞마당 3D 강화소(모루/작업대) — 전 단계 상시 [E] 상호작용
@@ -2530,7 +2531,10 @@ export class GameController {
     const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
     if (stage === 3) return { x: WORLD.hearthPos.x, y: hGy + 1.0, z: WORLD.hearthPos.z + 0.5, arc: 0.3 };
     if (stage === 4) return { x: WORLD.hearthPos.x, y: hGy + 1.4, z: WORLD.hearthPos.z + 0.1, arc: 0.6 };
-    if (stage >= 5) return { x: WORLD.hearthPos.x, y: hGy + 0.85, z: WORLD.hearthPos.z + 0.95, arc: 0.4 };
+    if (stage >= 5) {
+      const s = BALANCE.hearth.boilerScale;
+      return { x: WORLD.hearthPos.x, y: hGy + 0.85 * s, z: WORLD.hearthPos.z + 0.95 * s, arc: 0.4 };
+    }
     return { x: WORLD.hearthPos.x, y: hGy + 0.36, z: WORLD.hearthPos.z, arc: 1.22 };
   }
 
@@ -2764,6 +2768,7 @@ export class GameController {
     this._stepHeat(0);
     const before = hearth.targetHeat;
     hearth.currentFuel = Math.min(maxFuel, hearth.currentFuel + amount);
+    if (amount > 0) hearth.residualDecaySec = 0;
     hearth.targetHeat = getTargetHeat(hearth);
     const gain = hearth.targetHeat - before;
     if (riseSec > 0) {
@@ -3503,7 +3508,9 @@ export class GameController {
     }
     const stageSpec = getHearthStageSpec(hearth.stage);
     const kindlingMods = getKindlingModifiers(hearth);
-    hearth.currentFuel = Math.max(0, hearth.currentFuel - getFuelBurnRate(hearth.stage) * kindlingMods.burnMult * getCombustionModifiers(hearth).decayMult * clampedDt);
+    const igniteMult = getSmolderingLogs(hearth).length > 0 ? BALANCE.hearth.ignitionBurnMult : 1;
+    hearth.currentFuel = Math.max(0, hearth.currentFuel - getFuelBurnRate(hearth.stage) * kindlingMods.burnMult * getCombustionModifiers(hearth).decayMult * igniteMult * clampedDt);
+    hearth.residualDecaySec = hearth.currentFuel > 0 ? 0 : Math.min(BALANCE.hearth.residualDecayMaxSec, hearth.residualDecaySec + clampedDt);
     this._updateFireLogs(clampedDt);
     this._stepHeat(clampedDt);
     hearth.igniteTimer = Math.max(0, hearth.igniteTimer - clampedDt);
@@ -3751,7 +3758,11 @@ export class GameController {
       const { crit_mastery: oldMastery = 0, ...upgrades } = this.state.upgrades;
       const masteryMax = UPGRADES.find((u) => u.id === 'charge_mastery').maxLevel;
       upgrades.charge_mastery = Math.min(masteryMax, Math.max(upgrades.charge_mastery, oldMastery));
+      for (const def of UPGRADES) upgrades[def.id] = Math.min(def.maxLevel, upgrades[def.id] || 0); // 상한이 낮아진 강화
       this.state.upgrades = upgrades;
+      // 앞마당 돌 하나를 화로 오른쪽 앞으로 옮김 (아직 안 캔 돌만)
+      const movedStone = this.state.entities.props.find((pr) => pr.type === 'stone' && !pr.collected && pr.x === 2.4 && pr.z === -1.8);
+      if (movedStone) Object.assign(movedStone, { x: 3.4, z: -0.6 });
       for (const tk of this.state.entities.trunks) {
         delete tk.onBlock;
       }

@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md (Section 4)
  */
 
-import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=38';
+import { BALANCE, getHearthSoundMix, getHearthSoundNear, getTreeSpeciesSpec } from './data/balance.js?v=39';
 
 // 실제 녹음 효과음 (assets/sfx/<이름><번호>.wav). 로드 전이거나 실패하면 기존 합성음으로 재생
 const SAMPLE_COUNTS = { tree: 5, log: 4, split: 5, break: 3, fall: 2, land: 1, clatter: 4, thump: 3 };
@@ -215,11 +215,11 @@ class SoundEngine {
    * 매 프레임 화로 소리 갱신.
    * ironStrain = 화력과 무쇠 온도의 차이 (달아오르거나 식는 중일수록 큼), hasIron = 3단계 이상
    */
-  updateHearth(dt, { heatRatio, isOverburn, dist, edgeDist, hasIron, ironStrain }) {
+  updateHearth(dt, { heatRatio, isOverburn, dist, edgeDist, hasIron, ironStrain, isDead }) {
     if (!this.hearth || this.ctx.state !== 'running') return;
     const h = this.hearth;
     const now = this.ctx.currentTime;
-    const mix = getHearthSoundMix({ heatRatio, isOverburn, dist, edgeDist });
+    const mix = getHearthSoundMix({ heatRatio, isOverburn, dist, edgeDist, isDead });
     h.roarFilter.frequency.setTargetAtTime(mix.roarCutoff, now, 0.5);
     h.roarGain.gain.setTargetAtTime(mix.roarGain, now, 0.25);
     h.sizzleGain.gain.setTargetAtTime(mix.sizzleGain, now, 0.35);

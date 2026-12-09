@@ -3,12 +3,12 @@
  * Reference: docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-import { GameController } from './game.js?v=38';
-import { GameRenderer } from './render.js?v=38';
-import { GameUI } from './ui.js?v=38';
-import { audio } from './audio.js?v=38';
-import { PLAYER, WORLD } from './config.js?v=38';
-import { BALANCE, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=38';
+import { GameController } from './game.js?v=39';
+import { GameRenderer } from './render.js?v=39';
+import { GameUI } from './ui.js?v=39';
+import { audio } from './audio.js?v=39';
+import { PLAYER, WORLD } from './config.js?v=39';
+import { BALANCE, getEffectiveResidual, getHearthHeat, getHeatRatio, getImpactHitstopSec, getHearthStageSpec } from './data/balance.js?v=39';
 
 const canvas = document.getElementById('game-canvas');
 const game = new GameController();
@@ -22,6 +22,11 @@ if (isStagePreview) {
   const ps = Math.min(5, Math.max(1, Math.floor(Number(previewStageRaw) || 1)));
   game.state.hearth.stage = ps;
   game.state.hearth.currentFuel = getHearthStageSpec(ps).maxFuel * 0.8;
+  if (ps === 5) {
+    // 보일러 정면에서 전체가 들어오게
+    const { dist, pitch } = BALANCE.hearth.boilerView;
+    Object.assign(game.state.player, { x: WORLD.hearthPos.x, z: WORLD.hearthPos.z + dist, yaw: Math.PI, pitch });
+  }
 }
 
 const previewAxeRaw = urlParams.get('previewAxe');
@@ -91,6 +96,7 @@ function updateHearthSound(dt) {
     edgeDist: game.snowGrid.getMeltEdgeDistance(player.x, player.z, x, z, getHearthHeat(game.state).radius),
     hasIron: hearth.stage >= BALANCE.heatFx.redHot.fromStage,
     ironStrain: Math.abs((isOverburn ? 1 : heatRatio) - renderer.ironHeat),
+    isDead: hearth.currentFuel <= 0 && getEffectiveResidual(hearth.stage, hearth.residualDecaySec) <= 0,
   });
 }
 
@@ -129,16 +135,17 @@ canvas.addEventListener('mousedown', (e) => {
   audio.init();
 
   if (e.button === 0) {
-    if (game.state.blockWork.active) {
-      if (document.pointerLockElement !== canvas) requestLock();
-      swingHeld = false;
-      game.pressBlockWork();
-      return;
-    }
+    // 마우스가 잠기지 않은 상태의 클릭은 잠그기만 하고 휘두르지 않음
     if (document.pointerLockElement !== canvas) {
       requestLock();
       fallbackDragLook = true;
       lastPointerPos = { x: e.clientX, y: e.clientY };
+      return;
+    }
+    if (game.state.blockWork.active) {
+      swingHeld = false;
+      game.pressBlockWork();
+      return;
     }
     swingHeld = true;
     swingBufferSec = game.performPrimarySwing() === null ? SWING_BUFFER_SEC : 0;
@@ -218,6 +225,7 @@ window.addEventListener('keydown', (e) => {
       break;
     case 'KeyE':
       e.preventDefault();
+      if (e.repeat) return;
       game.performInteract();
       break;
     case 'KeyG':

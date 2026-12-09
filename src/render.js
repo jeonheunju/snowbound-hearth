@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=38';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=39';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -27,7 +27,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=38';
+} from './data/balance.js?v=39';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -98,18 +98,19 @@ const SPECIES_CHIPS = {
 };
 
 // 열원 단계별 화구: 잉걸불 층 위치·크기, 장작 크기, 불기둥이 솟는 곳 (모두 hearthRoot 기준)
+const BOILER = BALANCE.hearth.boilerScale; // 5단계 보일러는 모델·화구·연기 위치를 모두 이 배율로
 const FIREBOX_LAYOUT = {
   1: { bed: [0, 0, 0], bedScale: [1, 1, 1], logScale: 1, top: [0, 0.35, 0] },
   2: { bed: [0, 0.04, 0], bedScale: [1.7, 1, 1.7], logScale: 1.12, top: [0, 0.4, 0] },
   3: { bed: [0, 0.71, 0.3], bedScale: [0.68, 0.55, 0.68], logScale: 0.64, top: [0, 2.86, 0] },
   4: { bed: [0, 1.08, 0], bedScale: [1.12, 0.8, 1.12], logScale: 0.92, top: [0, 1.3, 0] },
-  5: { bed: [0, 0.36, 0.62], bedScale: [1.35, 0.8, 1.5], logScale: 1.05, top: [0, 4.5, 0] },
+  5: { bed: [0, 0.36 * BOILER, 0.62 * BOILER], bedScale: [1.35 * BOILER, 0.8 * BOILER, 1.5 * BOILER], logScale: 1.05 * BOILER, top: [0, 4.5 * BOILER, 0] },
 };
 // 무쇠가 달아오르는 자리 [중심 xyz, 절반 크기 xyz, 번지는 거리] (hearthRoot 기준): 화구 테두리, 하단 철판, 연통 밑동
 const RED_HOT_SPOTS = {
   3: [[0, 0.96, 0.62, 0.29, 0.27, 0.05, 0.2], [0, 0.56, 0, 0.5, 0.03, 0.6, 0.15], [0, 1.82, 0, 0.14, 0.06, 0.14, 0.45]],
   4: [[0, 1.1, 0, 0.45, 0.04, 0.45, 0.32], [0, 1.0, 0.6, 0.3, 0.02, 0.1, 0.25], [0, 2.35, 0, 0.2, 0.1, 0.2, 0.4]],
-  5: [[0, 0.69, 1.22, 0.54, 0.35, 0.06, 0.24], [0, 0, 0.6, 1.3, 0.06, 0.8, 0.24], [0, 3.78, 0, 0.3, 0.06, 0.3, 0.45]],
+  5: [[0, 0.69, 1.22, 0.54, 0.35, 0.06, 0.24], [0, 0, 0.6, 1.3, 0.06, 0.8, 0.24], [0, 3.78, 0, 0.3, 0.06, 0.3, 0.45]].map((spot) => spot.map((v) => v * BOILER)),
 };
 const HEAT_POINT_COUNT = 900;
 const LOG_LENGTH = 0.62;
@@ -1027,6 +1028,7 @@ export class GameRenderer {
       boilerTank, boilerDome, boilerStack, pipeRing, pipeSide, gauge,
       this._buildFirebox(5, { width: 1.04, height: 0.66, depth: 1.25, x: 0, y: 0.36, z: 1.2 }, hotIron[5], copperMat)
     );
+    s5.scale.setScalar(BOILER);
     s5.visible = false;
     this.stageMeshes[5] = s5;
     this.hearthRoot.add(s5);
@@ -1770,7 +1772,7 @@ export class GameRenderer {
     while (this.smolderSmokeAccum >= 1) {
       this.smolderSmokeAccum -= 1;
       const fromChimney = hasChimney && Math.random() < 0.7;
-      const mouthZ = hasChimney ? (stage === 5 ? 1.35 : 0.68) : bed[2];
+      const mouthZ = hasChimney ? (stage === 5 ? 1.35 * BOILER : 0.68) : bed[2];
       this.spawnParticle({
         x: this.hearthRoot.position.x + (Math.random() - 0.5) * (hasChimney ? 0.22 : 0.5),
         y: this.hearthRoot.position.y + (fromChimney ? top[1] : bed[1] + 0.45 + Math.random() * 0.15),
@@ -4413,7 +4415,7 @@ export class GameRenderer {
       }
     } else if (ev.type === 'firebox_closed') {
       const hGy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
-      const chimY = ev.stage >= 5 ? 4.55 : ev.stage >= 3 ? 3.05 : 0.9;
+      const chimY = ev.stage >= 5 ? 4.55 * BOILER : ev.stage >= 3 ? 3.05 : 0.9;
       for (let i = 0; i < 16; i++) {
         this.spawnParticle({
           x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.38,
@@ -5823,7 +5825,7 @@ export class GameRenderer {
         : (stage >= 3 ? 0xcfd8e3 : (Math.random() < 0.3 ? PALETTE.goldenResin : PALETTE.fireMid));
       this.spawnParticle({
         x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.52,
-        y: hGy + (stage >= 5 ? 4.5 : stage >= 3 ? 2.6 : 0.45 + Math.random() * 0.35),
+        y: hGy + (stage >= 5 ? 4.5 * BOILER : stage >= 3 ? 2.6 : 0.45 + Math.random() * 0.35),
         z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.52,
         vx: (Math.random() - 0.5) * (isOverburn ? 0.95 : 0.65),
         vy: (1.4 + Math.random() * 1.5) * emberRiseMult,
@@ -5837,7 +5839,7 @@ export class GameRenderer {
       if (Math.random() < (stage >= 5 ? 0.72 : 0.48)) {
         this.spawnParticle({
           x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.4,
-          y: hGy + (stage >= 5 ? 4.5 : stage >= 3 ? 2.9 : 0.95),
+          y: hGy + (stage >= 5 ? 4.5 * BOILER : stage >= 3 ? 2.9 : 0.95),
           z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.4,
           vx: (Math.random() - 0.5) * (stage >= 5 ? 1.1 : 0.35),
           vy: (stage >= 5 ? 1.65 : 1.05) + Math.random() * 0.65,

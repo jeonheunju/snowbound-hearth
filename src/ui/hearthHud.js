@@ -4,8 +4,8 @@
  * 좌표는 모두 그림을 1000x1000으로 본 값
  */
 
-import { getTopFlameRatio } from '../data/balance.js?v=38';
-import { clearOuterBackground, loadUiImage } from './frameImage.js?v=38';
+import { getTopFlameRatio } from '../data/balance.js?v=39';
+import { clearOuterBackground, loadUiImage } from './frameImage.js?v=39';
 
 const SIZE = 1000;
 const TEXTURE_SIZE = 1000; // SIZE보다 줄이면 화면 확대 때 흐려짐
@@ -254,7 +254,7 @@ export class HearthHud {
     });
   }
 
-  update({ currentHeat, targetHeat, waveRatio, isWaveReady, isWaveLocked, isOverburn }) {
+  update({ currentHeat, targetHeat, waveRatio, isWaveReady, isWaveLocked, isOverburn, residual = 0 }) {
     const now = performance.now();
     const follow = 1 - Math.exp(-0.014 * Math.min(100, now - this.lastAt));
     this.lastAt = now;
@@ -292,7 +292,9 @@ export class HearthHud {
     classList.toggle('is-overburn', isOverburn);
     classList.toggle('is-wave-ready', isWaveReady);
     this.container?.classList.toggle('is-wave-ready', isWaveReady);
-    if (el.heatText) el.heatText.textContent = `${Math.round(currentHeat * 100)}%`;
+    // 연료가 바닥난 뒤에는 꺼져 가는 잔열을 대신 보여줌 (잉걸불 색)
+    this.container?.classList.toggle('is-residual', residual > 0);
+    if (el.heatText) el.heatText.textContent = `${Math.round((residual > 0 ? residual : currentHeat) * 100)}%`;
     if (el.waveText) el.waveText.textContent = isWaveLocked ? '' : isWaveReady ? 'Q' : `${Math.floor(waveRatio * 100)}%`;
   }
 

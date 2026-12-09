@@ -18,8 +18,9 @@ import {
   getBeaconRadius,
   getAutoWedgePeriod,
   getBellowsMeltMultiplier,
+  getEffectiveResidual,
   getHearthHeat,
-} from './data/balance.js?v=38';
+} from './data/balance.js?v=39';
 import {
   UPGRADE_TABS,
   UPGRADES,
@@ -27,11 +28,11 @@ import {
   RELICS,
   getUpgradeCost,
   canAffordUpgrade,
-} from './data/upgrades.js?v=38';
-import { audio } from './audio.js?v=38';
-import { loadUiFrames } from './ui/frameImage.js?v=38';
-import { HearthHud } from './ui/hearthHud.js?v=38';
-import { TopHud } from './ui/topHud.js?v=38';
+} from './data/upgrades.js?v=39';
+import { audio } from './audio.js?v=39';
+import { loadUiFrames } from './ui/frameImage.js?v=39';
+import { HearthHud } from './ui/hearthHud.js?v=39';
+import { TopHud } from './ui/topHud.js?v=39';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {
@@ -730,7 +731,7 @@ export class GameUI {
     }
 
     this.elUpgradeList.innerHTML = '';
-    const items = UPGRADES.filter((u) => u.tab === this.activeTab);
+    const items = UPGRADES.filter((u) => u.tab === this.activeTab && !u.hidden);
     for (const def of items) {
       const curLv = state.upgrades[def.id] || 0;
       const isMax = curLv >= def.maxLevel;
@@ -866,7 +867,7 @@ export class GameUI {
       }
     }
 
-    this.topHud.update(state, this.game.canRebuildHearth().can);
+    this.topHud.update(state, this.game.canRebuildHearth().can, heat);
     this.hearthHud.update({
       currentHeat: state.hearth.currentHeat,
       targetHeat: state.hearth.targetHeat,
@@ -874,6 +875,7 @@ export class GameUI {
       isWaveReady: heatWaveReady,
       isWaveLocked: stage < 2,
       isOverburn,
+      residual: state.hearth.currentFuel <= 0 ? getEffectiveResidual(stage, state.hearth.residualDecaySec) : 0,
     });
   }
 }

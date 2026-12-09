@@ -2,8 +2,8 @@
  * 상단 손그림 HUD 2종: 좌측 자원 바(ui_top_left_hud.png), 중앙 해빙 진행도(ui_top_center_hud.png)
  */
 
-import { BALANCE, getMaterialCounts, getMaxCarryFirewood, getMaxCarryTrunks } from '../data/balance.js?v=38';
-import { canAffordUpgrade, UPGRADES } from '../data/upgrades.js?v=38';
+import { BALANCE, getMaterialCounts, getMaxCarryFirewood, getMaxCarryTrunks } from '../data/balance.js?v=39';
+import { canAffordUpgrade, UPGRADES } from '../data/upgrades.js?v=39';
 
 const RATE_WINDOW_SEC = 4;
 const RATE_SAMPLE_SEC = 0.25;
@@ -58,7 +58,7 @@ export class TopHud {
     if (node.scrollWidth > node.clientWidth) node.style.setProperty('--fit', (node.clientWidth / node.scrollWidth) * 0.98);
   }
 
-  update(state, canRebuild) {
+  update(state, canRebuild, { power, radius }) {
     const { el } = this;
     const { player: p, resources, hearth, world, upgrades, relics, stats } = state;
     const set = (name, text) => { if (el[name].textContent !== text) el[name].textContent = text; };
@@ -88,7 +88,10 @@ export class TopHud {
     el.thawFill.style.width = `${pct.toFixed(2)}%`;
     el.thawFill.classList.toggle('is-empty', pct <= 0.05);
     set('pct', `${pct.toFixed(1)}%`);
-    set('rate', `+${this._getMeltRate(state).toFixed(1)}/s`);
+    // 4초 평균을 원 넓이의 15%로 제한. 화력이 0이면 바로 0
+    if (power <= 0) this.samples.length = 0;
+    const rate = power > 0 ? Math.min(this._getMeltRate(state), Math.PI * radius * radius * BALANCE.hearth.meltRateCapRatio) : 0;
+    set('rate', `+${rate.toFixed(1)}/s`);
     el.rate.style.setProperty('--heat', `${Math.round(Math.min(1, hearth.currentHeat) * 100)}%`);
 
     const isGateOpen = hearth.stage >= 5 && !world.escaped && world.gateIceRatio <= 0.12;

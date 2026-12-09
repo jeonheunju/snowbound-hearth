@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=38';
+import { GameController } from '../src/game.js?v=39';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -16,6 +16,7 @@ import {
   getDominoImpactDamage,
   getInitialSnowDepthAt,
   getTotalHeatRadius,
+  getEffectiveResidual,
   getTotalHeatPower,
   getSnowMeltRateAtDistance,
   getBellowsMeltMultiplier,
@@ -55,9 +56,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=38';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=38';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=38';
+} from '../src/data/balance.js?v=39';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=39';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=39';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -1252,16 +1253,16 @@ function runQA() {
     lookAt(game, WORLD.blockPos.x, WORLD.blockPos.z, getGroundElevation(WORLD.blockPos.x, WORLD.blockPos.z) + 0.6);
   };
 
-  // 빈 모탕이라도 2.5m 안에 대기 토막이 있으면 [E]로 진입하고 0.65초 뒤 자동 안착
+  // 빈 모탕이라도 2.5m 안에 대기 토막이 있으면 [E]로 진입하고 0.35초 뒤 자동 안착
   game.state.upgrades.axe_power = 0;
   game.state.entities.rounds = [workRound(2.45), workRound(2.0), workRound(3.2)];
   aimBlock();
   assert.equal(game.performInteract()?.action, 'enter_block_work', '[E] at empty block with nearby rounds enters work mode');
   game.consumeEvents();
-  stepSim(game, 0.61);
+  stepSim(game, 0.31);
   assert.equal(game.consumeEvents().some((e) => e.type === 'block_round_refilled'), false);
   stepSim(game, 0.07);
-  assert.ok(game.consumeEvents().some((e) => e.type === 'block_round_refilled'), 'Round lands 0.65s after entering');
+  assert.ok(game.consumeEvents().some((e) => e.type === 'block_round_refilled'), 'Round lands 0.35s after entering');
   assert.equal(game.state.entities.rounds.filter((r) => r.onBlock).length, 1);
 
   // 시선 이동은 ±6도로 제한되고 플레이어 시점은 그대로
@@ -1616,6 +1617,39 @@ function runQA() {
   assert.ok(loud.roarGain > quiet.roarGain && loud.sizzleGain > quiet.sizzleGain && loud.crackleIntervalSec < quiet.crackleIntervalSec);
   const away = getHearthSoundMix({ heatRatio: 1, dist: 40 });
   assert.equal(away.roarGain + away.crackleGain + away.sizzleGain, 0, 'Silent far away');
+
+  // 화로 열역학: 시작 연료 90, 연료 0 이후 잔열이 단계별 비율에서 180초에 걸쳐 0으로, 그 뒤 화력·해빙 0
+  const tg = new GameController();
+  assert.equal(tg.state.hearth.currentFuel, 90);
+  near(getEffectiveResidual(1, 0), 0.35, 'Stage 1 residual');
+  near(getEffectiveResidual(3, 90), 0.05, 'Stage 3 residual halves at 90s');
+  assert.equal(getEffectiveResidual(5, 180), 0);
+  assert.equal(getTotalHeatPower(2, 0, 0, [], 180), 0, 'No fuel, no residual -> no heat');
+  assert.ok(getTotalHeatPower(2, 0, 0, [], 0) > 0, 'Residual heat right after fuel runs out');
+  tg.state.hearth.currentFuel = 0;
+  stepSim(tg, 2.0);
+  assert.ok(tg.state.hearth.residualDecaySec > 1.9 && getHearthHeat(tg.state).power > 0, 'Residual heat decays after fuel 0');
+  tg.state.hearth.residualDecaySec = 179.9;
+  stepSim(tg, 0.5);
+  assert.equal(getHearthHeat(tg.state).power, 0, 'Fire dead after 180s without fuel');
+  const deadArea = tg.state.world.remainingSnowAreaM2;
+  stepSim(tg, 3.0);
+  assert.equal(tg.state.world.remainingSnowAreaM2, deadArea, 'Dead fire melts nothing');
+  const deadMix = getHearthSoundMix({ heatRatio: 0.5, dist: 2, isDead: true });
+  assert.equal(deadMix.roarGain, 0, 'Dead fire is silent');
+  assert.equal(getHearthSoundMix({ heatRatio: 0.03, dist: 2 }).roarGain, 0, 'No roar below 5% heat');
+  tg.state.player.carryFirewood.push({ tier: 1, fuel: 4, isCrit: false, isGolden: false, species: 'pine' });
+  tg._addFuel(4, 0);
+  assert.equal(tg.state.hearth.residualDecaySec, 0, 'Adding fuel resets residual decay');
+  tg.state.player.carryFirewood.length = 0;
+  tg.state.player.x = WORLD.hearthPos.x + 1.4;
+  tg.state.player.z = WORLD.hearthPos.z + 1.0;
+  lookAt(tg, WORLD.hearthPos.x, WORLD.hearthPos.z, 0.6);
+  assert.equal(tg.updateTargetRaycast()?.prompt, '[E] 화로 (장작 필요)', 'Hearth prompt without firewood');
+
+  // 강화 상한과 숨긴 강화
+  assert.deepEqual(['axe_power', 'heat_output', 'heat_radius'].map((id) => UPGRADES.find((u) => u.id === id).maxLevel), [20, 25, 18]);
+  assert.equal(UPGRADES.find((u) => u.id === 'dozer_power').hidden, true);
 
   console.log('ALL v2 MILESTONE 2 QA CHECKS PASSED:', {
     spawnDepth: Number(spawnDepth.toFixed(3)),
