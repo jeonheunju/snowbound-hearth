@@ -20,7 +20,8 @@ import {
   getBellowsMeltMultiplier,
   getEffectiveResidual,
   getHearthHeat,
-} from './data/balance.js?v=40';
+  getMaterialCounts,
+} from './data/balance.js?v=41';
 import {
   UPGRADE_TABS,
   UPGRADES,
@@ -28,37 +29,39 @@ import {
   RELICS,
   getUpgradeCost,
   canAffordUpgrade,
-} from './data/upgrades.js?v=40';
-import { audio } from './audio.js?v=40';
-import { loadUiFrames } from './ui/frameImage.js?v=40';
-import { HearthHud } from './ui/hearthHud.js?v=40';
-import { TopHud } from './ui/topHud.js?v=40';
+} from './data/upgrades.js?v=41';
+import { audio } from './audio.js?v=41';
+import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=41';
+import { VERSION } from './config.js?v=41';
+import { HearthHud } from './ui/hearthHud.js?v=41';
+import { TopHud } from './ui/topHud.js?v=41';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
-const RARE_ITEM_ICONS = {
-  birch_bark: 'M4 3c4 2 8 2 12 0v14c-4-2-8-2-12 0V3zm3 4v1.4h4V7H7zm3 4v1.4h4V11h-4z',
-  dry_tinder: 'M3 15L15 3l2 1.6L5 17l-2-2zm1-9l1.8-1.6L16 15l-1.6 1.8L4 6zm5-4h2v16H9V2z',
-  charred_core: 'M10 1l6 5 1 8-7 5-7-5 1-8 6-5zm1 4l-4 6h3l-1 4 4-6h-3l1-4z',
-  ironwood_core: 'M10 1l8 5v8l-8 5-8-5V6l8-5zm0 4L6 7.5v5L10 15l4-2.5v-5L10 5z',
-};
-const rareItemIcon = (id) =>
-  `<svg viewBox="0 0 20 20" width="18" height="18" fill="${BALANCE.rareItems[id].color}" fill-rule="evenodd" aria-hidden="true"><path d="${RARE_ITEM_ICONS[id]}"/></svg>`;
-
-const UPGRADE_ICONS = Object.freeze({
-  axe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-4 4-6-6 4-4z"/><path d="M10 10L4 20"/><path d="M14 4l2-2"/></svg>',
-  split: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg>',
-  haul: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="2"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/><path d="M4 12h16"/></svg>',
-  boot: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v10l-2 3v3h14v-3l-5-2V4H7z"/></svg>',
-  crit: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>',
-  flame: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c2 4 6 6 6 11a6 6 0 1 1-12 0c0-3 2-5 3-7 0 2 2 3 2 3s-1-4 1-7z"/></svg>',
-  radius: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-4"/></svg>',
-  wave: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
-  beacon: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h12M8 20l1-7h6l1 7M12 3v4M5 8l2 2M19 8l-2 2"/></svg>',
-  tree: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l6 7h-3l4 6H5l4-6H6l6-7z"/><path d="M12 16v5"/></svg>',
-  wedge: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l5 10H7L12 3z"/><path d="M4 20h16M12 13v7"/></svg>',
-  cart: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="6" width="16" height="9" rx="1"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/></svg>',
-  dozer: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="7" width="12" height="9" rx="1"/><path d="M15 11h4l2 5h-6"/><circle cx="7" cy="18" r="2"/><circle cx="13" cy="18" r="2"/></svg>',
+// 강화소 v4 손그림 파츠 11종 (assets/ui/forge_v4). 하나라도 못 불러오면 loadUiImage가 빨간 오류 경로를 띄움
+const FORGE_V4_SPRITES = Object.freeze({
+  '--fv4-tab-active': 'ui_forge_v4_tab_active.png',
+  '--fv4-tab-inactive': 'ui_forge_v4_tab_inactive.png',
+  '--fv4-card': 'ui_forge_v4_card.png',
+  '--fv4-btn': 'ui_forge_v4_btn_gold.png',
 });
+const FORGE_V4_ARTS = ['axe', 'wedge', 'sled', 'boots', 'hearth', 'automation'];
+// 카드 원화: 도끼·절단 / 쐐기·분할 / 썰매·운반 / 장화·이동 / 화로·열 / 설비·제련
+const FORGE_V4_ART_BY_ID = Object.freeze({
+  axe_power: 'axe', charge_mastery: 'axe',
+  split_tier: 'wedge', auto_wedge: 'wedge',
+  haul_capacity: 'sled', auto_cart: 'sled',
+  boot_speed: 'boots',
+  heat_output: 'hearth', heat_radius: 'hearth', overdrive_charge: 'hearth', beacon_cap: 'hearth', rebuild: 'hearth',
+  tree_regrow: 'automation', smelt: 'automation',
+});
+const FORGE_V4_TAB_ART = Object.freeze({ axe: 'axe', hearth: 'hearth', automation: 'automation' });
+// 재료 손그림 아이콘 (강철은 손그림이 아직 없어 글자만)
+const MATERIAL_ICONS = Object.freeze({ firewood: 'icon_firewood', scrap: 'icon_scrap', resin: 'icon_resin', heartwood: 'icon_heartwood' });
+const MATERIAL_NAMES = Object.freeze({ firewood: '장작', scrap: '고철', steel: '강철', resin: '송진', heartwood: '심재' });
+const PIP_COUNT = 10;
+const forgeV4Url = (file) => `./assets/ui/forge_v4/${file}?v=${VERSION}`;
+const materialIcon = (key) => (MATERIAL_ICONS[key] ? `<img class="fv4-mat-icon" src="./assets/ui/icons/${MATERIAL_ICONS[key]}.png?v=${VERSION}" alt="" draggable="false">` : '');
+const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 export class GameUI {
   constructor(game, callbacks = {}) {
@@ -101,10 +104,7 @@ export class GameUI {
     this.elForgeModal = document.getElementById('forge-modal');
     this.elForgeResBar = document.getElementById('forge-res-bar');
     this.elTabList = document.getElementById('drawer-tabs');
-    this.elRebuildCard = document.getElementById('drawer-rebuild-card');
-    this.elSmeltCard = document.getElementById('drawer-smelt-card');
-    this.elDrawerRareStrip = document.getElementById('drawer-rare-strip');
-    this.elDrawerRelicStrip = document.getElementById('drawer-relic-strip');
+    this._loadForgeV4();
     this.elUpgradeList = document.getElementById('drawer-upgrade-list');
 
     this.elRelicModal = document.getElementById('relic-modal');
@@ -600,186 +600,144 @@ export class GameUI {
     }
   }
 
+  /** 강화소 파츠 11종을 미리 불러 확인하고, 탭·카드·버튼 바탕은 CSS 변수로 넘김 */
+  _loadForgeV4() {
+    const modal = this.elForgeModal?.querySelector('.forge-v4-modal');
+    if (!modal) return;
+    const panel = modal.querySelector('[data-fv4-src]');
+    loadUiImage(`forge_v4/${panel.dataset.fv4Src}`, (image) => { panel.src = image.src; });
+    for (const [cssVar, file] of Object.entries(FORGE_V4_SPRITES)) {
+      loadUiImage(`forge_v4/${file}`, (image) => modal.style.setProperty(cssVar, `url("${image.src}")`));
+    }
+    for (const art of FORGE_V4_ARTS) loadUiImage(`forge_v4/art_v4_${art}.png`, () => {});
+  }
+
   renderDrawer() {
     if (!this.elTabList || !this.elUpgradeList) return;
     const state = this.game.state;
+    const { resources } = state;
 
-    if (this.elForgeResBar) {
-      this.elForgeResBar.innerHTML = `
-        <span class="forge-res-chip">장작 ${Math.floor(state.resources.firewood).toLocaleString()}</span>
-        <span class="forge-res-chip">고철 ${Math.floor(state.resources.scrap).toLocaleString()}</span>
-        <span class="forge-res-chip">강철 ${Math.floor(state.resources.steel).toLocaleString()}</span>
-        <span class="forge-res-chip">송진 ${Math.floor(state.resources.resin).toLocaleString()}</span>
-      `;
+    // 상단 보유 자원: 손그림 아이콘 + 이름 + 수량 (심재·불쏘시개·유물은 얻은 뒤부터)
+    const counts = getMaterialCounts(state);
+    const chips = [
+      ['firewood', resources.firewood], ['scrap', resources.scrap], ['steel', resources.steel], ['resin', resources.resin],
+    ];
+    if (counts.heartwood > 0 || state.stats.foundMaterials.includes('heartwood')) chips.push(['heartwood', counts.heartwood]);
+    let resHtml = chips.map(([key, amount]) => `<span class="fv4-res-chip">${materialIcon(key)}${MATERIAL_NAMES[key]} <b>${Math.floor(amount || 0).toLocaleString()}</b></span>`).join('');
+    for (const id of ['birch_bark', 'dry_tinder']) {
+      const count = state.rareItems[id] || 0;
+      if (count > 0) resHtml += `<span class="fv4-res-chip" title="${escapeHtml(BALANCE.rareItems[id].desc)}">${BALANCE.rareItems[id].name} <b>${count}</b></span>`;
     }
+    const relics = state.relics || [];
+    if (relics.length > 0) {
+      const names = relics.map((id) => RELICS.find((r) => r.id === id)?.name || id).join(', ');
+      resHtml += `<span class="fv4-res-chip" title="${escapeHtml(names)}">유물 <b>${relics.length}</b></span>`;
+    }
+    this.elForgeResBar.innerHTML = resHtml;
 
+    // 3단 폴더 탭
     this.elTabList.innerHTML = '';
     for (const tab of UPGRADE_TABS) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `drawer-tab-btn${this.activeTab === tab.id ? ' is-active' : ''}`;
-      btn.innerHTML = `<span>${tab.label}</span><small>${tab.subLabel}</small>`;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(this.activeTab === tab.id));
+      btn.className = `forge-v4-tab${this.activeTab === tab.id ? ' is-active' : ''}`;
+      btn.innerHTML = `<strong>${tab.label}</strong><small>${tab.subLabel}</small>`;
       btn.addEventListener('click', () => {
+        if (this.activeTab === tab.id) return;
         this.activeTab = tab.id;
+        this.elUpgradeList.scrollTop = 0;
         this.renderDrawer();
       });
       this.elTabList.appendChild(btn);
     }
 
+    // 2열 카드: 개축(열원 탭 또는 바로 가능할 때) · 제련(4단계부터 설비 탭) · 강화
+    const cards = [];
     const rebuildCheck = this.game.canRebuildHearth();
-    if (this.elRebuildCard) {
-      // 본문이 좁아 개축은 열원 탭에만. 바로 할 수 있을 때는 모든 탭에서 보여줌
-      if (rebuildCheck.def && (rebuildCheck.can || this.activeTab === 'hearth')) {
-        const def = rebuildCheck.def;
-        const costParts = Object.entries(def.costs).map(
-          ([k, amt]) => `${CURRENCY_LABELS[k]} ${Math.floor(state.resources[k] || 0)}/${amt}`
-        );
-        if (def.requiresStones) {
-          costParts.unshift(`앞마당 돌 ${state.hearth.yardStonesCollected}/${def.requiresStones}`);
-        }
-
-        this.elRebuildCard.style.display = 'block';
-        this.elRebuildCard.innerHTML = `
-          <div class="rebuild-header">
-            <strong>STAGE ${def.targetStage} · ${def.name}</strong>
-            <span class="rebuild-badge">${rebuildCheck.can ? '개축 가능' : '조건 진행 중'}</span>
-          </div>
-          <p class="rebuild-desc">${def.desc}</p>
-          <div class="rebuild-foot">
-            <div class="rebuild-reqs">${costParts.join(' · ')}</div>
-            <button type="button" id="btn-drawer-rebuild" class="upgrade-buy-btn" ${rebuildCheck.can ? '' : 'disabled'}>
-              ${rebuildCheck.can ? '열원 개축 실행' : rebuildCheck.reason}
-            </button>
-          </div>
-        `;
-        document.getElementById('btn-drawer-rebuild')?.addEventListener('click', () => {
-          if (this.game.rebuildHearth()) {
-            audio.playForgeClang();
-            this.renderDrawer();
-          }
-        });
-      } else {
-        this.elRebuildCard.style.display = 'none';
-      }
+    const rebuildDef = rebuildCheck.def;
+    if (rebuildDef && (rebuildCheck.can || this.activeTab === 'hearth')) {
+      const costs = Object.entries(rebuildDef.costs).map(([key, amount]) => ({ key, amount, have: resources[key] || 0 }));
+      if (rebuildDef.requiresStones) costs.unshift({ key: 'stone', label: '앞마당 돌', amount: rebuildDef.requiresStones, have: state.hearth.yardStonesCollected });
+      cards.push({
+        art: 'rebuild', name: rebuildDef.name, level: `STAGE ${rebuildDef.targetStage}`, desc: rebuildDef.desc,
+        stat: [`열원 ${state.hearth.stage}단계`, `${rebuildDef.targetStage}단계`], costs,
+        button: rebuildCheck.can ? '개축' : '부족', canBuy: rebuildCheck.can, isMax: false,
+        onBuy: () => this.game.rebuildHearth(),
+      });
+    }
+    if (state.hearth.stage >= 4 && this.activeTab === 'automation') {
+      const smelt = this.game.canSmeltSteel(1);
+      cards.push({
+        art: 'smelt', name: '강철 주괴 제련', level: smelt.maxCount > 0 ? `최대 ${smelt.maxCount}개` : '', desc: '고철을 녹여 강철 주괴 1개',
+        stat: [`강철 ${Math.floor(resources.steel || 0)}`, `${Math.floor(resources.steel || 0) + 1}`],
+        costs: [
+          { key: 'scrap', amount: smelt.recipe.scrapCost, have: resources.scrap || 0 },
+          { key: 'fuel', label: '연료', amount: smelt.recipe.fuelCost, have: state.hearth.currentFuel || 0 },
+        ],
+        button: smelt.can ? '제련' : '부족', canBuy: smelt.can, isMax: false,
+        onBuy: () => this.game.smeltSteel(1) > 0,
+      });
+    }
+    for (const def of UPGRADES.filter((u) => u.tab === this.activeTab && !u.hidden)) {
+      const level = state.upgrades[def.id] || 0;
+      const isMax = level >= def.maxLevel;
+      const canBuy = canAffordUpgrade(def, state);
+      const label = this._getUpgradeDeltaLabel(def, level, isMax, state);
+      const arrow = label.indexOf('→');
+      cards.push({
+        id: def.id, art: def.id, name: def.name, level: isMax ? 'MAX' : `Lv.${level}/${def.maxLevel}`, desc: def.desc,
+        stat: arrow < 0 ? [label] : [label.slice(0, arrow).trim(), label.slice(arrow + 1).trim()],
+        progress: level / def.maxLevel,
+        costs: isMax ? [] : Object.entries(getUpgradeCost(def, level)).map(([key, amount]) => ({ key, amount, have: resources[key] || 0 })),
+        button: isMax ? '최대' : canBuy ? '강화' : '부족', canBuy, isMax,
+        onBuy: () => this.game.buyUpgrade(def.id),
+      });
     }
 
-    if (this.elSmeltCard) {
-      if (state.hearth.stage >= 4 && this.activeTab === 'automation') {
-        const smeltCheck = this.game.canSmeltSteel(1);
-        const haveScrap = Math.floor(state.resources.scrap || 0);
-        const haveFuel = Math.floor(state.hearth.currentFuel || 0);
-        this.elSmeltCard.style.display = 'block';
-        this.elSmeltCard.innerHTML = `
-          <div class="smelt-card-header">
-            <strong>강철 주괴 제련 (모루 / 용광로)</strong>
-            <span class="rebuild-badge">${smeltCheck.maxCount > 0 ? `최대 ${smeltCheck.maxCount}개 가능` : '재료 부족'}</span>
-          </div>
-          <div class="smelt-recipe-text">
-            비용: 고철 ${haveScrap}/${smeltCheck.recipe.scrapCost} · 열원 연료 ${haveFuel}/${smeltCheck.recipe.fuelCost} → 강철 주괴 +1
-          </div>
-          <div class="smelt-actions">
-            <button type="button" id="btn-smelt-one" class="smelt-btn" ${smeltCheck.can ? '' : 'disabled'}>강철 1개 제련</button>
-            <button type="button" id="btn-smelt-max" class="smelt-btn secondary" ${smeltCheck.maxCount > 0 ? '' : 'disabled'}>최대 제련 (${smeltCheck.maxCount})</button>
-          </div>
-        `;
-        document.getElementById('btn-smelt-one')?.addEventListener('click', () => {
-          if (this.game.smeltSteel(1) > 0) {
-            audio.playForgeClang();
-            this.renderDrawer();
-          }
-        });
-        document.getElementById('btn-smelt-max')?.addEventListener('click', () => {
-          const checkNow = this.game.canSmeltSteel(1);
-          if (checkNow.maxCount > 0 && this.game.smeltSteel(checkNow.maxCount) > 0) {
-            audio.playForgeClang();
-            this.renderDrawer();
-          }
-        });
-      } else {
-        this.elSmeltCard.style.display = 'none';
-      }
-    }
-
-    if (this.elDrawerRareStrip) {
-      this.elDrawerRareStrip.innerHTML = Object.entries(BALANCE.rareItems)
-        .map(([id, item]) => {
-          const count = state.rareItems[id];
-          return `<div class="rare-slot${count > 0 ? ' is-owned' : ''}" style="--item-color: ${item.color}" title="${item.desc}">
-            ${rareItemIcon(id)}
-            <div><strong>${item.name}</strong><small>${item.desc}</small></div>
-            <b>${count}</b>
-          </div>`;
-        })
-        .join('');
-    }
-
-    if (this.elDrawerRelicStrip) {
-      const owned = state.relics || [];
-      if (owned.length > 0) {
-        this.elDrawerRelicStrip.style.display = 'block';
-        const chips = owned.map((id) => {
-          const def = RELICS.find((r) => r.id === id);
-          return `<span class="drawer-relic-chip" title="${def?.desc || ''}">${def?.name || id}</span>`;
-        });
-        this.elDrawerRelicStrip.innerHTML = `
-          <div class="drawer-relic-title">보유 패시브 유물 (${owned.length}/${RELICS.length})</div>
-          <div class="drawer-relic-chips">${chips.join('')}</div>
-        `;
-      } else {
-        this.elDrawerRelicStrip.style.display = 'none';
-      }
-    }
-
+    const scrollTop = this.elUpgradeList.scrollTop; // 사고 나서 다시 그려도 보던 자리 유지
     this.elUpgradeList.innerHTML = '';
-    const items = UPGRADES.filter((u) => u.tab === this.activeTab && !u.hidden);
-    for (const def of items) {
-      const curLv = state.upgrades[def.id] || 0;
-      const isMax = curLv >= def.maxLevel;
-      const costs = getUpgradeCost(def, curLv);
+    for (const info of cards) this.elUpgradeList.appendChild(this._buildForgeCard(info, state));
+    this.elUpgradeList.scrollTop = scrollTop;
+    this._lastBoughtUpgradeId = null;
+  }
 
-      const affordable = canAffordUpgrade(def, state);
-      const costTags = Object.entries(costs).map(([k, amt]) => {
-        const have = state.resources[k] || 0;
-        return `<span class="cost-chip ${have >= amt ? 'ok' : 'lack'}">${CURRENCY_LABELS[k]} ${amt}</span>`;
-      });
-
-      const iconSvg = UPGRADE_ICONS[def.icon] || UPGRADE_ICONS.axe;
-      const deltaLabel = this._getUpgradeDeltaLabel(def, curLv, isMax, state);
-      const justBought = this._lastBoughtUpgradeId === def.id;
-
-      const card = document.createElement('div');
-      card.className = `upgrade-card${affordable ? ' is-affordable' : ''}${justBought ? ' is-just-bought' : ''}`;
-      card.innerHTML = `
-        <div class="upgrade-card-top">
-          <div class="upgrade-icon-box">${iconSvg}</div>
-          <div class="upgrade-title-wrap">
-            <div class="upgrade-title-line">
-              <strong>${def.name}</strong>
-              <span class="upgrade-lv">Lv.${curLv}/${def.maxLevel}</span>
-            </div>
-            <p class="upgrade-summary">${def.desc}</p>
+  _buildForgeCard(info, state) {
+    const art = FORGE_V4_ART_BY_ID[info.art] || FORGE_V4_TAB_ART[this.activeTab];
+    const pips = info.progress === undefined ? '' : Array.from({ length: PIP_COUNT }, (_, i) => `<i class="${i < Math.round(info.progress * PIP_COUNT) ? 'is-lit' : ''}"></i>`).join('');
+    const costs = info.costs.map(({ key, label, amount, have }) => {
+      const name = label || MATERIAL_NAMES[key] || CURRENCY_LABELS[key] || key;
+      return `<span class="fv4-cost ${have >= amount ? 'is-ok' : 'is-lack'}">${name} ${Math.ceil(amount).toLocaleString()}${materialIcon(key)}</span>`;
+    }).join('');
+    const stat = info.stat.length > 1
+      ? `${escapeHtml(info.stat[0])} <span class="fv4-arrow">→</span> <em>${escapeHtml(info.stat[1])}</em>`
+      : escapeHtml(info.stat[0]);
+    const card = document.createElement('div');
+    card.className = `forge-v4-card${info.canBuy ? ' is-affordable' : ''}${info.isMax ? ' is-max' : ''}${info.id && this._lastBoughtUpgradeId === info.id ? ' is-just-bought' : ''}`;
+    card.innerHTML = `
+      <div class="fv4-card-body">
+        <div class="fv4-info">
+          <div class="fv4-head"><strong class="fv4-name${info.name.length > 9 ? ' is-long' : ''}">${escapeHtml(info.name)}</strong><span class="fv4-lv">${info.level}</span></div>
+          <p class="fv4-desc" title="${escapeHtml(info.desc)}">${escapeHtml(info.desc)}</p>
+          <p class="fv4-stat${info.stat.join('').length > 20 ? ' is-long' : ''}">${stat}</p>
+          <div class="fv4-foot">
+            <div class="fv4-costs">${costs}</div>
+            ${pips ? `<div class="fv4-pips" aria-label="${info.level}">${pips}</div>` : ''}
           </div>
         </div>
-        <div class="upgrade-delta-badge${isMax ? ' is-max' : ''}">${deltaLabel}</div>
-        <div class="upgrade-card-foot">
-          <div class="upgrade-costs">${isMax ? '<span class="cost-chip ok">MAX</span>' : costTags.join('')}</div>
-          <button type="button" class="upgrade-buy-btn" ${affordable ? '' : 'disabled'}>
-            ${isMax ? '완료' : '강화'}
-          </button>
+        <div class="fv4-side">
+          <img class="card-art" src="${forgeV4Url(`art_v4_${art}.png`)}" alt="" draggable="false">
+          <button type="button" class="fv4-buy" ${info.canBuy ? '' : 'disabled'}>${info.button}</button>
         </div>
-      `;
-
-      card.querySelector('button')?.addEventListener('click', () => {
-        if (this.game.buyUpgrade(def.id)) {
-          this._lastBoughtUpgradeId = def.id;
-          audio.playForgeClang();
-          this.renderDrawer();
-        }
-      });
-
-      this.elUpgradeList.appendChild(card);
-    }
-    this._lastBoughtUpgradeId = null;
+      </div>`;
+    card.querySelector('.fv4-buy').addEventListener('click', () => {
+      if (!info.onBuy()) return;
+      this._lastBoughtUpgradeId = info.id || null;
+      audio.playForgeClang();
+      this.renderDrawer();
+    });
+    return card;
   }
 
   update() {

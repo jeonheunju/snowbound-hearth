@@ -73,8 +73,7 @@ html, body {
 
 /* 무쇠 명판: 안내·알림·카드 공용 바탕 */
 :is(.crosshair-prompt, .crosshair-feedback, .hearth-action-callout, .snow-wall-hint,
-  .floating-banner, .strike-result, .upgrade-card, .drawer-rebuild-card,
-  .drawer-smelt-card, .drawer-relic-strip, .rare-slot, .drawer-tab-btn, .relic-choice-card,
+  .floating-banner, .strike-result, .relic-choice-card,
   .choice-modal-panel, .settings-keybinds, .ghost-action-btn, .drawer-close-btn) {
   background: var(--iron);
   border: var(--iron-border);
@@ -660,7 +659,7 @@ html, body {
   transition: border-color 0.15s ease;
 }
 
-:is(.ghost-action-btn, .drawer-close-btn, .drawer-tab-btn):hover {
+:is(.ghost-action-btn, .drawer-close-btn):hover {
   border-color: var(--amber);
 }
 
@@ -883,113 +882,451 @@ html, body {
   100% { opacity: 0; transform: translateY(-24px) scale(0.98); }
 }
 
-/* 강화소: 4:3 손그림 액자 안에 본문을 맞춤 */
-.forge-modal {
-  padding: 0;
-}
-
-.forge-panel {
-  position: relative;
-  width: min(860px, 100vw, 133.3vh);
-  aspect-ratio: 4 / 3;
-  flex: none;
-}
-
-.forge-title {
-  position: absolute;
-  top: 11.6%;
-  left: 50%;
-  transform: translateX(-50%);
-  height: 8.2%;
-  margin: 0;
+/* 강화소 v4: 손그림 파츠만 사용. 위치는 ui_forge_v4_panel.png(2336x1752, 4:3) 안쪽 기준 % */
+.forge-v4-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
   display: flex;
   align-items: center;
-  font-size: 1.5rem;
-  font-weight: 900;
-  letter-spacing: 0.24em;
-  text-indent: 0.24em;
-  color: var(--gold);
-  text-shadow: 0 2px 2px #000000, 0 -1px 0 rgba(0, 0, 0, 0.8);
+  justify-content: center;
+  background: rgba(8, 10, 14, 0.72);
+  backdrop-filter: blur(4px);
 }
 
-/* 우상단 철판의 큰 리벳 자리 */
-.rivet-close-btn {
+.forge-v4-modal {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  width: min(92vw, 1140px, calc(89vh * 4 / 3));
+  container-type: inline-size;
+  user-select: none;
+}
+
+.forge-v4-panel {
   position: absolute;
-  left: 90.3%;
-  top: 15.9%;
-  width: 42px;
-  height: 42px;
-  margin: -21px 0 0 -21px;
-  border: 2px solid #17110d;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 28%, #a08d7d, #5b4d43 45%, #2c2521 90%);
-  box-shadow: inset 0 0 0 2px rgba(255, 226, 184, 0.2), 0 3px 6px rgba(0, 0, 0, 0.7);
-  cursor: pointer;
-  transition: transform 0.08s ease, filter 0.12s ease;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
 }
 
-.rivet-close-btn::before,
-.rivet-close-btn::after {
-  content: '';
+/* 상단 명판 (원본 x 32.5~67.4%, 안쪽 y 8~16.6%) */
+.forge-v4-title {
   position: absolute;
-  left: 9px;
-  top: 17px;
-  width: 20px;
-  height: 4px;
-  border-radius: 2px;
-  background: #fff3dc;
-  box-shadow: 0 0 2px #000000;
-  rotate: 45deg;
-}
-
-.rivet-close-btn::after {
-  rotate: -45deg;
-}
-
-.rivet-close-btn:hover {
-  filter: brightness(1.3);
-}
-
-.forge-body {
-  position: absolute;
-  inset: 23% 13% 18.6%;
+  z-index: 5;
+  top: 7.9%;
+  left: 34%;
+  width: 32%;
+  height: 8.8%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25cqw;
+  pointer-events: none;
 }
 
-.forge-scroll {
+.forge-v4-title strong {
+  color: #fff2d6;
+  font-size: 3.3cqw;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 4px #000;
+}
+
+.forge-v4-title span {
+  color: #c4b49a;
+  font-size: 1.35cqw;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  text-shadow: 0 1px 2px #000;
+}
+
+/* 패널 그림의 원형 X 위에 투명 단추만 겹침 (원본 중심 2149,221 / 지름 118) */
+.forge-v4-close {
+  position: absolute;
+  z-index: 6;
+  left: 89.47%;
+  top: 9.25%;
+  width: 5.05%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.forge-v4-close:hover {
+  box-shadow: 0 0 1.2cqw rgba(255, 190, 110, 0.75);
+}
+
+.forge-v4-close:focus-visible {
+  outline: 2px solid #ffd58c;
+}
+
+/* 보유 자원 줄 */
+.forge-v4-res {
+  position: absolute;
+  z-index: 5;
+  top: 18.4%;
+  left: 12%;
+  right: 12%;
+  height: 4.6%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.2cqw;
+  white-space: nowrap;
+}
+
+.fv4-res-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45cqw;
+  color: #e8dcc6;
+  font-size: 1.55cqw;
+  font-weight: 700;
+  text-shadow: 0 1px 2px #000;
+}
+
+.fv4-res-chip b {
+  color: #fff4dd;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.fv4-res-chip .fv4-mat-icon {
+  height: 2.5cqw;
+}
+
+.fv4-mat-icon {
+  width: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+
+/* 탭 + 카드 영역 (패널 안쪽 x 9.8~89.8%, y 15.4~82.9%) */
+.forge-v4-body {
+  position: absolute;
+  z-index: 4;
+  top: 24%;
+  bottom: 18.6%;
+  left: 11.2%;
+  right: 11%;
+  display: flex;
+  flex-direction: column;
+  gap: 2.8%;
+}
+
+.forge-v4-tabs {
+  flex: 0 0 12.6%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.4%;
+}
+
+.forge-v4-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3cqw;
+  padding: 0.6cqw 0 0;
+  border: 0;
+  background: var(--fv4-tab-inactive) center / 100% 100% no-repeat;
+  color: #afa598;
+  cursor: pointer;
+  transition: filter 0.12s ease;
+}
+
+.forge-v4-tab.is-active {
+  background-image: var(--fv4-tab-active);
+  color: #fff7e4;
+  cursor: default;
+}
+
+.forge-v4-tab:not(.is-active):hover {
+  filter: brightness(1.15);
+}
+
+.forge-v4-tab strong {
+  font-size: 1.85cqw;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 1px 2px #000, 0 0 4px rgba(0, 0, 0, 0.7);
+}
+
+.forge-v4-tab.is-active strong {
+  text-shadow: 0 2px 3px #2a1405, 0 0 6px rgba(40, 18, 4, 0.9);
+}
+
+.forge-v4-tab small {
+  font-size: 1.05cqw;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-shadow: 0 1px 2px #000;
+}
+
+.forge-v4-grid {
+  --row-gap: 3.2%;
   flex: 1;
   min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: calc((100% - var(--row-gap)) / 2);
+  column-gap: 2%;
+  row-gap: var(--row-gap);
   overflow-y: auto;
-  padding-right: 6px;
+  padding: 0.4% 1.6% 0.4% 0.4%;
+  scrollbar-width: thin;
+  scrollbar-color: #b98a3e rgba(0, 0, 0, 0.45);
 }
 
-/* 무쇠 홈에 황동 손잡이 스크롤바 */
-.forge-scroll::-webkit-scrollbar {
-  width: 12px;
+/* 카드: 손그림 액자를 9칸으로 늘려 모서리 리벳이 찌그러지지 않게 */
+.forge-v4-card {
+  position: relative;
+  container-type: size;
+  transition: filter 0.15s ease;
 }
 
-.forge-scroll::-webkit-scrollbar-track {
-  background: #12100f;
-  border: 1px solid #594b42;
-  border-radius: 6px;
+.forge-v4-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  border-style: solid;
+  border-width: 0;
+  border-image-source: var(--fv4-card);
+  border-image-slice: 20% 12% fill;
+  border-image-width: 20cqh;
+  border-image-repeat: round;
 }
 
-.forge-scroll::-webkit-scrollbar-thumb {
-  background: linear-gradient(90deg, #d4943a, #8a5a1f);
-  border: 2px solid #12100f;
-  border-radius: 6px;
+.forge-v4-card:hover {
+  filter: drop-shadow(0 0 0.9cqw rgba(255, 190, 100, 0.55));
 }
 
-.forge-res-bar {
+.forge-v4-card.is-just-bought {
+  animation: fv4Bought 0.5s ease-out;
+}
+
+@keyframes fv4Bought {
+  0% { filter: brightness(1.6) drop-shadow(0 0 3cqw rgba(255, 200, 110, 0.9)); }
+  100% { filter: none; }
+}
+
+.fv4-card-body {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  padding: 11.5cqh 9cqh 10cqh 11cqh;
+  display: grid;
+  grid-template-columns: 60% 40%;
+  grid-template-rows: minmax(0, 1fr); /* 원화가 커도 카드 높이를 넘지 않게 */
+}
+
+.fv4-info {
+  min-width: 0;
+  min-height: 0;
   display: flex;
-  justify-content: center;
-  gap: 22px;
-  font-size: 0.82rem;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.fv4-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2cqw;
+  min-width: 0;
+}
+
+.fv4-name {
+  overflow: hidden;
+  color: #fff4dd;
+  font-size: 4.9cqw;
   font-weight: 800;
-  color: var(--ivory);
-  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px #000;
+}
+
+.fv4-lv {
+  flex-shrink: 0;
+  color: #f4c361;
+  font-size: 3.9cqw;
+  font-weight: 800;
+  text-shadow: 0 1px 2px #000;
+}
+
+.fv4-name.is-long {
+  font-size: 3.6cqw;
+}
+
+.fv4-desc {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: #c9bda8;
+  font-size: 3.6cqw;
+  line-height: 1.25;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; /* 개축 설명처럼 긴 글은 두 줄까지, 전체는 툴팁 */
+}
+
+.fv4-stat {
+  margin: 0;
+  padding: 1.6cqh 2cqw;
+  overflow: hidden;
+  border-radius: 1cqw;
+  background: rgba(0, 0, 0, 0.38);
+  color: #f2e6cf;
+  font-size: 4cqw;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fv4-stat.is-long {
+  font-size: 3.3cqw;
+  white-space: normal; /* 긴 수치는 두 줄로 */
+}
+
+.fv4-stat em {
+  color: #ffe082;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.fv4-arrow {
+  color: #c9bda8;
+}
+
+.fv4-foot {
+  display: flex;
+  align-items: center;
+  gap: 2cqw;
+  min-width: 0;
+}
+
+.fv4-costs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6cqh 2cqw;
+  flex-shrink: 0;
+}
+
+.fv4-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8cqw;
+  font-size: 3.7cqw;
+  font-weight: 800;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000;
+}
+
+.fv4-cost.is-ok {
+  color: #fff4dd;
+}
+
+.fv4-cost.is-lack {
+  color: #ff7675;
+}
+
+.fv4-cost .fv4-mat-icon {
+  height: 7.5cqh;
+}
+
+.fv4-pips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1cqh 1.4cqw;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.fv4-pips i {
+  width: 1.9cqw;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #2b2520;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.9);
+}
+
+.fv4-pips i.is-lit {
+  background: radial-gradient(circle at 40% 35%, #ffe7a3, #f59e0b 60%, #b45309);
+  box-shadow: 0 0 0.9cqw rgba(245, 158, 11, 0.85);
+}
+
+.fv4-side {
+  min-width: 0;
+  min-height: 0;
+  gap: 3cqh;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.card-art {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 88%;
+  max-height: 64%;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.75));
+  transition: transform 0.18s ease;
+  pointer-events: none;
+}
+
+.forge-v4-card:hover .card-art {
+  transform: scale(1.05);
+}
+
+/* 강화 버튼: 손그림 황동판 비율(2325x904) 그대로 */
+.fv4-buy {
+  flex-shrink: 0;
+  width: 84%;
+  aspect-ratio: 2325 / 904;
+  padding: 0;
+  border: 0;
+  background: var(--fv4-btn) center / 100% 100% no-repeat;
+  color: #231508;
+  font-size: 5.6cqw;
+  font-weight: 900;
+  text-shadow: 0 1px 0 rgba(255, 235, 180, 0.45);
+  cursor: pointer;
+  transition: filter 0.12s ease, transform 0.07s ease;
+}
+
+.fv4-buy:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.fv4-buy:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.fv4-buy:disabled {
+  filter: grayscale(0.85) brightness(0.62);
+  cursor: not-allowed;
+}
+
+.is-max .fv4-buy:disabled {
+  filter: grayscale(0.4) brightness(0.8);
 }
 
 .drawer-close-btn {
@@ -999,199 +1336,7 @@ html, body {
   font-weight: 700;
 }
 
-.drawer-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.drawer-tab-btn {
-  color: #b3a598;
-  padding: 6px 8px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-}
-
-.drawer-tab-btn span {
-  font-size: 0.86rem;
-  font-weight: 800;
-}
-
-.drawer-tab-btn small {
-  font-size: 0.65rem;
-  opacity: 0.72;
-}
-
-.drawer-tab-btn.is-active {
-  background: linear-gradient(180deg, #5a3d1c, #2f2012);
-  border-color: var(--amber);
-  color: var(--gold);
-}
-
-.drawer-rebuild-card {
-  border-color: var(--amber);
-  padding: 10px 12px;
-  margin-bottom: 10px;
-}
-
-.rebuild-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.96rem;
-}
-
-.rebuild-badge {
-  font-size: 0.72rem;
-  color: var(--gold);
-  font-weight: 800;
-}
-
-.rebuild-desc {
-  margin: 4px 0 6px;
-  font-size: 0.78rem;
-  color: var(--text-sub);
-  line-height: 1.4;
-}
-
-.rebuild-reqs {
-  font-size: 0.78rem;
-  color: #ffd17a;
-}
-
-.rebuild-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-
-.drawer-upgrade-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.upgrade-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px;
-}
-
-.upgrade-card.is-affordable {
-  border-color: var(--amber);
-}
-
-.upgrade-card.is-affordable:hover {
-  border-color: var(--gold);
-}
-
-.upgrade-card.is-just-bought {
-  animation: cardBuyFlash 0.55s ease-out;
-}
-
-@keyframes cardBuyFlash {
-  0% { border-color: #fff3b0; filter: brightness(1.9); box-shadow: 0 0 18px rgba(255, 190, 92, 0.6); }
-}
-
-.upgrade-card-top {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.upgrade-icon-box {
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  border-radius: 4px;
-  background: #12100f;
-  border: 1px solid #594b42;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--gold);
-}
-
-.upgrade-title-wrap {
-  flex: 1;
-  min-width: 0;
-}
-
-.upgrade-title-line {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 0.9rem;
-}
-
-.upgrade-lv {
-  font-size: 0.74rem;
-  color: var(--amber);
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.upgrade-summary {
-  margin: 2px 0 0;
-  font-size: 0.76rem;
-  color: var(--text-sub);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.upgrade-delta-badge {
-  font-size: 0.8rem;
-  font-weight: 800;
-  padding: 5px 8px;
-  border-radius: 3px;
-  background: #12100f;
-  color: var(--ivory);
-  font-variant-numeric: tabular-nums;
-}
-
-.upgrade-delta-badge.is-max {
-  color: var(--gold);
-}
-
-.upgrade-card-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-
-.upgrade-costs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.cost-chip {
-  font-size: 0.71rem;
-  font-weight: 700;
-  padding: 3px 6px;
-  border-radius: 4px;
-  background: #12100f;
-}
-
-.cost-chip.ok {
-  color: #ffd17a;
-}
-
-.cost-chip.lack {
-  color: #f08a72;
-}
-
-:is(.upgrade-buy-btn, .smelt-btn, .escape-btn-primary) {
+.escape-btn-primary {
   padding: 7px 14px;
   border: 2px solid #ffd58c;
   border-radius: 5px;
@@ -1205,124 +1350,13 @@ html, body {
   transition: transform 0.07s ease, box-shadow 0.07s ease, filter 0.12s ease;
 }
 
-:is(.upgrade-buy-btn, .smelt-btn, .escape-btn-primary):hover {
+.escape-btn-primary:hover {
   filter: brightness(1.1);
 }
 
-:is(.upgrade-buy-btn, .smelt-btn, .escape-btn-primary, .rivet-close-btn):active {
+.escape-btn-primary:active {
   transform: translateY(3px);
   box-shadow: 0 0 0 #7a4f1a, 0 1px 2px rgba(0, 0, 0, 0.5);
-}
-
-:is(.upgrade-buy-btn, .smelt-btn):disabled {
-  transform: none;
-  filter: none;
-  background: #211d1b;
-  border-color: #6f6660;
-  box-shadow: none;
-  color: #958a82;
-  cursor: not-allowed;
-}
-
-.drawer-smelt-card {
-  margin-bottom: 10px;
-  padding: 10px 12px;
-}
-
-.smelt-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
-  font-size: 0.88rem;
-  font-weight: 800;
-  color: #ffe29a;
-}
-
-.smelt-recipe-text {
-  font-size: 0.75rem;
-  color: var(--text-sub);
-  line-height: 1.4;
-  margin-bottom: 8px;
-}
-
-.smelt-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.smelt-btn {
-  flex: 1;
-}
-
-.drawer-rare-strip {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.rare-slot {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  opacity: 0.5;
-}
-
-.rare-slot.is-owned {
-  opacity: 1;
-}
-
-.rare-slot svg {
-  flex: none;
-}
-
-.rare-slot div {
-  flex: 1;
-}
-
-.rare-slot strong,
-.rare-slot small {
-  display: block;
-  font-size: 0.76rem;
-}
-
-.rare-slot small {
-  margin-top: 2px;
-  font-size: 0.7rem;
-  color: var(--text-sub);
-}
-
-.rare-slot b {
-  color: var(--item-color);
-  font-variant-numeric: tabular-nums;
-}
-
-.drawer-relic-strip {
-  padding: 8px 12px;
-}
-
-.drawer-relic-title {
-  font-size: 0.74rem;
-  font-weight: 800;
-  color: var(--gold);
-  margin-bottom: 6px;
-}
-
-.drawer-relic-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.drawer-relic-chip {
-  font-size: 0.71rem;
-  padding: 3px 8px;
-  border-radius: 4px;
-  background: #12100f;
-  color: var(--ivory);
-  border: 1px solid var(--amber);
 }
 
 /* M2 유물 3택 및 설산 관문 탈출 모달 */
@@ -1487,7 +1521,7 @@ html, body {
 }
 
 /* 번쩍임 줄이기: 반복해서 깜빡이는 빛을 고정된 빛으로 바꿈 */
-.reduce-flash :is(.screen-heat-vignette, .charge-zone, .hb-socket, .hb-fill, .upgrade-card, .top-forge) {
+.reduce-flash :is(.screen-heat-vignette, .charge-zone, .hb-socket, .hb-fill, .forge-v4-card, .top-forge) {
   animation: none !important;
 }
 

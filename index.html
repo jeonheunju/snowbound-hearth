@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=40" />
+  <link rel="stylesheet" href="./style.css?v=41" />
   <script type="importmap">
     {
       "imports": {
@@ -82,22 +82,16 @@
   <!-- 하단 중앙: 가로형 화로 바(현재/예고 화력) + [Q] 폭염 소켓 (src/ui/hearthHud.js) -->
   <section id="hearth-hud" class="hud-bottom-center hearth-bar" aria-hidden="true"></section>
 
-  <!-- 강화소: 손그림 철판 액자 (명판 제목 + 안쪽 스크롤 본문) -->
-  <div id="forge-modal" class="choice-modal forge-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="강화소">
-    <section class="forge-panel">
-      <img class="ui-frame" data-ui-frame="ui_upgrade_panel.png" alt="" />
-      <h2 class="forge-title">강화소</h2>
-      <button id="btn-close-drawer" type="button" class="rivet-close-btn" title="닫기 [ESC]" aria-label="닫기"></button>
-      <div class="forge-body">
-        <div id="forge-res-bar" class="forge-res-bar"></div>
-        <div id="drawer-tabs" class="drawer-tabs"></div>
-        <div class="forge-scroll">
-          <div id="drawer-rebuild-card" class="drawer-rebuild-card" style="display: none;"></div>
-          <div id="drawer-smelt-card" class="drawer-smelt-card" style="display: none;"></div>
-          <div id="drawer-upgrade-list" class="drawer-upgrade-list"></div>
-          <div id="drawer-rare-strip" class="drawer-rare-strip" aria-label="특수 재료"></div>
-          <div id="drawer-relic-strip" class="drawer-relic-strip" style="display: none;"></div>
-        </div>
+  <!-- 강화소 v4: 손그림 파츠(assets/ui/forge_v4)만으로 짠 4:3 액자 + 3단 탭 + 2열 카드 (src/ui.js renderDrawer) -->
+  <div id="forge-modal" class="forge-v4-overlay" style="display: none;" role="dialog" aria-modal="true" aria-label="강화소">
+    <section class="forge-v4-modal">
+      <img class="forge-v4-panel" data-fv4-src="ui_forge_v4_panel.png" alt="" draggable="false" />
+      <div class="forge-v4-title"><strong>강화소</strong><span>(UPGRADE STATION)</span></div>
+      <button id="btn-close-drawer" type="button" class="forge-v4-close" title="닫기 [ESC]" aria-label="닫기"></button>
+      <div id="forge-res-bar" class="forge-v4-res"></div>
+      <div class="forge-v4-body">
+        <div id="drawer-tabs" class="forge-v4-tabs" role="tablist"></div>
+        <div id="drawer-upgrade-list" class="forge-v4-grid"></div>
       </div>
     </section>
   </div>
@@ -191,6 +185,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=40"></script>
+  <script type="module" src="./src/main.js?v=41"></script>
 </body>
 </html>
