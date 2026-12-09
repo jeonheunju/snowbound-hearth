@@ -77,14 +77,14 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=46';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost, getUpgradeLevel, isUpgradeLocked } from './data/upgrades.js?v=46';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=46';
-import { createBeaverState, normalizeBeaverState, migrateBeaverSave, syncBeaverCount, updateBeavers } from './beavers.js?v=46';
+} from './data/balance.js?v=47';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost, getUpgradeLevel, isUpgradeLocked } from './data/upgrades.js?v=47';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=47';
+import { createBeaverState, normalizeBeaverState, migrateBeaverSave, migrateBeaverSaveV5, syncBeaverCount, updateBeavers, getBeaverInteraction, interactBeaver } from './beavers.js?v=47';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
-const CURRENT_SAVE_VERSION = 4;
+const CURRENT_SAVE_VERSION = 5;
 
 /** 들고 있던 장작을 수종별로 번갈아 섞음 (수종 안에서는 원래 순서 유지) */
 function mixFirewoodBySpecies(pieces) {
@@ -186,6 +186,12 @@ const SAVE_MIGRATIONS = Object.freeze({
     ...payload,
     saveVersion: 4,
     state: migrateBeaverSave(payload.state || {}),
+  }),
+  // v5: 비버 최대 3마리(넘친 동료 영입 Lv은 값 환불) · 운반 폐지(지고 있던 원목은 내려놓음)
+  4: (payload) => ({
+    ...payload,
+    saveVersion: 5,
+    state: migrateBeaverSaveV5(payload.state || {}, (lv) => getUpgradeCost(UPGRADES.find((u) => u.id === 'beaver_crew'), lv)),
   }),
 });
 
@@ -1143,6 +1149,23 @@ export class GameController {
    * 정중앙 크로스헤어 3D 레이캐스트 (reach = 3.4m)
    * 우선순위: 열원(땔감 투입/개축) > 모탕 > 원목/토막/땔감 > 서있는 나무 > 노출 프롭
    */
+  /** 조준선에 걸린 비버 중 [E]로 할 일이 있는 가장 가까운 비버 */
+  _rayPickBeaver(ox, oy, oz, dx, dy, dz, reach) {
+    const b = this.state.beavers;
+    if (!b?.rescued) return null;
+    let best = null;
+    for (const u of b.units) {
+      const info = getBeaverInteraction(this, u);
+      if (!info.action) continue;
+      const lying = u.state === 'SLEEP';
+      const t = raySphereHit(ox, oy, oz, dx, dy, dz, u.x, getGroundElevation(u.x, u.z) + (lying ? 0.2 : 0.32), u.z, lying ? 0.4 : 0.36, reach);
+      if (t < Infinity && (!best || t < best.dist)) {
+        best = { kind: 'beaver', id: u.id, dist: t, prompt: info.prompt, critReady: info.can };
+      }
+    }
+    return best;
+  }
+
   updateTargetRaycast() {
     const p = this.state.player;
     const { dx, dy, dz } = this.getLookDirection();
@@ -1164,6 +1187,14 @@ export class GameController {
     );
     const bellowsPos = this.getBellowsWorldPos();
     const tBellows = raySphereHit(ox, oy, oz, dx, dy, dz, bellowsPos.x, bellowsPos.y + 0.58, bellowsPos.z, 0.65, reach);
+
+    // 0. 비버 (자는 비버 깨우기 / 배고픈 비버 먹이 주기): 화로·장치보다 가까우면 우선
+    const beaverTarget = this._rayPickBeaver(ox, oy, oz, dx, dy, dz, Math.max(reach, BALANCE.beaver.wake.reachM));
+    if (beaverTarget && beaverTarget.dist < Math.min(tHearth, tBellows)) {
+      p.targetInfo = beaverTarget;
+      this.aimedCut = null;
+      return beaverTarget;
+    }
 
     const rebuildCheck = this.canRebuildHearth();
     const stageSpec = getHearthStageSpec(this.state.hearth.stage);
@@ -2577,6 +2608,11 @@ export class GameController {
     if (p.axeStuck) this._releaseStuckAxe(false);
     const target = this.updateTargetRaycast();
 
+    // 비버: 낮잠 깨우기(열일 모드) / 먹이 주기(파업 해제)
+    if (target && target.kind === 'beaver') {
+      return interactBeaver(this, target.id) || { action: 'none' };
+    }
+
     // 0. 모탕 위 토막이나 대기 토막이 있는 모탕 앞에서 [E] -> 스탠딩 작업 모드 진입
     const aimsAtWork = target && ((target.kind === 'round' && target.onBlock) || target.kind === 'block_work');
     if (aimsAtWork && (!p.carryRounds || p.carryRounds.length === 0) && this.enterBlockWork()) {
@@ -3214,11 +3250,11 @@ export class GameController {
             cutDamage: [],
             maxHp: tMaxHp,
             hitFlash: 0,
-            ...(tree.beaverFelledId != null ? { claimBeaverId: tree.beaverFelledId } : {}),
           });
+          const byBeaver = tree.beaverFelledId != null;
           delete tree.beaverFelledId;
           delete tree.claimBeaverId;
-          this.events.push({ type: 'trunk_spawned', x: tx, z: tz, byBeaver: this.state.entities.trunks.at(-1).claimBeaverId != null });
+          this.events.push({ type: 'trunk_spawned', x: tx, z: tz, byBeaver });
           const rareDrop = getTreeRareDrop(tree);
           if (rareDrop) this._dropRareLoot(tree, rareDrop);
 

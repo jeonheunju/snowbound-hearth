@@ -5,8 +5,8 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { BeaverView } from './beaverView.js?v=46';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=46';
+import { BeaverView } from './beaverView.js?v=47';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=47';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -28,7 +28,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=46';
+} from './data/balance.js?v=47';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -314,7 +314,7 @@ export class GameRenderer {
       )
     );
 
-    this.scene.add(new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 1.18));
+    this.scene.add(new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 1.3));
 
     this.sunLight = new THREE.DirectionalLight(PALETTE.sunColor, 1.85);
     this.sunLight.position.set(18, 19, 15);
@@ -328,6 +328,8 @@ export class GameRenderer {
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0006;
+    this.sunLight.shadow.intensity = 0.74; // 그림자를 완전 검정이 아닌 눈 반사광이 섞인 푸른 회색으로
+    this.sunLight.shadow.radius = 3;
     this.scene.add(this.sunLight);
 
     // 그림자 뒤편을 부드럽게 살려주는 황혼 보조 림라이트 (그림자 없음)
@@ -339,6 +341,7 @@ export class GameRenderer {
     this.hearthLight.position.set(WORLD.hearthPos.x, 1.35, WORLD.hearthPos.z);
     this.hearthLight.castShadow = true;
     this.hearthLight.shadow.bias = -0.001;
+    this.hearthLight.shadow.intensity = 0.55; // 화로 불빛 그림자가 앞마당을 검게 뒤덮지 않게
     this.scene.add(this.hearthLight);
   }
 
@@ -3988,7 +3991,8 @@ export class GameRenderer {
   handleGameEvent(ev) {
     if (ev.type === 'beaver_rescued') return this.beaverView.onRescued(ev);
     if (ev.type === 'beaver_gnaw') return this.beaverView.onGnaw(ev);
-    if (ev.type === 'beaver_deposit') return this.beaverView.onDeposit(ev);
+    if (ev.type === 'beaver_woken') return this.beaverView.onWoken(ev);
+    if (ev.type === 'beaver_fed') return this.beaverView.onFed(ev);
     if (ev.type === 'axe_swing_start') {
       const prof = ev.profile || getAxeSwingProfile(this.game.state.upgrades.axe_power);
       this.swingAnim.active = true;

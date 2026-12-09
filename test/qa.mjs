@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=46';
+import { GameController } from '../src/game.js?v=47';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -59,12 +59,15 @@ import {
   getBeaverSpeed,
   getBeaverGnawDps,
   getBeaverWarmthMult,
-  getBeaverCarryCap,
   getBeaverCount,
+  getBeaverEnergyDrain,
+  getBeaverSlackChance,
+  getBeaverResinChance,
   isBeaverShivering,
-} from '../src/data/balance.js?v=46';
-import { UPGRADES, RELICS, getUpgradeCost, canAffordUpgrade } from '../src/data/upgrades.js?v=46';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=46';
+} from '../src/data/balance.js?v=47';
+import { afterFell, interactBeaver, getBeaverInteraction } from '../src/beavers.js?v=47';
+import { UPGRADES, RELICS, getUpgradeCost, canAffordUpgrade } from '../src/data/upgrades.js?v=47';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=47';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -739,7 +742,7 @@ function runQA() {
   game.state.resources.firewood = 123;
   assert.equal(game.saveToStorage(), true);
   const savedV2 = JSON.parse(globalThis.localStorage.getItem('snowbound_hearth_save_v2'));
-  assert.equal(savedV2.saveVersion, 4, 'Saved payload stamped with integer saveVersion=4');
+  assert.equal(savedV2.saveVersion, 5, 'Saved payload stamped with integer saveVersion=5');
 
   // 두 번째 저장 -> 첫 번째 세이브(123)가 .bak에 회전 보관됨
   game.state.resources.firewood = 456;
@@ -1694,18 +1697,23 @@ function runQA() {
   });
 }
 
-/** 마일스톤 3-1 비버 일꾼단: 수식 · 잠금 · 구출 · 벌목/운반 · 안전모 절단 · 떨기 · 세이브 */
+/** 비버 일꾼단 3-1 보완: 최대 3마리 · 벌목 전담(운반 없음) · 농땡이/낮잠/불 쬐기/파업 · 먹이·깨우기 · 세이브 */
 function runBeaverQA() {
   const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} vs ${b}`);
   near(getBeaverSpeed(0, 0.5), 1.55, 'base speed');
   near(getBeaverSpeed(8, 0.8), 1.55 * 1.8 * 1.25, 'harness 8 + hot speed');
+  near(getBeaverSpeed(0, 0.5, true), 1.55 * 1.3, 'hustle speed');
   near(getBeaverGnawDps(10, 0.8), 2.6 * Math.pow(1.18, 10) * 1.25, 'teeth 10 + hot gnaw');
+  near(getBeaverGnawDps(0, 0.5, true), 2.6 * 1.3, 'hustle gnaw');
   near(getBeaverWarmthMult(0.69), 1.0, 'normal warmth');
-  assert.deepEqual([0, 1, 2, 5, 8].map(getBeaverCarryCap), [1, 1, 2, 3, 5], 'carry = 1 + floor(harness/2), max 5');
+  near(getBeaverEnergyDrain(5), (1 / 160) * 0.7, 'harness cuts energy drain');
+  near(getBeaverSlackChance(2), 0.3 * 0.5, 'helmet cuts slack chance');
+  near(getBeaverResinChance(3), 0.36, 'helmet resin chance');
   assert.equal(isBeaverShivering(0.14, false), true);
   assert.equal(isBeaverShivering(0.2, true), true, 'hysteresis keeps shivering below 0.22');
   assert.equal(isBeaverShivering(0.22, true), false);
-  assert.equal(getBeaverCount(true, 4), 5);
+  assert.equal(getBeaverCount(true, 4), 3, 'beaver crew capped at 3');
+  assert.equal(UPGRADES.find((u) => u.id === 'beaver_crew').maxLevel, 2);
 
   const g = new GameController();
   g.resetStorage();
@@ -1732,58 +1740,164 @@ function runBeaverQA() {
   run(1, 0.5);
   assert.equal(g.state.beavers.rescued, true, 'thawed mound rescues the beaver');
   assert.ok(events.some((e) => e.type === 'beaver_rescued'));
-  assert.equal(g.state.beavers.units.length, 1);
+  const units = g.state.beavers.units;
+  assert.equal(units.length, 1);
 
+  // 벌목 전담: 쓰러뜨린 원목은 그 자리에 남고 비버는 나르지 않음
   const felled0 = g.state.stats.totalTreesFelled;
+  const trunks0 = g.state.entities.trunks.length;
+  units[0].hunger = 1;
+  units[0].energy = 1;
   run(45, 0.5);
   const fellEv = events.find((e) => e.type === 'tree_falling' && e.byBeaver);
   assert.ok(fellEv, 'beaver felled a tree');
-  assert.ok(['pine', 'birch', 'deadwood'].includes(fellEv.species), 'beaver only fells basic species');
   assert.equal(fellEv.hitstopSec, undefined, 'beaver fall has no player hitstop');
+  assert.ok(events.some((e) => e.type === 'beaver_gnaw'), 'gnaw ticks emitted (chip particles)');
   assert.ok(g.state.stats.totalTreesFelled > felled0);
-  assert.ok(events.some((e) => e.type === 'beaver_pickup'), 'beaver picked up its log');
-  const dep = events.find((e) => e.type === 'beaver_deposit');
-  assert.ok(dep && dep.kind === 'trunk', 'beaver hauled a log back to the yard');
-  assert.ok(Math.hypot(dep.x - BALANCE.beaver.deposit.x, dep.z - BALANCE.beaver.deposit.z) < 1.6, 'deposit at yard rack');
+  assert.ok(g.state.entities.trunks.length > trunks0, 'felled trunk stays on the ground');
+  assert.ok(!events.some((e) => ['beaver_pickup', 'beaver_deposit'].includes(e.type)), 'no hauling events');
+  assert.ok(units.every((u) => u.carryAmount === undefined && u.carryLoad === undefined), 'no carry state');
+  assert.ok(g.state.entities.trunks.every((t) => t.claimBeaverId == null), 'trunks are not claimed by beavers');
+  assert.ok(units[0].hunger < 1 && units[0].energy < 1, 'work drains hunger and energy');
 
-  // 장비 구매: 동료 영입은 마리 수, 안전모는 토막 자동 절단 + 송진
-  for (const id of ['beaver_crew', 'beaver_crew', 'beaver_harness', 'beaver_helmet', 'beaver_helmet', 'beaver_helmet', 'beaver_teeth']) {
-    assert.equal(g.buyUpgrade(id), true, `buy ${id}`);
-  }
-  assert.equal(g.state.beavers.units.length, 3, 'crew 2 -> 3 beavers');
-  assert.equal(g.state.upgrades.beaver_crew, undefined, 'beaver levels live in state.beavers.upgrades');
-  for (let i = 0; i < 10; i++) g.buyUpgrade('beaver_helmet');
-  assert.equal(g.state.beavers.upgrades.brassHelmet, 3, 'helmet capped at Lv3');
+  // 모든 수종: 참나무만 남겨도 벰
+  const onlyOak = g.state.entities.trees.filter((t) => t.state === 'standing' && t.species !== 'oak');
+  for (const t of onlyOak) t.state = 'stump';
+  const oak = g.state.entities.trees.find((t) => t.state === 'standing' && t.species === 'oak' && Math.hypot(t.x, t.z) < 14);
+  assert.ok(oak, 'oak tree available');
+  Object.assign(units[0], { x: oak.x + 1.2, z: oak.z, hunger: 1, energy: 1, hustleTimer: 0, state: 'SEEK_TREE', targetTreeId: null });
+  oak.hp = Math.min(oak.hp, 3);
   events.length = 0;
-  const rounds0 = g.state.entities.rounds.length;
-  run(80, 0.8);
-  const roundDep = events.filter((e) => e.type === 'beaver_deposit' && e.kind === 'round');
-  assert.ok(roundDep.length > 0, 'helmet deposits rounds');
-  assert.ok(g.state.entities.rounds.length > rounds0, 'rounds spawned at the yard');
-  assert.ok(g.state.entities.rounds.filter((r) => r.onBlockQueue).length <= BALANCE.beaver.deposit.maxQueuedRounds);
+  run(8, 0.5);
+  assert.ok(events.some((e) => e.type === 'tree_falling' && e.byBeaver && e.species === 'oak'), 'beaver fells non-basic species too');
+  for (const t of onlyOak) t.state = 'standing';
 
-  // 연료 0: 일을 멈추고 화로 앞 2.5~3.5m에서 떨기, 0.22 이상에서 복귀
+  // 동료 영입: 최대 3마리
+  assert.equal(g.buyUpgrade('beaver_crew'), true);
+  assert.equal(g.buyUpgrade('beaver_crew'), true);
+  assert.equal(g.buyUpgrade('beaver_crew'), false, 'crew Lv capped at 2');
+  assert.equal(units.length, 3, 'crew 2 -> 3 beavers max');
+  assert.equal(g.state.upgrades.beaver_crew, undefined, 'beaver levels live in state.beavers.upgrades');
+
+  const realRandom = Math.random;
+  const withRandom = (value, fn) => { Math.random = () => value; try { fn(); } finally { Math.random = realRandom; } };
+  const u = units[0];
+
+  // 농땡이: 벌목 뒤 확률(안전모 0) -> 앉아 놀다가 다시 일
+  Object.assign(u, { hunger: 1, energy: 1, overfed: false, hustleTimer: 0 });
+  withRandom(0.2, () => afterFell(g, u, 0.5));
+  assert.equal(u.state, 'SLACK', 'slack after fell');
+  assert.ok(u.stateSec >= BALANCE.beaver.slack.minSec);
+  // 불 쬐기: 화력 0.70 이상이면 화로 앞에서 쉼
+  withRandom(0.2, () => { g.buyUpgrade('beaver_helmet'); g.buyUpgrade('beaver_helmet'); g.buyUpgrade('beaver_helmet'); });
+  withRandom(0.2, () => afterFell(g, u, 0.8));
+  assert.equal(u.state, 'WARM', 'cozy warming when hearth is hot');
+  assert.equal(u.warmCold, false);
+  // 벨 나무가 없으면 멍하니 서 있지 않고 쉼
+  const standing = g.state.entities.trees.filter((t) => t.state === 'standing');
+  for (const t of standing) t.state = 'stump';
+  u.state = 'SEEK_TREE';
+  run(0.1, 0.5);
+  assert.ok(['SLACK', 'WARM'].includes(u.state), `no tree -> rest (${u.state})`);
+  for (const t of standing) t.state = 'standing';
+
+  // 낮잠: 체력 0 -> 그 자리에서 잠, [E]로 깨우면 열일 모드
+  Object.assign(u, { state: 'SEEK_TREE', energy: 0, hunger: 1 });
+  events.length = 0;
+  run(0.1, 0.5);
+  assert.equal(u.state, 'SLEEP', 'exhausted beaver naps');
+  assert.equal(getBeaverInteraction(g, u).action, 'wake');
+  assert.deepEqual(interactBeaver(g, u.id), { action: 'beaver_wake' });
+  assert.equal(u.state, 'WAKE');
+  assert.equal(u.hustleTimer, BALANCE.beaver.wake.hustleSec);
+  run(1.2, 0.5);
+  assert.ok(['GNAW', 'SEEK_TREE'].includes(u.state), `woken beaver goes to work (${u.state})`);
+  assert.ok(u.hustleTimer > 0, 'hustle mode active');
+  withRandom(0.2, () => afterFell(g, u, 0.5));
+  assert.equal(u.state, 'GNAW', 'hustle mode skips slacking');
+  // 자다가 스스로 깨기
+  Object.assign(u, { energy: 0, hustleTimer: 0 });
+  run(0.1, 0.5);
+  assert.equal(u.state, 'SLEEP');
+  run(BALANCE.beaver.energy.sleepSec + 0.5, 0.5);
+  assert.notEqual(u.state, 'SLEEP', 'nap ends on its own');
+  assert.ok(u.energy > 0.95, 'nap refills energy');
+
+  // 배고픔 파업: 포만감 0 -> 화로 앞 농성, 먹이(장작 3) 주면 복귀
+  u.hunger = 0.00001;
+  u.state = 'SEEK_TREE';
+  events.length = 0;
+  run(12, 0.5);
+  assert.equal(u.state, 'STRIKE', 'hungry beaver strikes');
+  assert.ok(events.some((e) => e.type === 'beaver_strike' && e.on));
+  assert.ok(!events.some((e) => e.type === 'beaver_gnaw' && e.unitId === u.id && u.hunger <= 0), 'no work on strike');
+  const ds = Math.hypot(u.x - WORLD.hearthPos.x, u.z - WORLD.hearthPos.z);
+  assert.ok(ds >= 3.3 && ds <= 4.7, `strike spot near hearth (${ds.toFixed(2)}m)`);
+  g.state.resources.firewood = 2;
+  assert.equal(getBeaverInteraction(g, u).can, false, 'cannot feed without 3 firewood');
+  assert.deepEqual(interactBeaver(g, u.id), { action: 'beaver_feed_fail' });
+  g.state.resources.firewood = 10;
+  assert.deepEqual(interactBeaver(g, u.id), { action: 'beaver_feed' });
+  assert.equal(g.state.resources.firewood, 7, 'feeding costs 3 firewood');
+  near(u.hunger, BALANCE.beaver.hunger.feedGain, 'feed restores hunger');
+  assert.equal(u.state, 'EAT');
+  assert.equal(u.overfed, false);
+  run(2, 0.5);
+  assert.ok(u.state !== 'STRIKE' && u.state !== 'EAT', 'fed beaver returns to work');
+  // 과식: 이미 배부른데 또 먹이면 다음 벌목 뒤 낮잠
+  u.hunger = 0.8;
+  interactBeaver(g, u.id);
+  assert.equal(u.overfed, true, 'overfeeding flagged');
+  withRandom(0.5, () => afterFell(g, u, 0.5));
+  assert.equal(u.state, 'SLEEP', 'overfed beaver naps after felling');
+  assert.equal(u.overfed, false);
+
+  // 연료 0: 일을 멈추고 화로 앞 2.5~3.5m에서 떨기(WARM·추움), 0.22 이상에서 복귀
+  for (const k of units) Object.assign(k, { hunger: 1, energy: 1, state: 'SEEK_TREE' });
   events.length = 0;
   run(15, 0.05);
   assert.equal(g.state.beavers.shivering, true);
-  for (const u of g.state.beavers.units) {
-    assert.equal(u.state, 'SHIVER');
-    const d = Math.hypot(u.x, u.z);
+  for (const k of units) {
+    assert.equal(k.state, 'WARM');
+    assert.equal(k.warmCold, true);
+    const d = Math.hypot(k.x, k.z);
     assert.ok(d >= 2.3 && d <= 3.7, `shivering near hearth (${d.toFixed(2)}m)`);
   }
   assert.ok(!events.some((e) => e.type === 'beaver_gnaw'), 'no gnawing while freezing');
   run(1, 0.5);
   assert.equal(g.state.beavers.shivering, false, 'warm hearth resumes work');
-  assert.ok(g.state.beavers.units.every((u) => u.state !== 'SHIVER'));
+  assert.ok(units.every((k) => !(k.state === 'WARM' && k.warmCold)));
 
   // 세이브/불러오기: 비버 상태 유지
+  units[1].hunger = 0.42;
   assert.equal(g.saveToStorage(), true);
   const loaded = new GameController();
   assert.equal(loaded.loadFromStorage(), true);
   assert.equal(loaded.state.beavers.rescued, true);
   assert.equal(loaded.state.beavers.units.length, 3);
   assert.equal(loaded.state.beavers.upgrades.brassHelmet, 3);
-  console.log('BEAVER CREW QA PASSED:', { felled: g.state.stats.totalTreesFelled - felled0, roundDeposits: roundDep.length });
+  near(loaded.state.beavers.units[1].hunger, 0.42, 'hunger saved');
+
+  // v4 -> v5: 5마리 세이브는 3마리로, 넘친 영입 Lv 값 환불, 지고 있던 원목은 내려놓음
+  const v4 = JSON.parse(globalThis.localStorage.getItem('snowbound_hearth_save_v2'));
+  v4.saveVersion = 4;
+  v4.state.resources.firewood = 0;
+  v4.state.resources.scrap = 0;
+  v4.state.beavers.upgrades.crewCount = 4;
+  v4.state.beavers.units = [1, 2, 3, 4, 5].map((id) => ({ id, x: id, z: 2, state: 'HAUL_BACK', carryAmount: id === 2 ? 2 : 0, carryLoad: id === 2 ? [{ tier: 1, species: 'pine' }, { tier: 2, species: 'birch' }] : [] }));
+  const trunksBefore = v4.state.entities.trunks.length;
+  globalThis.localStorage.setItem('snowbound_hearth_save_v2', JSON.stringify(v4));
+  globalThis.localStorage.removeItem('snowbound_hearth_save_v2_bak');
+  const m5 = new GameController();
+  assert.equal(m5.loadFromStorage(), true, 'v4 save migrated to v5');
+  const crewDef = UPGRADES.find((d) => d.id === 'beaver_crew');
+  const refund = [2, 3].map((lv) => getUpgradeCost(crewDef, lv));
+  assert.equal(m5.state.beavers.upgrades.crewCount, 2, 'crew clamped to Lv2');
+  assert.equal(m5.state.beavers.units.length, 3, 'only 3 beavers kept');
+  assert.equal(m5.state.resources.firewood, refund[0].firewood + refund[1].firewood, 'extra crew levels refunded');
+  assert.equal(m5.state.entities.trunks.length, trunksBefore + 2, 'carried logs dropped on migration');
+  assert.ok(m5.state.beavers.units.every((k) => k.carryLoad === undefined && k.state === 'SEEK_TREE'));
+  console.log('BEAVER CREW QA PASSED:', { felled: g.state.stats.totalTreesFelled - felled0, refund });
 }
 
 runQA();

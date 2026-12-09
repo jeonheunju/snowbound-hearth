@@ -1,25 +1,29 @@
 /**
- * 비버 일꾼단: 구출 · 벌목/운반 AI · 화로 온기 반응
+ * 비버 일꾼단 (최대 3마리): 구출 · 벌목 AI · 포만감/체력 · 농땡이/낮잠/불 쬐기/파업 · 먹이·깨우기
  * 게임 로직만 담당 (렌더는 beaverView.js). 수치는 모두 BALANCE.beaver.
+ * 비버는 나무를 쓰러뜨리기만 하고 원목·토막·장작은 나르지 않음.
  */
 import {
   BALANCE,
   TRUNK_LENGTH,
   getBeaverSpeed,
   getBeaverGnawDps,
-  getBeaverCarryCap,
   getBeaverCount,
+  getBeaverEnergyDrain,
+  getBeaverSlackChance,
+  getBeaverResinChance,
   isBeaverShivering,
   isBeaverWorkTree,
   getTreeNotchY,
   getRoundsPerTrunk,
-  getRoundMaxHp,
   getTrunkMaxHp,
-} from './data/balance.js?v=46';
-import { WORLD, getGroundElevation } from './config.js?v=46';
+} from './data/balance.js?v=47';
+import { WORLD, getGroundElevation } from './config.js?v=47';
 
 export const BEAVER_UPGRADE_KEYS = ['crewCount', 'steelTeeth', 'leatherHarness', 'brassHelmet'];
-const BEAVER_UPGRADE_MAX = { crewCount: 4, steelTeeth: 10, leatherHarness: 8, brassHelmet: 3 };
+export const BEAVER_UPGRADE_MAX = { crewCount: BALANCE.beaver.maxCount - 1, steelTeeth: 10, leatherHarness: 8, brassHelmet: 3 };
+/** 쉬는 상태 (머리 위 상태 표시가 뜨는 상태) */
+export const BEAVER_STATES = ['SEEK_TREE', 'GNAW', 'WAIT_FALL', 'SLACK', 'SLEEP', 'WARM', 'STRIKE', 'WAKE', 'EAT'];
 
 export function createBeaverState() {
   return {
@@ -40,22 +44,27 @@ function createUnit(id, x, z) {
     z,
     yaw: Math.PI * 0.5,
     targetTreeId: null,
-    targetTrunkId: null,
-    carryType: null,
-    carrySpecies: null,
-    carryAmount: 0,
-    carryLoad: [],
     workTimer: 0,
+    stateSec: 0,          // 지금 상태를 유지할 시간 (농땡이·낮잠·불 쬐기 등)
+    warmCold: false,      // WARM: true = 추워서 떨기, false = 따뜻해서 불 쬐기
+    hunger: 1,            // 포만감 1 = 배부름, 0 = 파업
+    energy: 1,            // 체력 0이면 낮잠
+    overfed: false,
+    hustleTimer: 0,       // [E]로 깨운 뒤 열일 모드 남은 초
+    slackKind: 0,         // 농땡이 모션 종류 (렌더용)
     animPhase: (id * 2.39) % (Math.PI * 2),
     stuckTimer: 0,
     stuckRefX: x,
     stuckRefZ: z,
     sidestep: 0,
     moving: false,
+    gnawing: false,
   };
 }
 
-/** 저장본을 현재 규격으로 맞춤 (상한·마리 수·진행 중이던 목표 초기화) */
+const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1));
+
+/** 저장본을 현재 규격으로 맞춤 (상한·마리 수·진행 중이던 목표 초기화, 예전 운반 필드 제거) */
 export function normalizeBeaverState(saved) {
   const fresh = createBeaverState();
   const b = { ...fresh, ...(saved || {}) };
@@ -67,29 +76,28 @@ export function normalizeBeaverState(saved) {
   b.shivering = Boolean(b.shivering);
   b.rescueCheckTimer = 0;
   b.units = Array.isArray(b.units) ? b.units.map((u) => {
-    const unit = { ...createUnit(u.id, Number(u.x) || 0, Number(u.z) || 0), ...u };
-    unit.carryLoad = Array.isArray(u.carryLoad) ? u.carryLoad : [];
-    unit.carryAmount = unit.carryLoad.length;
-    unit.state = unit.carryAmount > 0 ? 'HAUL_BACK' : 'SEEK_TREE';
-    unit.targetTreeId = null;
-    unit.targetTrunkId = null;
-    unit.workTimer = 0;
+    const base = createUnit(u.id, Number(u.x) || 0, Number(u.z) || 0);
+    const unit = { ...base, yaw: Number(u.yaw) || base.yaw };
+    unit.hunger = clamp01(u.hunger ?? 1);
+    unit.energy = clamp01(u.energy ?? 1);
+    unit.overfed = Boolean(u.overfed);
+    unit.state = unit.hunger <= 0 ? 'STRIKE' : 'SEEK_TREE';
     return unit;
   }) : [];
   syncBeaverCount(b);
   return b;
 }
 
-/** 구출 여부·동료 영입 레벨에 맞게 일꾼 수를 맞춤 (새로 온 비버는 하역장 옆에서 시작) */
+/** 구출 여부·동료 영입 레벨에 맞게 일꾼 수를 맞춤 (최대 3마리, 넘치는 개체는 정리) */
 export function syncBeaverCount(b) {
   b.count = getBeaverCount(b.rescued, b.upgrades.crewCount);
-  const { deposit, rescue, spawnScatterM } = BALANCE.beaver;
+  const { spawnPos, rescue, spawnScatterM } = BALANCE.beaver;
   while (b.units.length < b.count) {
     const first = b.units.length === 0;
     const id = b.units.reduce((m, u) => Math.max(m, u.id), 0) + 1;
     const ang = id * 2.1;
-    const bx = first ? rescue.x : deposit.x;
-    const bz = first ? rescue.z : deposit.z;
+    const bx = first ? rescue.x : spawnPos.x;
+    const bz = first ? rescue.z : spawnPos.z;
     b.units.push(createUnit(id, bx + Math.cos(ang) * spawnScatterM, bz + Math.sin(ang) * spawnScatterM));
   }
   if (b.units.length > b.count) b.units.length = b.count;
@@ -131,7 +139,6 @@ function releaseClaims(game, unit) {
     if (t.claimBeaverId === unit.id && t.state === 'standing') delete t.claimBeaverId;
   }
   unit.targetTreeId = null;
-  unit.targetTrunkId = null;
 }
 
 /** 직선 경로가 깊은 눈벽에 막히지 않는지 (A* 없이 몇 점만 확인) */
@@ -145,40 +152,12 @@ function isPathPassable(game, ax, az, bx, bz) {
   return true;
 }
 
-function isInDepositZone(x, z) {
-  const { deposit } = BALANCE.beaver;
-  return dist(x, z, deposit.x, deposit.z) <= deposit.zoneRadiusM || dist(x, z, WORLD.blockPos.x, WORLD.blockPos.z) <= deposit.zoneRadiusM;
-}
-
-/** 비버가 주워 갈 수 있는 원목: 기본 수종, 아직 자르지 않음, 하역장·모탕 밖, 다른 비버가 노리지 않음 */
-function isLooseWorkTrunk(game, trunk, unit) {
-  if (trunk.isGoldenGiant || (trunk.cutDamage && trunk.cutDamage.length > 0)) return false;
-  if (!BALANCE.beaver.workSpecies.includes(trunk.species || 'pine')) return false;
-  if (trunk.claimBeaverId != null && trunk.claimBeaverId !== unit.id) return false;
-  if (game.state.beavers.units.some((u) => u !== unit && u.targetTrunkId === trunk.id)) return false;
-  return !isInDepositZone(trunk.x, trunk.z);
-}
-
-function findLooseTrunk(game, unit, maxDist) {
-  let best = null;
-  let bestD = maxDist;
-  for (const tk of game.state.entities.trunks) {
-    if (!isLooseWorkTrunk(game, tk, unit)) continue;
-    const d = dist(unit.x, unit.z, tk.x, tk.z);
-    if (d < bestD && isPathPassable(game, unit.x, unit.z, tk.x, tk.z)) {
-      bestD = d;
-      best = tk;
-    }
-  }
-  return best;
-}
-
-function findWorkTree(game, unit, maxDist = Infinity) {
+function findWorkTree(game, unit) {
   const stuckId = getStuckTreeId(game);
   const limit = BALANCE.beaver.workSnowDepthM;
   const skip = unit.skipTrees || {};
   let best = null;
-  let bestD = maxDist;
+  let bestD = Infinity;
   for (const t of game.state.entities.trees) {
     if (!isBeaverWorkTree(t) || t.id === stuckId || skip[t.id] > game.state.elapsedSec) continue;
     if (t.claimBeaverId != null && t.claimBeaverId !== unit.id) continue;
@@ -192,7 +171,6 @@ function findWorkTree(game, unit, maxDist = Infinity) {
   return best;
 }
 
-/** 화로·설비·나무 둘레를 밀어내는 간단한 반발 벡터 */
 function getAvoidVector(game, unit, ignoreTreeId) {
   const { marginM, strength, treeRadiusM } = BALANCE.beaver.avoid;
   const obstacles = [
@@ -209,6 +187,10 @@ function getAvoidVector(game, unit, ignoreTreeId) {
   }
   for (const other of game.state.beavers.units) {
     if (other !== unit) obstacles.push([other.x, other.z, 0.3]);
+  }
+  for (const prop of game.state.entities.props) {
+    if (prop.collected || Math.abs(prop.x - unit.x) > 3 || Math.abs(prop.z - unit.z) > 3) continue;
+    obstacles.push([prop.x, prop.z, 0.6]);
   }
   let ax = 0;
   let az = 0;
@@ -288,158 +270,87 @@ function turnToward(unit, targetYaw, maxStep) {
   unit.yaw += Math.max(-maxStep, Math.min(maxStep, diff));
 }
 
-function setState(unit, state) {
+function faceHearth(unit, dt) {
+  turnToward(unit, Math.atan2(WORLD.hearthPos.x - unit.x, WORLD.hearthPos.z - unit.z), dt * BALANCE.beaver.turnRate);
+}
+
+function setState(unit, state, stateSec = 0) {
   unit.state = state;
   unit.workTimer = 0;
+  unit.stateSec = stateSec;
   unit.stuckTimer = 0;
   unit.stuckRefX = unit.x;
   unit.stuckRefZ = unit.z;
   unit.stuckFlag = false;
+  unit.moving = false;
+  unit.gnawing = false;
 }
 
-function getShiverSpot(unit) {
+const randRange = (a, b) => a + Math.random() * (b - a);
+
+/** 화로 남쪽 반원: 떨기·불 쬐기 자리 */
+function getWarmSpot(unit) {
   const { minM, maxM } = BALANCE.beaver.shiverRing;
   const r = minM + ((unit.id * 0.37) % 1) * (maxM - minM);
-  const ang = -Math.PI * 0.5 + (unit.id - 3) * 0.55; // 화로 남쪽(구출 지점 쪽) 반원에 나란히
+  const ang = -Math.PI * 0.5 + (unit.id - 2) * 0.55;
   return { x: WORLD.hearthPos.x + Math.cos(ang) * r, z: WORLD.hearthPos.z + Math.sin(ang) * r };
 }
 
-function getDepositSpot(unit) {
-  const { deposit } = BALANCE.beaver;
-  const ang = Math.PI + unit.id * 0.7;
-  return { x: deposit.x + Math.cos(ang) * 0.9, z: deposit.z + Math.sin(ang) * 0.9 };
+/** 화로 북쪽 반원: 배고픔 파업 농성 자리 (플레이어가 찾기 쉬운 앞마당) */
+function getStrikeSpot(unit) {
+  const { minM, maxM } = BALANCE.beaver.strikeRing;
+  const r = minM + ((unit.id * 0.61) % 1) * (maxM - minM);
+  const ang = Math.PI * 0.5 - 0.35 + (unit.id - 2) * 0.45; // 앞마당 돌무더기(-2.6, 3.8)를 피한 자리
+  return { x: WORLD.hearthPos.x + Math.cos(ang) * r, z: WORLD.hearthPos.z + Math.sin(ang) * r };
 }
 
-/** 하역장 원목 자리: 화로 쪽을 향해 나란히 눕힌 줄 */
-function findDepositTrunkSlot(game) {
-  const { deposit } = BALANCE.beaver;
-  const rotY = 0.35;
-  const px = -Math.sin(rotY);
-  const pz = Math.cos(rotY);
-  const slots = [];
-  for (let i = 0; i < deposit.slotCount; i++) {
-    const k = i - (deposit.slotCount - 1) / 2;
-    slots.push({ x: deposit.x + 0.6 + px * k * deposit.slotGapM, z: deposit.z + pz * k * deposit.slotGapM, rotY, length: TRUNK_LENGTH });
-  }
-  const free = slots.find((s) => !game.state.entities.trunks.some((t) => game._getClosestPointOnTrunk(s.x, s.z, t).dist < deposit.slotGapM * 0.6));
-  return free || slots[Math.floor(Math.random() * slots.length)];
+function startSlack(unit, sec) {
+  setState(unit, 'SLACK', sec);
+  unit.slackKind = Math.floor(Math.random() * 3); // 0 솔방울 굴리기 · 1 뒹굴기 · 2 꼬리 손질
 }
 
-function depositLoad(game, unit) {
-  const b = game.state.beavers;
-  const { deposit, helmet } = BALANCE.beaver;
-  const zone = game.state.world.unlockedZone;
-  const helmetLv = b.upgrades.brassHelmet;
-  let rounds = 0;
-  let resin = 0;
-  const load = unit.carryLoad.splice(0);
-  for (const data of load) {
-    const species = data.species || 'pine';
-    if (helmetLv >= helmet.autoBuckLv) {
-      // 황동 안전모: 원목을 토막으로 잘라 모탕 대기열(가득 차면 하역장 둘레)에 놓음
-      const count = data.roundsLeft || getRoundsPerTrunk(data.tier, species);
-      for (let i = 0; i < count; i++) {
-        const queued = game.state.entities.rounds.filter((r) => r.onBlockQueue && !r.onBlock).length;
-        const toQueue = queued < deposit.maxQueuedRounds;
-        const ang = Math.random() * Math.PI * 2;
-        const hp = getRoundMaxHp(data.tier, false, zone, species);
-        game.state.entities.rounds.push({
-          id: game.nextEntityId++,
-          x: deposit.x + Math.cos(ang) * deposit.looseRoundRingM,
-          z: deposit.z + Math.sin(ang) * deposit.looseRoundRingM,
-          tier: data.tier,
-          species,
-          isGoldenGiant: false,
-          hp,
-          maxHp: hp,
-          grainAngle: Math.random() * Math.PI - Math.PI * 0.5,
-          onBlock: false,
-          onBlockQueue: toQueue,
-          popAnim: 0,
-          dropSec: 0,
-        });
-        rounds += 1;
-        if (helmetLv >= helmet.resinLv && Math.random() < helmet.resinChance) resin += 1;
-      }
-    } else {
-      const slot = findDepositTrunkSlot(game);
-      game.state.entities.trunks.push({
-        id: game.nextEntityId++,
-        ...slot,
-        tier: data.tier,
-        species,
-        isGoldenGiant: false,
-        roundsLeft: data.roundsLeft || getRoundsPerTrunk(data.tier, species),
-        length: data.length || TRUNK_LENGTH,
-        cutDamage: [],
-        maxHp: data.maxHp ?? getTrunkMaxHp(data.tier, false, zone, species),
-        dropSec: 0,
-      });
-    }
-  }
-  if (rounds > 0) {
-    game._relayoutBlockQueue();
-    game._advanceBlockQueue();
-  }
-  if (resin > 0) {
-    game.state.resources.resin = (game.state.resources.resin || 0) + resin;
-    game.state.stats.foundMaterials = [...new Set([...(game.state.stats.foundMaterials || []), 'resin'])];
-  }
-  unit.carryAmount = 0;
-  unit.carryType = null;
-  unit.carrySpecies = null;
-  game.events.push({
-    type: 'beaver_deposit',
-    unitId: unit.id,
-    kind: rounds > 0 ? 'round' : 'trunk',
-    logs: load.length,
-    rounds,
-    resin,
-    x: unit.x,
-    y: getGroundElevation(unit.x, unit.z) + 0.5,
-    z: unit.z,
-  });
-}
-
-function pickUpTrunk(game, unit, trunk) {
-  const idx = game.state.entities.trunks.indexOf(trunk);
-  if (idx < 0) return;
-  game.state.entities.trunks.splice(idx, 1);
-  unit.carryLoad.push({
-    tier: trunk.tier,
-    species: trunk.species || 'pine',
-    roundsLeft: trunk.roundsLeft,
-    length: trunk.length || TRUNK_LENGTH,
-    maxHp: trunk.maxHp,
-  });
-  unit.carryAmount = unit.carryLoad.length;
-  unit.carryType = 'trunk';
-  unit.carrySpecies = trunk.species || 'pine';
-  game.events.push({ type: 'beaver_pickup', unitId: unit.id, x: trunk.x, y: getGroundElevation(trunk.x, trunk.z) + 0.3, z: trunk.z });
-}
-
-/** 다음 할 일: 근처 원목 줍기 > 근처 나무 갉기 > 짐이 있으면 하역 > 먼 나무 찾기 */
-function chooseNextTask(game, unit) {
-  const b = game.state.beavers;
-  const cap = getBeaverCarryCap(b.upgrades.leatherHarness);
-  const near = BALANCE.beaver.carry.extraPickupRadiusM;
+function startSleep(game, unit) {
   releaseClaims(game, unit);
-  if (unit.carryAmount < cap) {
-    const trunk = findLooseTrunk(game, unit, unit.carryAmount > 0 ? near : near * 2);
-    if (trunk) {
-      unit.targetTrunkId = trunk.id;
-      trunk.claimBeaverId = unit.id;
-      return setState(unit, 'PICKUP');
-    }
-    const tree = findWorkTree(game, unit, unit.carryAmount > 0 ? near : Infinity);
-    if (tree) {
-      unit.targetTreeId = tree.id;
-      tree.claimBeaverId = unit.id;
-      return setState(unit, 'GNAW');
-    }
+  setState(unit, 'SLEEP', BALANCE.beaver.energy.sleepSec);
+  game.events.push({ type: 'beaver_sleep', unitId: unit.id, x: unit.x, z: unit.z });
+}
+
+/** 벨 나무가 없을 때: 멍하니 서 있지 않고 화로가 따뜻하면 불 쬐기, 아니면 농땡이 */
+function restWithoutTree(game, unit, heat) {
+  const sec = BALANCE.beaver.noTreeRestSec;
+  if (heat >= 0.3) {
+    setState(unit, 'WARM', sec);
+    unit.warmCold = false;
+  } else {
+    startSlack(unit, sec);
   }
-  if (unit.carryAmount > 0) return setState(unit, 'HAUL_BACK');
-  return setState(unit, 'IDLE');
+}
+
+function seekTree(game, unit, heat) {
+  releaseClaims(game, unit);
+  const tree = findWorkTree(game, unit);
+  if (!tree) return restWithoutTree(game, unit, heat);
+  unit.targetTreeId = tree.id;
+  tree.claimBeaverId = unit.id;
+  setState(unit, 'GNAW');
+}
+
+/** 한 그루 쓰러뜨린 뒤: 과식이면 낮잠, 아니면 확률로 농땡이·불 쬐기, 열일 모드면 바로 다음 나무 */
+export function afterFell(game, unit, heat) {
+  const b = game.state.beavers;
+  const { hunger, energy, cozy, slack, warmth } = BALANCE.beaver;
+  const overfed = unit.overfed;
+  unit.overfed = false;
+  if (overfed && Math.random() < hunger.overfedNapChance) return startSleep(game, unit);
+  if (unit.hustleTimer > 0) return seekTree(game, unit, heat);
+  if (Math.random() < energy.napAfterFellChance) return startSleep(game, unit);
+  if (Math.random() < getBeaverSlackChance(b.upgrades.brassHelmet)) return startSlack(unit, randRange(slack.minSec, slack.maxSec));
+  if (heat >= warmth.hotRatio && Math.random() < cozy.afterFellChance) {
+    setState(unit, 'WARM', randRange(cozy.minSec, cozy.maxSec));
+    unit.warmCold = false;
+    return undefined;
+  }
+  return seekTree(game, unit, heat);
 }
 
 function startBeaverFall(game, unit, tree) {
@@ -462,26 +373,59 @@ function startBeaverFall(game, unit, tree) {
     isGolden: false,
     byBeaver: true,
   });
+  // 황동 안전모: 벌목마다 송진 채취 확률
+  if (Math.random() < getBeaverResinChance(game.state.beavers.upgrades.brassHelmet)) {
+    game.state.resources.resin = (game.state.resources.resin || 0) + 1;
+    game.state.stats.foundMaterials = [...new Set([...(game.state.stats.foundMaterials || []), 'resin'])];
+    game.events.push({ type: 'beaver_resin', unitId: unit.id, resin: 1, x: unit.x, y: getGroundElevation(unit.x, unit.z) + 0.7, z: unit.z });
+  }
+}
+
+function drain(unit, dt, harnessLv, gnawing) {
+  const { hunger } = BALANCE.beaver;
+  const eDrain = getBeaverEnergyDrain(harnessLv);
+  if (gnawing) {
+    unit.hunger = Math.max(0, unit.hunger - hunger.gnawDrainPerSec * dt);
+    unit.energy = Math.max(0, unit.energy - eDrain * dt);
+  } else if (unit.moving) {
+    unit.hunger = Math.max(0, unit.hunger - hunger.moveDrainPerSec * dt);
+    unit.energy = Math.max(0, unit.energy - eDrain * 0.5 * dt);
+  }
 }
 
 function updateUnit(game, unit, dt, heat) {
   const b = game.state.beavers;
-  const speed = getBeaverSpeed(b.upgrades.leatherHarness, heat);
-  const trees = game.state.entities.trees;
+  const hustle = unit.hustleTimer > 0;
+  unit.hustleTimer = Math.max(0, unit.hustleTimer - dt);
+  const speed = getBeaverSpeed(b.upgrades.leatherHarness, heat, hustle);
   unit.animPhase = (unit.animPhase + dt * (unit.moving ? speed * 7 : 2)) % (Math.PI * 200);
+  unit.gnawing = false;
+  unit.moving = false; // 이번 프레임에 걸었을 때만 stepToward가 다시 켬
 
+  // 1. 추위: 하던 일을 멈추고 화로 앞에서 떨기 (WARM · 추움)
   if (b.shivering) {
-    if (unit.state !== 'SHIVER') {
+    if (unit.state !== 'WARM' || !unit.warmCold) {
       releaseClaims(game, unit);
-      setState(unit, 'SHIVER');
+      setState(unit, 'WARM');
+      unit.warmCold = true;
     }
-    const spot = getShiverSpot(unit);
-    if (stepToward(game, unit, spot.x, spot.z, dt, speed)) {
-      turnToward(unit, Math.atan2(WORLD.hearthPos.x - unit.x, WORLD.hearthPos.z - unit.z), dt * BALANCE.beaver.turnRate);
-    }
+    const spot = getWarmSpot(unit);
+    if (stepToward(game, unit, spot.x, spot.z, dt, speed)) faceHearth(unit, dt);
     return;
   }
-  if (unit.state === 'SHIVER') return chooseNextTask(game, unit);
+  if (unit.state === 'WARM' && unit.warmCold) {
+    unit.warmCold = false;
+    return seekTree(game, unit, heat);
+  }
+
+  // 2. 배고픔 파업 (먹이를 줄 때까지)
+  if (unit.hunger <= 0 && unit.state !== 'STRIKE' && unit.state !== 'EAT') {
+    releaseClaims(game, unit);
+    setState(unit, 'STRIKE');
+    game.events.push({ type: 'beaver_strike', on: true, unitId: unit.id });
+  }
+  // 3. 체력 바닥: 그 자리에서 낮잠
+  if (unit.energy <= 0 && !['SLEEP', 'STRIKE', 'EAT', 'WAKE'].includes(unit.state)) startSleep(game, unit);
 
   if (unit.stuckFlag) {
     // 막힘: 지금 목표를 잠시 건너뛰고 옆걸음 후 다시 찾음
@@ -490,22 +434,16 @@ function updateUnit(game, unit, dt, heat) {
     if (unit.targetTreeId != null) {
       unit.skipTrees = { ...(unit.skipTrees || {}), [unit.targetTreeId]: game.state.elapsedSec + 30 };
     }
-    if (unit.state !== 'HAUL_BACK') return chooseNextTask(game, unit);
+    if (unit.state === 'GNAW') return seekTree(game, unit, heat);
   }
 
+  const trees = game.state.entities.trees;
   switch (unit.state) {
-    case 'IDLE': {
-      unit.workTimer += dt;
-      const rest = getDepositSpot(unit);
-      stepToward(game, unit, rest.x, rest.z, dt, speed * 0.6);
-      if (unit.workTimer >= 2) chooseNextTask(game, unit);
-      return;
-    }
     case 'SEEK_TREE':
-      return chooseNextTask(game, unit);
+      return seekTree(game, unit, heat);
     case 'GNAW': {
       const tree = trees.find((t) => t.id === unit.targetTreeId);
-      if (!tree || tree.state !== 'standing' || tree.id === getStuckTreeId(game)) return chooseNextTask(game, unit);
+      if (!tree || tree.state !== 'standing' || tree.id === getStuckTreeId(game)) return seekTree(game, unit, heat);
       const { gnawReachM, gnawTickSec } = BALANCE.beaver;
       const d = dist(unit.x, unit.z, tree.x, tree.z) || 0.001;
       if (d > gnawReachM + 0.15) {
@@ -513,24 +451,27 @@ function updateUnit(game, unit, dt, heat) {
         const tx = tree.x + ((unit.x - tree.x) / d) * gnawReachM;
         const tz = tree.z + ((unit.z - tree.z) / d) * gnawReachM;
         stepToward(game, unit, tx, tz, dt, speed, tree.id);
+        drain(unit, dt, b.upgrades.leatherHarness, false);
         unit.workTimer = 0;
-        return;
+        return undefined;
       }
       unit.moving = false;
       unit.gnawing = true;
+      drain(unit, dt, b.upgrades.leatherHarness, true);
       turnToward(unit, Math.atan2(tree.x - unit.x, tree.z - unit.z), dt * BALANCE.beaver.turnRate);
       unit.workTimer += dt;
       while (unit.workTimer >= gnawTickSec && tree.state === 'standing') {
         unit.workTimer -= gnawTickSec;
         if (tree.notchY == null) tree.notchY = BALANCE.beaver.gnawNotchY; // 입 높이에 홈이 파이게
         tree.hitDir = Math.atan2(tree.z - unit.z, tree.x - unit.x);
-        game._damageStandingTree(tree, getBeaverGnawDps(b.upgrades.steelTeeth, heat) * gnawTickSec);
-        tree.hitFlash = 0.12;
+        game._damageStandingTree(tree, getBeaverGnawDps(b.upgrades.steelTeeth, heat, hustle) * gnawTickSec);
+        tree.hitFlash = 0.16;
         game.events.push({
           type: 'beaver_gnaw',
           unitId: unit.id,
           treeId: tree.id,
           species: tree.species,
+          dmgRatio: 1 - tree.hp / Math.max(1, tree.maxHp),
           x: unit.x + Math.sin(unit.yaw) * 0.55,
           y: getGroundElevation(tree.x, tree.z) + 0.35,
           z: unit.z + Math.cos(unit.yaw) * 0.55,
@@ -538,50 +479,62 @@ function updateUnit(game, unit, dt, heat) {
         if (tree.hp <= 0) {
           startBeaverFall(game, unit, tree);
           setState(unit, 'WAIT_FALL');
+          unit.targetTreeId = tree.id;
         }
       }
-      return;
+      return undefined;
     }
     case 'WAIT_FALL': {
-      unit.gnawing = false;
+      // 쓰러지는 나무를 지켜본 뒤 다음 행동 (원목은 그 자리에 두고 감)
       unit.workTimer += dt;
-      const trunk = game.state.entities.trunks.find((t) => t.claimBeaverId === unit.id);
-      if (trunk) {
-        unit.targetTrunkId = trunk.id;
-        return setState(unit, 'PICKUP');
+      const tree = trees.find((t) => t.id === unit.targetTreeId);
+      if (tree) turnToward(unit, Math.atan2(tree.x - unit.x, tree.z - unit.z), dt * BALANCE.beaver.turnRate);
+      if (!tree || tree.state !== 'falling' || unit.workTimer > BALANCE.beaver.waitFallSec) {
+        unit.targetTreeId = null;
+        return afterFell(game, unit, heat);
       }
-      if (unit.workTimer > BALANCE.beaver.waitFallSec) chooseNextTask(game, unit);
-      return;
+      return undefined;
     }
-    case 'PICKUP': {
-      unit.gnawing = false;
-      const trunk = game.state.entities.trunks.find((t) => t.id === unit.targetTrunkId);
-      if (!trunk || (trunk.cutDamage && trunk.cutDamage.length > 0)) return chooseNextTask(game, unit);
-      const near = game._getClosestPointOnTrunk(unit.x, unit.z, trunk);
-      if (near.dist <= BALANCE.beaver.carry.pickupReachM) {
-        pickUpTrunk(game, unit, trunk);
-        return chooseNextTask(game, unit);
+    case 'SLACK':
+      unit.stateSec -= dt;
+      if (unit.stateSec <= 0) return seekTree(game, unit, heat);
+      return undefined;
+    case 'WARM': {
+      // 따뜻한 불 쬐기: 화로 앞에 앉아 체력을 조금 회복
+      unit.stateSec -= dt;
+      const spot = getWarmSpot(unit);
+      if (stepToward(game, unit, spot.x, spot.z, dt, speed)) {
+        faceHearth(unit, dt);
+        unit.energy = Math.min(1, unit.energy + dt / 40);
       }
-      stepToward(game, unit, near.cx, near.cz, dt, speed);
-      return;
+      if (unit.stateSec <= 0) return seekTree(game, unit, heat);
+      return undefined;
     }
-    case 'HAUL_BACK': {
-      unit.gnawing = false;
-      const spot = getDepositSpot(unit);
-      if (stepToward(game, unit, spot.x, spot.z, dt, speed) || dist(unit.x, unit.z, spot.x, spot.z) <= BALANCE.beaver.deposit.arriveM) {
-        depositLoad(game, unit);
-        setState(unit, 'DEPOSIT');
+    case 'SLEEP':
+      unit.stateSec -= dt;
+      unit.energy = Math.min(1, unit.energy + dt / BALANCE.beaver.energy.sleepSec);
+      if (unit.stateSec <= 0) {
+        unit.energy = 1;
+        game.events.push({ type: 'beaver_awake', unitId: unit.id });
+        return seekTree(game, unit, heat);
       }
-      return;
-    }
-    case 'DEPOSIT': {
-      unit.moving = false;
-      unit.workTimer += dt;
-      if (unit.workTimer >= BALANCE.beaver.deposit.restSec) chooseNextTask(game, unit);
-      return;
+      return undefined;
+    case 'WAKE':
+    case 'EAT':
+      unit.stateSec -= dt;
+      if (unit.stateSec <= 0) return seekTree(game, unit, heat);
+      return undefined;
+    case 'STRIKE': {
+      if (unit.hunger > 0) return seekTree(game, unit, heat);
+      const spot = getStrikeSpot(unit);
+      if (stepToward(game, unit, spot.x, spot.z, dt, speed * 0.8)) {
+        // 앞마당 쪽(바깥)을 보고 농성
+        turnToward(unit, Math.atan2(unit.x - WORLD.hearthPos.x, unit.z - WORLD.hearthPos.z), dt * BALANCE.beaver.turnRate);
+      }
+      return undefined;
     }
     default:
-      chooseNextTask(game, unit);
+      return seekTree(game, unit, heat);
   }
 }
 
@@ -600,13 +553,98 @@ export function updateBeavers(game, dt) {
   const wasShivering = b.shivering;
   b.shivering = isBeaverShivering(heat, wasShivering);
   if (b.shivering !== wasShivering) game.events.push({ type: 'beaver_shiver', on: b.shivering });
-  for (const unit of b.units) {
-    unit.gnawing = unit.state === 'GNAW' && unit.gnawing;
-    updateUnit(game, unit, dt, heat);
+  for (const unit of b.units) updateUnit(game, unit, dt, heat);
+}
+
+/** [E] 상호작용 안내: 자는 비버는 깨우기, 배고픈 비버는 먹이 주기 */
+export function getBeaverInteraction(game, unit) {
+  const { hunger } = BALANCE.beaver;
+  if (unit.state === 'SLEEP') return { action: 'wake', can: true, prompt: '[E] 비버 깨우기' };
+  if (unit.state === 'EAT' || unit.state === 'WAKE') return { action: null, can: false, prompt: '비버' };
+  if (unit.hunger >= 0.98) return { action: null, can: false, prompt: '비버 (배부름)' };
+  const [res, amt] = Object.entries(hunger.feedCost)[0];
+  const has = (game.state.resources[res] || 0) >= amt;
+  const costLabel = `장작 ${amt}`;
+  if (!has) return { action: 'feed', can: false, prompt: `먹이 부족 · ${costLabel} 필요` };
+  if (unit.state === 'STRIKE') return { action: 'feed', can: true, prompt: `[E] 먹이 주기 · ${costLabel} (파업 중)` };
+  if (unit.hunger >= hunger.overfeedFrom) return { action: 'feed', can: true, prompt: `[E] 간식 · ${costLabel} (과식 주의)` };
+  return { action: 'feed', can: true, prompt: `[E] 먹이 주기 · ${costLabel}` };
+}
+
+/** [E]로 비버와 상호작용: 낮잠 깨우기(열일 모드) 또는 먹이 주기 */
+export function interactBeaver(game, unitId) {
+  const unit = game.state.beavers.units.find((u) => u.id === unitId);
+  if (!unit) return null;
+  const info = getBeaverInteraction(game, unit);
+  const y = getGroundElevation(unit.x, unit.z) + 0.7;
+  if (info.action === 'wake') {
+    const { reactSec, hustleSec } = BALANCE.beaver.wake;
+    setState(unit, 'WAKE', reactSec);
+    unit.hustleTimer = hustleSec;
+    unit.energy = Math.max(unit.energy, 0.7);
+    game.events.push({ type: 'beaver_woken', unitId: unit.id, x: unit.x, y, z: unit.z });
+    return { action: 'beaver_wake' };
   }
+  if (info.action === 'feed') {
+    if (!info.can) {
+      game.events.push({ type: 'beaver_feed_fail', unitId: unit.id });
+      return { action: 'beaver_feed_fail' };
+    }
+    const { hunger, eatSec } = BALANCE.beaver;
+    for (const [res, amt] of Object.entries(hunger.feedCost)) game.state.resources[res] -= amt;
+    const before = unit.hunger;
+    const wasStrike = unit.state === 'STRIKE';
+    unit.hunger = Math.min(1, before + hunger.feedGain);
+    if (before >= hunger.overfeedFrom) unit.overfed = true;
+    releaseClaims(game, unit);
+    setState(unit, 'EAT', eatSec);
+    game.events.push({ type: 'beaver_fed', unitId: unit.id, overfed: unit.overfed, wasStrike, x: unit.x, y, z: unit.z });
+    if (wasStrike) game.events.push({ type: 'beaver_strike', on: false, unitId: unit.id });
+    return { action: 'beaver_feed' };
+  }
+  return null;
 }
 
 /** 기존 세이브(v3)에 비버 상태를 끼워 넣음 */
 export function migrateBeaverSave(state) {
   return { ...state, beavers: state.beavers ? normalizeBeaverState(state.beavers) : createBeaverState() };
+}
+
+/**
+ * v4 -> v5: 비버 최대 3마리 · 운반 폐지.
+ * 동료 영입 Lv 3~4는 Lv2로 낮추고 그 레벨 값은 refundFn(lv)로 돌려줌, 등에 지고 있던 원목은 그 자리에 내려놓음.
+ */
+export function migrateBeaverSaveV5(state, refundFn) {
+  const b = state.beavers;
+  if (!b) return migrateBeaverSave(state);
+  const resources = { ...(state.resources || {}) };
+  const maxCrew = BEAVER_UPGRADE_MAX.crewCount;
+  const crewLv = Math.floor(Number(b.upgrades?.crewCount) || 0);
+  for (let lv = maxCrew; lv < crewLv; lv++) {
+    for (const [res, amt] of Object.entries(refundFn(lv) || {})) resources[res] = (resources[res] || 0) + amt;
+  }
+  const entities = { ...(state.entities || {}) };
+  const trunks = [...(entities.trunks || [])];
+  let nextId = [...trunks, ...(entities.rounds || []), ...(entities.trees || [])].reduce((m, e) => Math.max(m, Number(e.id) || 0), 0) + 1;
+  for (const u of b.units || []) {
+    for (const load of u.carryLoad || []) {
+      const species = load.species || 'pine';
+      trunks.push({
+        id: nextId++,
+        x: Number(u.x) || 0,
+        z: Number(u.z) || 0,
+        rotY: Number(u.yaw) || 0,
+        tier: load.tier || 1,
+        species,
+        isGoldenGiant: false,
+        roundsLeft: load.roundsLeft || getRoundsPerTrunk(load.tier || 1, species),
+        length: load.length || TRUNK_LENGTH,
+        cutDamage: [],
+        maxHp: load.maxHp ?? getTrunkMaxHp(load.tier || 1, false, state.world?.unlockedZone || 1, species),
+        dropSec: 0,
+      });
+    }
+  }
+  entities.trunks = trunks;
+  return { ...state, resources, entities, beavers: normalizeBeaverState(b) };
 }

@@ -24,8 +24,10 @@ import {
   getBeaverCount,
   getBeaverGnawDps,
   getBeaverSpeed,
-  getBeaverCarryCap,
-} from './data/balance.js?v=46';
+  getBeaverEnergyDrain,
+  getBeaverSlackChance,
+  getBeaverResinChance,
+} from './data/balance.js?v=47';
 import {
   UPGRADE_TABS,
   UPGRADES,
@@ -35,12 +37,12 @@ import {
   canAffordUpgrade,
   getUpgradeLevel,
   isUpgradeLocked,
-} from './data/upgrades.js?v=46';
-import { audio } from './audio.js?v=46';
-import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=46';
-import { VERSION } from './config.js?v=46';
-import { HearthHud } from './ui/hearthHud.js?v=46';
-import { TopHud } from './ui/topHud.js?v=46';
+} from './data/upgrades.js?v=47';
+import { audio } from './audio.js?v=47';
+import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=47';
+import { VERSION } from './config.js?v=47';
+import { HearthHud } from './ui/hearthHud.js?v=47';
+import { TopHud } from './ui/topHud.js?v=47';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 // 강화소 v4 손그림 파츠 11종 (assets/ui/forge_v4). 하나라도 못 불러오면 loadUiImage가 빨간 오류 경로를 띄움
@@ -463,8 +465,24 @@ export class GameUI {
       this.spawnBanner(ev.on ? '화로 연료가 떨어져 비버들이 일을 멈추고 떨고 있습니다 · 장작을 넣어 주세요' : '화로가 따뜻해져 비버들이 다시 일하러 갑니다', false, 2600);
       return;
     }
-    if (ev.type === 'beaver_deposit' && ev.resin > 0) {
-      this.spawnBanner(`비버 안전모 절단 · 송진 +${ev.resin}`, true);
+    if (ev.type === 'beaver_resin') {
+      this.spawnBanner(`비버 안전모 · 송진 +${ev.resin}`, true);
+      return;
+    }
+    if (ev.type === 'beaver_strike') {
+      if (ev.on) this.spawnBanner('배고픈 비버가 화로 앞에서 파업 중! 다가가 [E]로 먹이(장작)를 주세요', false, 3600);
+      return;
+    }
+    if (ev.type === 'beaver_fed') {
+      this.spawnBanner(ev.wasStrike ? '냠냠! 파업 해제 · 비버가 다시 일하러 갑니다' : ev.overfed ? '냠냠… 과식했어요 (곧 낮잠 잘지도)' : '냠냠! 포만감 회복', true, 2200);
+      return;
+    }
+    if (ev.type === 'beaver_feed_fail') {
+      this.showCrosshairFeedback(`장작 ${BALANCE.beaver.hunger.feedCost.firewood}개가 있어야 먹이를 줄 수 있어요`);
+      return;
+    }
+    if (ev.type === 'beaver_woken') {
+      this.spawnBanner(`비버가 깜짝 깨어났습니다! ${BALANCE.beaver.wake.hustleSec}초 열일 모드`, true, 2200);
       return;
     }
     if (ev.type === 'axe_bounce') {
@@ -626,14 +644,16 @@ export class GameUI {
         return `갉기 ${cur.toFixed(1)}/s → ${getBeaverGnawDps(nextLv, 0.5).toFixed(1)}/s`;
       }
       case 'beaver_harness': {
-        const fmt = (lv) => `+${Math.round((getBeaverSpeed(lv, 0.5) / getBeaverSpeed(0, 0.5) - 1) * 100)}%·${getBeaverCarryCap(lv)}개`;
-        if (isMax) return `${fmt(curLv)} (MAX)`;
-        return `${fmt(curLv)} → ${fmt(nextLv)}`;
+        const spd = (lv) => Math.round((getBeaverSpeed(lv, 0.5) / getBeaverSpeed(0, 0.5) - 1) * 100);
+        const tire = (lv) => Math.round((1 - getBeaverEnergyDrain(lv) / getBeaverEnergyDrain(0)) * 100);
+        if (isMax) return `속도 +${spd(curLv)}%·피로 -${tire(curLv)}%`;
+        return `속도 +${spd(curLv)}→${spd(nextLv)}%·피로 -${tire(nextLv)}%`;
       }
       case 'beaver_helmet': {
-        const fmt = (lv) => ['절단 없음', '토막 절단', '송진 준비', '송진 25%'][lv];
-        if (isMax) return `${fmt(curLv)} (MAX)`;
-        return `${fmt(curLv)} → ${fmt(nextLv)}`;
+        const slack = (lv) => Math.round(getBeaverSlackChance(lv) * 100);
+        const resin = (lv) => Math.round(getBeaverResinChance(lv) * 100);
+        if (isMax) return `농땡이 ${slack(curLv)}%·송진 ${resin(curLv)}%`;
+        return `농땡이 ${slack(curLv)}→${slack(nextLv)}%·송진 ${resin(nextLv)}%`;
       }
       case 'tree_regrow': {
         const curPct = 100 + curLv * 14;
@@ -784,7 +804,7 @@ export class GameUI {
       <div class="fv4-card-body">
         <div class="fv4-info">
           <div class="fv4-head" title="${escapeHtml(info.desc)}"><strong class="fv4-name${info.name.length > 9 ? ' is-long' : ''}">${escapeHtml(info.name)}</strong><span class="fv4-lv">${info.level}</span></div>
-          <p class="fv4-stat${info.stat.join('').length > 20 ? ' is-long' : ''}">${stat}</p>
+          <p class="fv4-stat${info.stat.join('').length > 14 ? ' is-long' : ''}">${stat}</p>
           <div class="fv4-foot">
             <div class="fv4-costs">${costs}</div>
             ${pips ? `<div class="fv4-pips" aria-label="${info.level}">${pips}</div>` : ''}

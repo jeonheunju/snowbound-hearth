@@ -3,7 +3,7 @@
  * Reference: docs/01_GAME_DESIGN_AND_AGY_SPEC.md, docs/02_BALANCE_AND_FORMULAS.md
  */
 
-import { calcExponentialCost } from './balance.js?v=46';
+import { calcExponentialCost } from './balance.js?v=47';
 
 export const UPGRADE_TABS = Object.freeze([
   { id: 'axe', label: '도끼 & 운반', subLabel: 'AXE & HAUL' },
@@ -173,7 +173,7 @@ export const UPGRADES = Object.freeze([
     growth: 1.75,
     secondaryBaseCost: 24,
     secondaryGrowth: 1.6,
-    maxLevel: 4,
+    maxLevel: 2, // 구출 1 + 영입 2 = 최대 3마리
   },
   {
     id: 'beaver_teeth',
@@ -198,7 +198,7 @@ export const UPGRADES = Object.freeze([
     tab: 'automation',
     icon: 'beaver',
     name: '가죽 멜빵',
-    desc: '이동 속도·운반량 증가',
+    desc: '이동 속도·지구력 증가',
     primaryCurrency: 'firewood',
     secondaryCurrency: 'resin',
     baseCost: 70,
@@ -214,7 +214,7 @@ export const UPGRADES = Object.freeze([
     tab: 'automation',
     icon: 'beaver',
     name: '황동 안전모',
-    desc: '하역 시 원목 자동 절단',
+    desc: '농땡이 감소·송진 채취',
     primaryCurrency: 'steel',
     secondaryCurrency: 'resin',
     baseCost: 6,

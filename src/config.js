@@ -3,7 +3,7 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md, docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-export const VERSION = '46';
+export const VERSION = '47';
 
 export const PALETTE = Object.freeze({
   // Snow & Soil
@@ -54,7 +54,7 @@ export const PALETTE = Object.freeze({
   fogDensity: 0.0105,
   sunColor: 0xffe4b5,
   hemiSky: 0xb4cde4,
-  hemiGround: 0x5c4838,
+  hemiGround: 0x7a6a5e, // 눈 반사광: 그늘진 면이 너무 검게 뭉개지지 않게
 });
 
 export const PLAYER = Object.freeze({

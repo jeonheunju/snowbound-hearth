@@ -651,16 +651,17 @@ export const BALANCE = Object.freeze({
     dozerPowerPerLevel: 0.25,
   },
 
-  // 비버 일꾼단: 기본 수종 벌목 + 원목 운반만 맡음 (희귀 수종·모탕 콤보는 플레이어 몫)
+  // 비버 일꾼단 (최대 3마리): 모든 수종 벌목만 맡음 (운반·절단은 플레이어 몫)
+  // 열일(GNAW) · 농땡이(SLACK) · 낮잠(SLEEP) · 불 쬐기/떨기(WARM) · 배고픔 파업(STRIKE) 상태 머신
   beaver: {
     // 얼어붙은 눈더미: 반경 안 평균 눈 깊이가 기준 이하로 녹으면 자동 구출
     rescue: { x: -6.4, z: -5.8, radiusM: 2.2, thawDepthM: 0.18, sampleStepM: 0.55, checkSec: 0.5 },
-    maxCount: 5,              // 구출 1마리 + 동료 영입 4
+    maxCount: 3,              // 구출 1마리 + 동료 영입 2
     baseSpeed: 1.55,          // m/s
-    speedPerHarnessLv: 0.10,  // 이동 속도 = baseSpeed * (1 + 0.10 * 멜빵) * 온기
+    speedPerHarnessLv: 0.10,  // 이동 속도 = baseSpeed * (1 + 0.10 * 멜빵) * 온기 * 열일
     baseGnawDps: 2.6,
-    gnawGrowth: 1.18,         // 갉기 DPS = baseGnawDps * 1.18^덧니 * 온기
-    gnawTickSec: 0.45,        // 이 간격마다 한 입씩 피해
+    gnawGrowth: 1.18,         // 갉기 DPS = baseGnawDps * 1.18^덧니 * 온기 * 열일
+    gnawTickSec: 0.45,        // 이 간격마다 한 입씩 피해 + 나무칩
     gnawReachM: 1.1,          // 나무 밑동 앞 이 거리에서 갉음
     gnawNotchY: 0.62,         // 비버가 처음 갉는 나무의 홈 높이 (m, 입 높이)
     warmth: {
@@ -671,19 +672,39 @@ export const BALANCE = Object.freeze({
       resumeAt: 0.22,         // 이만큼 회복해야 다시 일하러 감
     },
     shiverRing: { minM: 2.5, maxM: 3.5 },
+    strikeRing: { minM: 3.6, maxM: 4.4 }, // 파업 농성 자리 (화로 북쪽 반원)
     workSnowDepthM: 0.65,     // 이보다 얕은 곳의 나무만 벰
-    workSpecies: ['pine', 'birch', 'deadwood'],
-    carry: { base: 1, harnessLvPerLog: 2, max: 5, extraPickupRadiusM: 6, pickupReachM: 0.9 },
-    helmet: { autoBuckLv: 1, resinLv: 3, resinChance: 0.25 },
-    // 앞마당 하역 구역 (모탕 오른쪽 뒤)
-    deposit: { x: 7.6, z: 2.2, arriveM: 0.8, restSec: 0.6, zoneRadiusM: 3.2, slotGapM: 0.75, slotCount: 6, maxQueuedRounds: 6, looseRoundRingM: 1.1 },
-    waitFallSec: 4,           // 쓰러뜨린 나무가 원목이 될 때까지 기다리는 최대 시간
+    // 포만감 (1 = 배부름, 0 = 파업)
+    hunger: {
+      gnawDrainPerSec: 1 / 110,   // 갉는 동안
+      moveDrainPerSec: 1 / 300,   // 걷는 동안
+      lowWarn: 0.25,              // 이 아래면 머리 위에 '배고파'
+      feedGain: 0.6,              // 먹이 한 번
+      feedCost: { firewood: 3 },  // 장작(나무껍질) 간식
+      overfeedFrom: 0.5,          // 이만큼 이상 찬 상태에서 또 먹이면 과식
+      overfedNapChance: 0.75,     // 과식 후 다음 벌목 뒤 낮잠 확률
+    },
+    // 체력 (0이 되면 그 자리에서 낮잠)
+    energy: {
+      workDrainPerSec: 1 / 160,   // 갉기·걷기 중 소모 (멜빵이 줄여 줌)
+      harnessDrainCut: 0.06,      // 멜빵 Lv당 소모 -6%
+      sleepSec: 14,
+      napAfterFellChance: 0.05,   // 평소에도 가끔 쓰러뜨린 뒤 꾸벅
+    },
+    slack: { afterFellChance: 0.3, minSec: 4, maxSec: 8, helmetCutPerLv: 0.25 }, // 안전모 Lv당 농땡이 확률 -25%
+    cozy: { afterFellChance: 0.25, minSec: 5, maxSec: 8 },   // 화력 0.70 이상이면 가끔 불 쬐러 감
+    noTreeRestSec: 5,           // 벨 나무가 없을 때 농땡이/불 쬐기 후 다시 찾음
+    wake: { reachM: 2.6, reactSec: 0.9, hustleSec: 25, hustleMult: 1.3 }, // [E]로 깨우면 열일 모드
+    eatSec: 1.4,
+    helmet: { resinChancePerLv: 0.12 }, // 벌목마다 송진 확률
+    waitFallSec: 4,           // 쓰러뜨린 나무를 지켜보는 최대 시간
     arriveM: 0.18,            // 목표 지점 도착 판정
     turnRate: 9,              // rad/s
     // 화로·설비 둘레를 피하는 간단한 반발 (A* 없음)
     avoid: { marginM: 1.1, strength: 1.6, treeRadiusM: 0.55 },
     stuck: { checkSec: 5, minProgressM: 0.5, sidestepSec: 1.2 },
     spawnScatterM: 0.8,
+    spawnPos: { x: 4.2, z: -3.4 }, // 새로 영입한 동료가 나타나는 자리
     gnawSoundDb: -8,          // 플레이어 도끼질보다 작게
     soundFalloffM: 18,        // 이 거리면 거의 안 들림
   },
@@ -756,32 +777,43 @@ export function isBeaverShivering(heatRatio = 0, wasShivering = false) {
   return wasShivering ? heatRatio < resumeAt : heatRatio < shiverBelow;
 }
 
-/** 이동 속도 = baseSpeed * (1 + 0.10 * 멜빵 Lv) * 온기 */
-export function getBeaverSpeed(harnessLv = 0, heatRatio = 0) {
-  const { baseSpeed, speedPerHarnessLv } = BALANCE.beaver;
-  return baseSpeed * (1 + speedPerHarnessLv * harnessLv) * getBeaverWarmthMult(heatRatio);
+/** 이동 속도 = baseSpeed * (1 + 0.10 * 멜빵 Lv) * 온기 * (열일 모드 1.3) */
+export function getBeaverSpeed(harnessLv = 0, heatRatio = 0, hustle = false) {
+  const { baseSpeed, speedPerHarnessLv, wake } = BALANCE.beaver;
+  return baseSpeed * (1 + speedPerHarnessLv * harnessLv) * getBeaverWarmthMult(heatRatio) * (hustle ? wake.hustleMult : 1);
 }
 
-/** 갉기 DPS = baseGnawDps * 1.18^덧니 Lv * 온기 */
-export function getBeaverGnawDps(teethLv = 0, heatRatio = 0) {
-  const { baseGnawDps, gnawGrowth } = BALANCE.beaver;
-  return baseGnawDps * Math.pow(gnawGrowth, teethLv) * getBeaverWarmthMult(heatRatio);
+/** 갉기 DPS = baseGnawDps * 1.18^덧니 Lv * 온기 * (열일 모드 1.3) */
+export function getBeaverGnawDps(teethLv = 0, heatRatio = 0, hustle = false) {
+  const { baseGnawDps, gnawGrowth, wake } = BALANCE.beaver;
+  return baseGnawDps * Math.pow(gnawGrowth, teethLv) * getBeaverWarmthMult(heatRatio) * (hustle ? wake.hustleMult : 1);
 }
 
-/** 한 번에 나르는 원목 수 = 1 + floor(멜빵 Lv / 2), 최대 5 */
-export function getBeaverCarryCap(harnessLv = 0) {
-  const { base, harnessLvPerLog, max } = BALANCE.beaver.carry;
-  return Math.min(max, base + Math.floor(harnessLv / harnessLvPerLog));
+/** 체력 소모율 (초당) = workDrainPerSec * (1 - 0.06 * 멜빵 Lv), 최소 40% */
+export function getBeaverEnergyDrain(harnessLv = 0) {
+  const { workDrainPerSec, harnessDrainCut } = BALANCE.beaver.energy;
+  return workDrainPerSec * Math.max(0.4, 1 - harnessDrainCut * harnessLv);
 }
 
-/** 일꾼 수: 구출 전 0, 구출 후 1 + 동료 영입 Lv (최대 5) */
+/** 벌목 뒤 농땡이 확률 = 0.3 * (1 - 0.25 * 안전모 Lv), 최소 0 */
+export function getBeaverSlackChance(helmetLv = 0) {
+  const { afterFellChance, helmetCutPerLv } = BALANCE.beaver.slack;
+  return afterFellChance * Math.max(0, 1 - helmetCutPerLv * helmetLv);
+}
+
+/** 벌목마다 송진 확률 = 0.12 * 안전모 Lv */
+export function getBeaverResinChance(helmetLv = 0) {
+  return BALANCE.beaver.helmet.resinChancePerLv * helmetLv;
+}
+
+/** 일꾼 수: 구출 전 0, 구출 후 1 + 동료 영입 Lv (최대 3) */
 export function getBeaverCount(rescued, crewLv = 0) {
   return rescued ? Math.min(BALANCE.beaver.maxCount, 1 + crewLv) : 0;
 }
 
-/** 비버가 벨 수 있는 나무인지 (기본 수종만, 거대 황금 고목 제외) */
+/** 비버가 벨 수 있는 나무인지 (모든 수종, 거대 황금 고목만 제외) */
 export function isBeaverWorkTree(tree) {
-  return tree.state === 'standing' && !tree.isGoldenGiant && BALANCE.beaver.workSpecies.includes(tree.species || 'pine');
+  return tree.state === 'standing' && !tree.isGoldenGiant;
 }
 
 /**
