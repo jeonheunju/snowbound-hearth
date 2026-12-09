@@ -4,13 +4,45 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { BALANCE } from './data/balance.js?v=44';
-import { VERSION, getGroundElevation } from './config.js?v=44';
+import { BALANCE } from './data/balance.js?v=45';
+import { VERSION, getGroundElevation } from './config.js?v=45';
 
 const TAIL_Z = -0.17;          // 이보다 뒤(-Z)이고 낮은 삼각형은 꼬리로 분리해 따로 흔듦
 const TAIL_MAX_Y = 0.24;
 const TAIL_PIVOT = new THREE.Vector3(0, 0.11, -0.17);
 const HOT_RATIO = BALANCE.beaver.warmth.hotRatio;
+
+/** 떨 때 머리 위에 띄우는 말풍선 텍스처 (화로 연료가 떨어져 추움을 알림) */
+function createColdBubbleTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const g = c.getContext('2d');
+  const r = 34;
+  g.fillStyle = 'rgba(232, 244, 255, 0.96)';
+  g.strokeStyle = '#4f8fc4';
+  g.lineWidth = 8;
+  g.beginPath();
+  g.moveTo(r + 6, 6);
+  g.arcTo(506, 6, 506, 126, r);
+  g.arcTo(506, 126, 6, 126, r);
+  g.lineTo(276, 126);
+  g.lineTo(256, 154);
+  g.lineTo(236, 126);
+  g.arcTo(6, 126, 6, 6, r);
+  g.arcTo(6, 6, 506, 6, r);
+  g.closePath();
+  g.fill();
+  g.stroke();
+  g.fillStyle = '#1f4f7a';
+  g.font = 'bold 50px "Noto Sans KR", "Malgun Gothic", sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('추워요… 연료 주세요', 256, 68);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 /** 꼬리 삼각형만 떼어 내 [몸, 꼬리] 두 지오메트리로 나눔 */
 function splitTail(geometry) {
@@ -61,6 +93,7 @@ export class BeaverView {
     this.matLogEnd = new THREE.MeshStandardMaterial({ color: 0xd8b680, roughness: 0.9, flatShading: true });
     this.matIce = new THREE.MeshStandardMaterial({ color: 0xbfe2f6, roughness: 0.25, metalness: 0.05, transparent: true, opacity: 0.82, emissive: 0x1d4058, emissiveIntensity: 0.35 });
     this.matMound = new THREE.MeshStandardMaterial({ color: 0xf4f8fc, roughness: 0.95, flatShading: true });
+    this.matColdBubble = new THREE.SpriteMaterial({ map: createColdBubbleTexture(), depthTest: false, transparent: true });
 
     new GLTFLoader().load(`./assets/models/beaver.glb?v=${VERSION}`, (gltf) => {
       let srcMesh = null;
@@ -152,8 +185,16 @@ export class BeaverView {
     helmet.rotation.x = -0.12;
     body.add(helmet);
 
+    // 떨 때 머리 위 말풍선 (화로 연료가 떨어졌다는 신호)
+    const bubble = new THREE.Sprite(this.matColdBubble);
+    bubble.scale.set(0.96, 0.3, 1);
+    bubble.position.set(0, 0.95, 0);
+    bubble.renderOrder = 20;
+    bubble.visible = false;
+    root.add(bubble);
+
     this.scene.add(root);
-    return { root, body, tailPivot, teeth, harness, logs, helmet, lastTeeth: -1 };
+    return { root, body, tailPivot, teeth, harness, logs, helmet, bubble, lastTeeth: -1 };
   }
 
   _ensureMound() {
@@ -265,6 +306,9 @@ export class BeaverView {
       v.helmet.visible = b.upgrades.brassHelmet >= 1;
       v.logs.visible = u.carryAmount > 0;
       v.logs.children.forEach((log, i) => { log.visible = i < u.carryAmount; });
+
+      v.bubble.visible = u.state === 'SHIVER';
+      if (v.bubble.visible) v.bubble.position.y = 0.95 + Math.sin(t * 2.4 + u.id) * 0.03;
 
       // 동작
       const ph = u.animPhase;

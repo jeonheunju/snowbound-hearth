@@ -25,7 +25,7 @@ import {
   getBeaverGnawDps,
   getBeaverSpeed,
   getBeaverCarryCap,
-} from './data/balance.js?v=44';
+} from './data/balance.js?v=45';
 import {
   UPGRADE_TABS,
   UPGRADES,
@@ -35,12 +35,12 @@ import {
   canAffordUpgrade,
   getUpgradeLevel,
   isUpgradeLocked,
-} from './data/upgrades.js?v=44';
-import { audio } from './audio.js?v=44';
-import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=44';
-import { VERSION } from './config.js?v=44';
-import { HearthHud } from './ui/hearthHud.js?v=44';
-import { TopHud } from './ui/topHud.js?v=44';
+} from './data/upgrades.js?v=45';
+import { audio } from './audio.js?v=45';
+import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=45';
+import { VERSION } from './config.js?v=45';
+import { HearthHud } from './ui/hearthHud.js?v=45';
+import { TopHud } from './ui/topHud.js?v=45';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 // 강화소 v4 손그림 파츠 11종 (assets/ui/forge_v4). 하나라도 못 불러오면 loadUiImage가 빨간 오류 경로를 띄움
@@ -460,7 +460,7 @@ export class GameUI {
       return;
     }
     if (ev.type === 'beaver_shiver') {
-      this.spawnBanner(ev.on ? '화로가 식어 비버들이 화로 앞에서 떨고 있습니다' : '화로가 따뜻해져 비버들이 다시 일하러 갑니다', false, 2600);
+      this.spawnBanner(ev.on ? '화로 연료가 떨어져 비버들이 일을 멈추고 떨고 있습니다 · 장작을 넣어 주세요' : '화로가 따뜻해져 비버들이 다시 일하러 갑니다', false, 2600);
       return;
     }
     if (ev.type === 'beaver_deposit' && ev.resin > 0) {
