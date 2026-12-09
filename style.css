@@ -2,7 +2,6 @@
 :root {
   --top-center-w: clamp(260px, 25vw, 360px);
   --top-center-h: calc(var(--top-center-w) * 0.306); /* 아래 칸을 접은 높이 */ /* 아래 안내 줄들이 이 밑에서 시작 */
-  --hearth-hud: clamp(188px, 21vh, 224px); /* 하단 화로 HUD 한 변 */
   --text-main: #fff3dc;
   --text-sub: #d8c8b4;
   --amber: #d4943a;
@@ -669,128 +668,174 @@ html, body {
   opacity: 0.65;
 }
 
-/* 하단 중앙 손그림 화염관 & 폭염 아크 */
+/* 하단 중앙 가로형 화로 바 (그림 4:1, 관·소켓 자리는 원본 4096x1024에서 잰 %) */
 .hud-bottom-center {
   position: fixed;
-  bottom: 8px;
+  bottom: 10px;
   left: 50%;
-  width: var(--hearth-hud);
-  height: var(--hearth-hud);
+  width: clamp(340px, 30vw, 460px);
+  aspect-ratio: 4 / 1;
   transform: translateX(-50%);
   z-index: 10;
   pointer-events: none;
+  container-type: inline-size;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
 }
 
 /* 모탕 작업 중에는 충전 게이지 아래로 작게 물러남 */
 .is-block-work .hud-bottom-center {
-  --hearth-hud: 140px;
+  width: 280px;
 }
 
-.hearth-hud {
-  display: block;
-  width: var(--hearth-hud);
-  height: var(--hearth-hud);
-  overflow: visible;
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+.hb-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  user-select: none;
 }
 
-.hh-target {
+/* 유리관 안쪽: 원본 x 828~3256, y 520~668 */
+.hb-slot {
+  position: absolute;
+  left: 20.2%;
+  top: 50.8%;
+  width: 59.3%;
+  height: 14.5%;
+  border-radius: 1.6cqw;
+  overflow: hidden;
+}
+
+.hb-fill,
+.hb-target {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-radius: inherit;
+}
+
+.hb-fill {
+  background:
+    linear-gradient(180deg, rgba(255, 244, 200, 0.55) 0%, rgba(255, 244, 200, 0) 38%, rgba(70, 12, 0, 0.35) 100%),
+    linear-gradient(90deg, #8f1d07 0%, #d8431a 35%, #f58a24 70%, #ffc94d 100%);
+  box-shadow: 0 0 1.4cqw rgba(255, 120, 30, 0.55);
+}
+
+/* 예고 화력: 지금 화력 뒤에서 반투명하게 먼저 차오르는 띠 + 끝의 예고선 */
+.hb-target {
   opacity: 0;
+  background: repeating-linear-gradient(-45deg, rgba(255, 200, 110, 0.32) 0 0.7cqw, rgba(255, 200, 110, 0.12) 0.7cqw 1.4cqw);
+  border-right: 0.35cqw solid rgba(255, 222, 140, 0.9);
   transition: opacity 0.25s ease;
 }
 
-.has-target .hh-target {
+.has-target .hb-target {
   opacity: 1;
 }
 
-.hh-target-line {
-  stroke: #ffd27a;
+/* 백열 연소: 백금빛 */
+.is-overburn .hb-fill {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0) 45%, rgba(40, 70, 90, 0.25) 100%),
+    linear-gradient(90deg, #c9b98a 0%, #efe4c2 45%, #f8fbff 75%, #dff4ff 100%);
+  box-shadow: 0 0 2.2cqw rgba(200, 240, 255, 0.85);
+  animation: hbPlatinum 0.9s ease-in-out infinite;
+}
+
+@keyframes hbPlatinum {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.25); }
+}
+
+.is-residual .hb-fill {
+  background: linear-gradient(90deg, #4a1206 0%, #8f2a0c 60%, #c4521c 100%);
+}
+
+/* 오른쪽 소켓 안쪽 원: 원본 중심 (3600, 572), 지름 352 */
+.hb-socket {
+  position: absolute;
+  left: 83.6%;
+  top: 38.7%;
+  width: 8.6%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+.hb-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg); /* 12시에서 시작해 시계 방향 */
+}
+
+.hb-ring-track,
+.hb-ring-fill {
+  fill: none;
   stroke-width: 9;
-  stroke-dasharray: 17 10;
 }
 
-.hh-surface,
-.hh-surface-glow {
-  fill: none;
-  stroke: #fff2b0;
-  stroke-width: 6;
+.hb-ring-track {
+  stroke: rgba(255, 190, 110, 0.12);
 }
 
-.hh-surface-glow {
-  stroke: #ffb347;
-  stroke-width: 26;
-  opacity: 0.4;
-}
-
-.hh-top-flame {
-  opacity: 0;
-  transform-origin: 500px 300px;
-}
-
-.is-overburn :is(.hh-heat, .hh-top-flame) {
-  filter: hue-rotate(175deg) brightness(1.3) saturate(1.35) drop-shadow(0 0 14px #9fe9ff);
-}
-
-.hh-arm {
-  fill: none;
-  stroke: #ffffff;
-  stroke-width: 36;
-  stroke-dasharray: 100 200;
+.hb-ring-fill {
+  stroke: #f2933a;
+  stroke-linecap: round;
+  stroke-dasharray: 100 100;
   stroke-dashoffset: 100;
+  filter: drop-shadow(0 0 3px rgba(255, 140, 40, 0.8));
 }
 
-.hh-socket {
-  fill: transparent;
-  stroke: transparent;
-  stroke-width: 7;
+.is-wave-locked .hb-ring {
+  opacity: 0;
 }
 
-.is-wave-ready .hh-socket {
-  fill: rgba(255, 150, 40, 0.28);
-  stroke: #ffc65c;
+.is-wave-ready .hb-socket {
+  background: radial-gradient(circle, rgba(255, 210, 110, 0.5) 0%, rgba(255, 150, 40, 0.18) 60%, transparent 72%);
   animation: waveReadyPulse 1.1s ease-in-out infinite;
 }
 
-.is-wave-ready .hh-wave {
-  animation: waveReadyPulse 1.1s ease-in-out infinite;
+.is-wave-ready .hb-ring-fill {
+  stroke: #ffd56a;
 }
 
 @keyframes waveReadyPulse {
   0%, 100% { filter: brightness(1); }
-  50% { filter: brightness(1.4) drop-shadow(0 0 12px #ffbe4d); }
+  50% { filter: brightness(1.4) drop-shadow(0 0 1.6cqw #ffbe4d); }
 }
 
-.hh-label {
+.hb-text {
   position: absolute;
   left: 50%;
+  top: 50%;
   transform: translate(-50%, -50%);
   color: #ffeccb;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
-  pointer-events: none;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98), 0 0 5px rgba(14, 9, 5, 0.95);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.98), 0 0 4px rgba(14, 9, 5, 0.95);
 }
 
-.is-residual .hh-heat-label {
+.hb-heat-text {
+  font-size: 3.1cqw;
+}
+
+.is-residual .hb-heat-text {
   color: #ff9a4a;
 }
 
-.hh-heat-label {
-  top: 75%;
-  font-size: clamp(13px, 1.3vh, 15px);
+.hb-wave-text {
+  font-size: 2.6cqw;
 }
 
-.hh-wave-label {
-  top: 89.8%;
-  font-size: clamp(11px, 1.1vh, 13px);
-}
-
-.hud-bottom-center.is-wave-ready .hh-wave-label {
-  color: #ffdf85;
-  font-size: clamp(12px, 1.2vh, 14px);
-  animation: waveReadyPulse 1.1s ease-in-out infinite;
+.is-wave-ready .hb-wave-text {
+  color: #fff1b8;
+  font-size: 3.6cqw;
+  text-shadow: 0 0 1.2cqw #ffb52e, 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
 /* 플로팅 배너 */
@@ -1442,7 +1487,7 @@ html, body {
 }
 
 /* 번쩍임 줄이기: 반복해서 깜빡이는 빛을 고정된 빛으로 바꿈 */
-.reduce-flash :is(.screen-heat-vignette, .charge-zone, .hh-socket, .hh-wave, .hh-wave-text, .upgrade-card, .top-forge) {
+.reduce-flash :is(.screen-heat-vignette, .charge-zone, .hb-socket, .hb-fill, .upgrade-card, .top-forge) {
   animation: none !important;
 }
 

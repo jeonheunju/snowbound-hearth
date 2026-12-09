@@ -20,7 +20,7 @@ import {
   getBellowsMeltMultiplier,
   getEffectiveResidual,
   getHearthHeat,
-} from './data/balance.js?v=39';
+} from './data/balance.js?v=40';
 import {
   UPGRADE_TABS,
   UPGRADES,
@@ -28,11 +28,11 @@ import {
   RELICS,
   getUpgradeCost,
   canAffordUpgrade,
-} from './data/upgrades.js?v=39';
-import { audio } from './audio.js?v=39';
-import { loadUiFrames } from './ui/frameImage.js?v=39';
-import { HearthHud } from './ui/hearthHud.js?v=39';
-import { TopHud } from './ui/topHud.js?v=39';
+} from './data/upgrades.js?v=40';
+import { audio } from './audio.js?v=40';
+import { loadUiFrames } from './ui/frameImage.js?v=40';
+import { HearthHud } from './ui/hearthHud.js?v=40';
+import { TopHud } from './ui/topHud.js?v=40';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 const RARE_ITEM_ICONS = {

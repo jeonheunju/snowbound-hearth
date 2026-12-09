@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=39" />
+  <link rel="stylesheet" href="./style.css?v=40" />
   <script type="importmap">
     {
       "imports": {
@@ -79,12 +79,8 @@
   <!-- 플로팅 타격/크리티컬/이벤트 배너 -->
   <div id="toast-layer" class="toast-layer"></div>
 
-  <!-- 하단 중앙: 손그림 화염관(현재/예고 화력) + 폭염 아크 (src/ui/hearthHud.js) -->
-  <section class="hud-bottom-center">
-    <svg id="hearth-hud" class="hearth-hud" aria-hidden="true"></svg>
-    <span id="hh-heat-text" class="hh-label hh-heat-label">0%</span>
-    <span id="hh-wave-text" class="hh-label hh-wave-label"></span>
-  </section>
+  <!-- 하단 중앙: 가로형 화로 바(현재/예고 화력) + [Q] 폭염 소켓 (src/ui/hearthHud.js) -->
+  <section id="hearth-hud" class="hud-bottom-center hearth-bar" aria-hidden="true"></section>
 
   <!-- 강화소: 손그림 철판 액자 (명판 제목 + 안쪽 스크롤 본문) -->
   <div id="forge-modal" class="choice-modal forge-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="강화소">
@@ -195,6 +191,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=39"></script>
+  <script type="module" src="./src/main.js?v=40"></script>
 </body>
 </html>
