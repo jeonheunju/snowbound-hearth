@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=41';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=42';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -27,7 +27,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=41';
+} from './data/balance.js?v=42';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -214,7 +214,7 @@ export class GameRenderer {
     this._worldDt = 0;
     this.flyingFibers = []; // 막타에 끊어져 날아가는 섬유 가닥
     // 나무에 박힌 도끼: phase 'stuck' | 'pull' | 'release' | null
-    this.fellAxe = { phase: null, t: 0, treeId: null };
+    this.fellAxe = { phase: null, t: 0, treeId: null, tug: null }; // tug: { t, n, need, side } 연타 잡아당김
     this.fellRoll = 0;
     this.fellYaw = 0;
     this.fellBlend = 0; // 0 = 대기 자세, 1 = 수평 스윙 자세
@@ -4043,6 +4043,7 @@ export class GameRenderer {
         if (ev.stuck) {
           this.fellAxe.phase = 'stuck';
           this.fellAxe.t = 0;
+          this.fellAxe.tug = null;
         }
         const recoil = getTreeSpeciesSpec(ev.species).recoilMult;
         this.pitchKick *= recoil;
@@ -4065,7 +4066,36 @@ export class GameRenderer {
       if (ev.cut) this.pitchKick = 0;
     }
 
+    if (ev.type === 'axe_tug') {
+      // 연타 한 번: 좌우 번갈아 비틀며 몸쪽으로 홱 잡아당김. 횟수가 쌓일수록 더 크게
+      const prev = this.fellAxe.tug;
+      this.fellAxe.tug = { t: 0, n: ev.count, need: ev.need, side: prev ? -prev.side : 1 };
+      const k = ev.count / ev.need;
+      this.pitchKick = 0.014 + 0.012 * k;
+      this.rollKick = this.fellAxe.tug.side * (0.01 + 0.01 * k);
+      this.addCameraTrauma(0.07 + 0.07 * k);
+      const dirX = Math.cos(ev.hitDir || 0);
+      const dirZ = Math.sin(ev.hitDir || 0);
+      for (let i = 0; i < 4 + ev.count; i++) {
+        const side = (Math.random() - 0.5) * 2;
+        const out = 0.8 + Math.random() * 1.2;
+        this.spawnParticle({
+          x: ev.x - dirX * 0.3,
+          y: ev.y + (Math.random() - 0.3) * 0.1,
+          z: ev.z - dirZ * 0.3,
+          vx: -dirX * out - dirZ * side,
+          vy: 0.8 + Math.random() * 1.6,
+          vz: -dirZ * out + dirX * side,
+          gravity: -11,
+          scale: 0.45 + Math.random() * 0.35,
+          maxLife: 0.45,
+          color: i % 2 === 0 ? PALETTE.woodInner : PALETTE.pineBark,
+        });
+      }
+    }
+
     if (ev.type === 'axe_pulled' || ev.type === 'axe_released') {
+      this.fellAxe.tug = null;
       this.fellAxe.phase = ev.type === 'axe_pulled' ? 'pull' : 'release';
       this.fellAxe.t = 0;
       this.swingAnim.active = false;
@@ -4777,11 +4807,27 @@ export class GameRenderer {
     const recover = (u, pullFrac) => {
       const k = Math.min(1, u / pullFrac);
       const back = smooth(Math.max(0, (u - pullFrac) / (1 - pullFrac)));
-      apply(embedded(0, smooth(k), Math.sin(k * Math.PI * 2) * rig.pullTwistRad), 1 - back, 1 - back);
+      const from = fell.lastPull || 0;
+      apply(embedded(0, from + (1 - from) * smooth(k), Math.sin(k * Math.PI * 2) * rig.pullTwistRad), 1 - back, 1 - back);
     };
     fell.t += dt;
 
     if (fell.phase === 'stuck') {
+      const tug = fell.tug;
+      if (tug) {
+        // 연타: 홱 당겼다(0~35%) 다시 박힌 자리로 반쯤 되돌아감. 쌓인 만큼 조금씩 빠져나와 있음
+        tug.t += dt;
+        const k = tug.n / tug.need;
+        const u = Math.min(1, tug.t / stick.tugSec);
+        const jerk = u < 0.35 ? smooth(u / 0.35) : 1 - smooth((u - 0.35) / 0.65) * 0.75;
+        const pull = 0.12 + 0.3 * k + jerk * (0.35 + 0.25 * k);
+        const twist = tug.side * jerk * (stick.twistDeg * Math.PI) / 180;
+        const arm = -jerk * rig.trembleRad * 6 + Math.sin(tug.t * 70) * rig.trembleRad * (1 - u);
+        fell.lastPull = pull;
+        apply(embedded(arm, pull, twist), 1, 1);
+        return;
+      }
+      fell.lastPull = 0;
       apply(embedded(Math.sin(fell.t * 90) * rig.trembleRad * Math.max(0, 1 - fell.t / 0.18)), 1, 1);
       return;
     }
@@ -4790,11 +4836,15 @@ export class GameRenderer {
       const twistPart = isPull ? 0.4 : 0;
       const u = Math.min(1, fell.t / (isPull ? stick.pullSec : stick.slowReleaseSec));
       if (u < twistPart) {
-        apply(embedded(0, 0, (Math.sin((u / twistPart) * Math.PI * 2) * stick.twistDeg * Math.PI) / 180), 1, 1);
+        // 연타로 빠져나와 있던 만큼에서 이어서 비틂
+        apply(embedded(0, fell.lastPull || 0, (Math.sin((u / twistPart) * Math.PI * 2) * stick.twistDeg * Math.PI) / 180), 1, 1);
       } else {
         recover((u - twistPart) / (1 - twistPart), swing.pullFrac);
       }
-      if (u >= 1) fell.phase = null;
+      if (u >= 1) {
+        fell.phase = null;
+        fell.lastPull = 0;
+      }
       return;
     }
 

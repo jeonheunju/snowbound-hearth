@@ -21,7 +21,7 @@ import {
   getEffectiveResidual,
   getHearthHeat,
   getMaterialCounts,
-} from './data/balance.js?v=41';
+} from './data/balance.js?v=42';
 import {
   UPGRADE_TABS,
   UPGRADES,
@@ -29,12 +29,12 @@ import {
   RELICS,
   getUpgradeCost,
   canAffordUpgrade,
-} from './data/upgrades.js?v=41';
-import { audio } from './audio.js?v=41';
-import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=41';
-import { VERSION } from './config.js?v=41';
-import { HearthHud } from './ui/hearthHud.js?v=41';
-import { TopHud } from './ui/topHud.js?v=41';
+} from './data/upgrades.js?v=42';
+import { audio } from './audio.js?v=42';
+import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=42';
+import { VERSION } from './config.js?v=42';
+import { HearthHud } from './ui/hearthHud.js?v=42';
+import { TopHud } from './ui/topHud.js?v=42';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 // 강화소 v4 손그림 파츠 11종 (assets/ui/forge_v4). 하나라도 못 불러오면 loadUiImage가 빨간 오류 경로를 띄움
@@ -104,6 +104,8 @@ export class GameUI {
     this.elForgeModal = document.getElementById('forge-modal');
     this.elForgeResBar = document.getElementById('forge-res-bar');
     this.elTabList = document.getElementById('drawer-tabs');
+    this.elStuckMash = document.getElementById('stuck-mash');
+    this._mashTugs = -1;
     this._loadForgeV4();
     this.elUpgradeList = document.getElementById('drawer-upgrade-list');
 
@@ -357,6 +359,28 @@ export class GameUI {
   }
 
   /** 조준점 안내 명판. [E] 같은 키 표시는 황동 키캡으로 */
+  /** 도끼가 박혔을 때 크로스헤어 옆 '연타' 표시: 누를 때마다 튀어 오르고 칸이 하나씩 켜짐 */
+  _syncStuckMash(stuck) {
+    const el = this.elStuckMash;
+    if (!el) return;
+    const tugs = stuck ? stuck.tugs : -1;
+    if (tugs === this._mashTugs) return;
+    const need = BALANCE.chop.felling.stick.tugsToFree;
+    if (stuck && this._mashTugs < 0) {
+      el.querySelector('.stuck-mash-pips').innerHTML = '<i></i>'.repeat(need);
+    }
+    el.classList.toggle('is-visible', Boolean(stuck));
+    if (stuck) {
+      el.querySelectorAll('.stuck-mash-pips i').forEach((pip, i) => pip.classList.toggle('is-lit', i < tugs));
+      if (tugs > 0) {
+        el.classList.remove('is-hit');
+        void el.offsetWidth; // 같은 애니메이션을 다시 재생
+        el.classList.add('is-hit');
+      }
+    }
+    this._mashTugs = tugs;
+  }
+
   _setPrompt(text) {
     if (text === this._lastPrompt) return;
     this._lastPrompt = text;
@@ -756,8 +780,7 @@ export class GameUI {
         this.elCrosshairPrompt.classList.remove('is-crit');
       } else if (p.axeStuck) {
         this.elCrosshairDot.classList.add('is-target', 'is-crit');
-        this._setPrompt('[마우스 흔들기] 뽑기');
-        this.elCrosshairPrompt.classList.add('is-visible', 'is-crit');
+        this.elCrosshairPrompt.classList.remove('is-visible', 'is-crit');
       } else if (target && target.prompt) {
         this.elCrosshairDot.classList.add('is-target');
         this.elCrosshairDot.classList.toggle('is-crit', Boolean(target.critReady));
@@ -770,6 +793,7 @@ export class GameUI {
       }
     }
 
+    this._syncStuckMash(p.axeStuck);
     this._syncChargeGauge();
 
     if (this.elSnowWallHint) {

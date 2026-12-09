@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=41" />
+  <link rel="stylesheet" href="./style.css?v=42" />
   <script type="importmap">
     {
       "imports": {
@@ -25,6 +25,11 @@
     <div id="crosshair-dot" class="crosshair-dot"></div>
     <div id="crosshair-prompt" class="crosshair-prompt"></div>
     <div id="crosshair-feedback" class="crosshair-feedback"></div>
+    <div id="stuck-mash" class="stuck-mash" aria-live="polite">
+      <span class="stuck-mash-mouse" aria-hidden="true"><i></i></span>
+      <strong class="stuck-mash-word">연타</strong>
+      <span class="stuck-mash-pips"></span>
+    </div>
   </div>
   <!-- 모탕 작업 모드: 홀드 강타 게이지 + 판정/콤보 팝업 -->
   <div id="charge-gauge" class="charge-gauge" aria-hidden="true">
@@ -185,6 +190,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=41"></script>
+  <script type="module" src="./src/main.js?v=42"></script>
 </body>
 </html>

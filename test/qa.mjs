@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=41';
+import { GameController } from '../src/game.js?v=42';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -56,9 +56,9 @@ import {
   getAxeStickChance,
   getAxeStickReleaseSec,
   getFellingNotchY,
-} from '../src/data/balance.js?v=41';
-import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=41';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=41';
+} from '../src/data/balance.js?v=42';
+import { UPGRADES, RELICS, getUpgradeCost } from '../src/data/upgrades.js?v=42';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=42';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -1154,9 +1154,9 @@ function runQA() {
   near(getAxeStickChance(1, 1), 0.22 * (1 - 1 / 3), 'Tier 1 stick chance');
   assert.equal(getAxeStickChance(3, 9), 0, 'Tier 3 never sticks');
   assert.equal(getAxeStickChance(0, 99), 0.55, 'Stick chance capped');
-  near(getAxeStickReleaseSec(0), 0.75, 'Tier 0 release');
-  near(getAxeStickReleaseSec(2), 0.75 * 0.6, 'Tier 2 release');
-  near(getAxeStickReleaseSec(9), 0.75 * 0.35, 'Release floor');
+  near(getAxeStickReleaseSec(0), 4, 'Tier 0 release');
+  near(getAxeStickReleaseSec(2), 4 * 0.6, 'Tier 2 release');
+  near(getAxeStickReleaseSec(9), 4 * 0.35, 'Release floor');
   assert.deepEqual([0.5, 1.0, 1.8].map((y) => getFellingNotchY(y)), [0.95, 1.0, 1.1], 'Notch height clamps to waist~chest');
 
   game.resetStorage();
@@ -1187,7 +1187,12 @@ function runQA() {
     stepSim(game, 0.12);
     assert.equal(game.performPrimarySwing({ auto: true }), null, 'Held button does not pull the axe');
     const hpBeforePull = ft.hp;
-    assert.ok(game.performPrimarySwing()?.pulled, 'Fresh click twists axe free');
+    for (let i = 1; i <= 4; i++) {
+      assert.equal(game.performPrimarySwing()?.count, i, `Click ${i} tugs the axe`);
+    }
+    assert.ok(fp.axeStuck, 'Four clicks are not enough');
+    assert.equal(game.consumeEvents().filter((e) => e.type === 'axe_tug').length, 4, 'Each tug emits an event');
+    assert.ok(game.performPrimarySwing()?.pulled, 'Fifth click twists axe free');
     near(hpBeforePull - ft.hp, 10 * 0.35, 'Pull deals 35% base damage');
     game.consumeEvents();
     impactOnce();
@@ -1197,18 +1202,21 @@ function runQA() {
     impactOnce();
     assert.ok(fp.axeStuck, 'Can stick again on 3rd hit');
     const hpBeforeRelease = ft.hp;
-    stepSim(game, 0.8);
+    stepSim(game, 2);
+    assert.ok(fp.axeStuck, 'Stays stuck long enough to mash');
+    stepSim(game, 2.1);
     assert.equal(fp.axeStuck, null, 'Axe frees itself after release time');
     assert.equal(ft.hp, hpBeforeRelease, 'Natural release deals no damage');
     fp.stickCooldownHits = 0;
     impactOnce();
     stepSim(game, 0.12);
-    const hpBeforeShake = ft.hp;
+    const hpBeforeMash = ft.hp;
     game.rotateLook(0.08, 0);
-    assert.ok(fp.axeStuck, 'One-way look does not pull the axe');
     game.rotateLook(-0.08, 0);
-    assert.equal(fp.axeStuck, null, 'Left-right mouse shake pulls the axe');
-    assert.ok(ft.hp < hpBeforeShake);
+    assert.ok(fp.axeStuck, 'Mouse shake no longer pulls the axe');
+    for (let i = 0; i < 5; i++) game.performPrimarySwing(); // 쿨타임 없이 같은 프레임 연타도 모두 셈
+    assert.equal(fp.axeStuck, null, 'Five rapid clicks pull the axe');
+    assert.ok(ft.hp < hpBeforeMash);
     game.consumeEvents();
 
     ft.hp = ft.maxHp * 0.18 + 9;

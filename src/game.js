@@ -77,9 +77,9 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=41';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=41';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=41';
+} from './data/balance.js?v=42';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost } from './data/upgrades.js?v=42';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=42';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -210,7 +210,7 @@ export function createInitialState() {
       carryFirewood: [],     // [{ tier, fuel, isCrit, isGolden }]
       swingCooldown: 0,
       pendingSwing: null,    // { timer, duration, mode, targetKind, targetId, yaw }
-      axeStuck: null,        // 벌목 중 도끼 박힘 { treeId, elapsed, releaseSec, shakeRad, shakeDir, reversed }
+      axeStuck: null,        // 벌목 중 도끼 박힘 { treeId, elapsed, releaseSec, tugs, idle }
       stickCooldownHits: 0,
       viewmodelState: 'axe', // 'axe' | 'carry_log' | 'carry_wood'
       flameAxeFeverTimer: 0,
@@ -833,15 +833,6 @@ export class GameController {
       return;
     }
     p.yaw += deltaYaw;
-    const stuck = p.axeStuck;
-    const stick = BALANCE.chop.felling.stick;
-    if (stuck && stuck.elapsed >= stick.inputGraceSec && deltaYaw !== 0) {
-      const dir = Math.sign(deltaYaw);
-      if (stuck.shakeDir && dir !== stuck.shakeDir) stuck.reversed = true;
-      stuck.shakeDir = dir;
-      stuck.shakeRad += Math.abs(deltaYaw);
-      if (stuck.reversed && stuck.shakeRad >= (stick.shakeYawDeg * Math.PI) / 180) this._releaseStuckAxe(true);
-    }
     p.pitch = Math.max(-1.42, Math.min(1.42, p.pitch + deltaPitch));
   }
 
@@ -1466,11 +1457,7 @@ export class GameController {
       });
       return { hit: false, blocked: true, reason: 'carrying_log' };
     }
-    if (p.axeStuck) {
-      // 새로 누른 클릭만 비틀어 뽑기로 인정 (홀드·선입력 자동 스윙과 박힌 직후 연타는 무시)
-      if (opts.auto || p.axeStuck.elapsed < BALANCE.chop.felling.stick.inputGraceSec) return null;
-      return this._releaseStuckAxe(true);
-    }
+    if (p.axeStuck) return this._tugStuckAxe(opts);
     if (p.swingCooldown > 0 || p.pendingSwing) return null;
 
     const target = this.updateTargetRaycast();
@@ -1555,6 +1542,28 @@ export class GameController {
     if (!wasCreaking && isTreeCreaking(tree)) {
       this.events.push({ type: 'tree_creak', id: tree.id, x: tree.x, z: tree.z });
     }
+  }
+
+  /** [좌클릭 연타] 박힌 도끼를 한 번 잡아당김. tugsToFree번째에 비틀어 뽑힘 (홀드·선입력 자동 스윙은 세지 않음) */
+  _tugStuckAxe(opts = {}) {
+    const p = this.state.player;
+    const stuck = p.axeStuck;
+    const stick = BALANCE.chop.felling.stick;
+    if (opts.auto || stuck.elapsed < stick.inputGraceSec) return null;
+    stuck.tugs += 1; // 내부 쿨타임 없이 누를 때마다 셈
+    stuck.idle = 0;
+    if (stuck.tugs >= stick.tugsToFree) return this._releaseStuckAxe(true);
+    const tree = this.state.entities.trees.find((t) => t.id === stuck.treeId);
+    this.events.push({
+      type: 'axe_tug',
+      count: stuck.tugs,
+      need: stick.tugsToFree,
+      hitDir: tree?.hitDir || 0,
+      x: tree?.x || p.x,
+      y: tree ? getGroundElevation(tree.x, tree.z) + getTreeNotchY(tree) : p.y + 1,
+      z: tree?.z || p.z,
+    });
+    return { tugged: true, count: stuck.tugs };
   }
 
   /** 박힌 도끼를 뽑음. twisted=true면 비틀어 뽑기(추가 피해), false면 힘없이 빠짐 */
@@ -1666,9 +1675,8 @@ export class GameController {
             treeId: tree.id,
             elapsed: 0,
             releaseSec: getAxeStickReleaseSec(profile.tier),
-            shakeRad: 0,
-            shakeDir: 0,
-            reversed: false,
+            tugs: 0,              // 좌클릭 연타 횟수
+            idle: 0,              // 마지막 연타 뒤 흐른 시간
           };
         }
         this.events.push({
@@ -3122,9 +3130,10 @@ export class GameController {
     const stuck = swingOwner.axeStuck;
     if (stuck) {
       stuck.elapsed += clampedDt;
+      stuck.idle += clampedDt;
       const tree = this.state.entities.trees.find((t) => t.id === stuck.treeId);
       const outOfReach = !tree || Math.hypot(tree.x - swingOwner.x, tree.z - swingOwner.z) > PLAYER.reach + 0.65;
-      if (stuck.elapsed >= stuck.releaseSec || outOfReach || tree.state !== 'standing') this._releaseStuckAxe(false);
+      if (stuck.idle >= stuck.releaseSec || outOfReach || tree.state !== 'standing') this._releaseStuckAxe(false);
     }
 
     this._updateBlockWork(clampedDt);

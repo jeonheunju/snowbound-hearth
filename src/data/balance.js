@@ -158,12 +158,13 @@ export const BALANCE = Object.freeze({
         maxChance: 0.55,        // P_max
         goldenHardnessMult: 1.2,
         cooldownHits: 2,        // 한 번 박힌 뒤 다시 박히지 않는 타격 수
-        baseReleaseSec: 0.75,   // D_base
+        baseReleaseSec: 4.0,    // D_base: 마지막 연타 뒤 이만큼 손을 놓고 있으면 힘없이 빠짐
         releaseReductionPerTier: 0.2,
         minReleaseMult: 0.35,
-        inputGraceSec: 0.10,
+        inputGraceSec: 0.06,    // 박힌 순간의 같은 클릭이 바로 연타로 세지지 않게
         pullDamageMult: 0.35,
-        shakeYawDeg: 7,         // 좌우로 방향을 바꾸며 흔든 누적 각도
+        tugsToFree: 5,          // 좌클릭 연타 횟수
+        tugSec: 0.16,           // 연타 한 번의 잡아당김 모션
         angleDeg: 25,
         twistDeg: 15,
         pullSec: 0.28,

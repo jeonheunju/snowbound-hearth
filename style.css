@@ -205,6 +205,110 @@ html, body {
   transform: translateY(-50%);
 }
 
+/* 도끼 박힘: 크로스헤어 오른쪽 '연타' 배지. 계속 고동치고, 누를 때마다 튀며 칸이 켜짐 */
+.stuck-mash {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + 26px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  border: 2px solid #ffb703;
+  border-radius: 8px;
+  background: rgba(20, 12, 4, 0.82);
+  box-shadow: 0 0 14px rgba(255, 150, 20, 0.7), inset 0 0 8px rgba(255, 170, 40, 0.25);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) scale(0.6);
+  transition: opacity 0.08s ease, transform 0.12s ease;
+}
+
+.stuck-mash.is-visible {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+  animation: mashPulse 0.32s ease-in-out infinite alternate;
+}
+
+.stuck-mash.is-visible.is-hit {
+  animation: mashHit 0.14s ease-out, mashPulse 0.32s ease-in-out 0.14s infinite alternate;
+}
+
+@keyframes mashPulse {
+  from { transform: translateY(-50%) scale(1); box-shadow: 0 0 10px rgba(255, 150, 20, 0.55); }
+  to { transform: translateY(-50%) scale(1.1); box-shadow: 0 0 22px rgba(255, 170, 30, 0.95); }
+}
+
+@keyframes mashHit {
+  0% { transform: translateY(-50%) scale(1.35) rotate(-4deg); filter: brightness(1.8); }
+  100% { transform: translateY(-50%) scale(1) rotate(0); filter: none; }
+}
+
+.stuck-mash-word {
+  color: #ffd23f;
+  font-size: 1.35rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 8px rgba(255, 140, 0, 0.9), 0 2px 0 #5a2c00;
+}
+
+/* 왼쪽 버튼이 깜빡이는 작은 마우스 그림 */
+.stuck-mash-mouse {
+  position: relative;
+  width: 16px;
+  height: 24px;
+  border: 2px solid #f3e3c4;
+  border-radius: 8px;
+}
+
+.stuck-mash-mouse::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 9px;
+  background: #f3e3c4;
+}
+
+.stuck-mash-mouse i {
+  position: absolute;
+  left: 1px;
+  top: 1px;
+  width: 5px;
+  height: 7px;
+  border-radius: 5px 0 0 0;
+  background: #ffb703;
+  animation: mashClick 0.16s steps(1) infinite;
+}
+
+@keyframes mashClick {
+  50% { background: transparent; }
+}
+
+.stuck-mash-pips {
+  display: flex;
+  gap: 4px;
+}
+
+.stuck-mash-pips i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #3a2a1a;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.stuck-mash-pips i.is-lit {
+  background: radial-gradient(circle at 40% 35%, #fff1b8, #ffb703 60%, #c25e00);
+  box-shadow: 0 0 6px rgba(255, 183, 3, 0.95);
+}
+
+.reduce-flash .stuck-mash.is-visible {
+  animation: none;
+}
+
 /* 모탕 작업 모드: 아래에서부터 화로 HUD - 안내 - 게이지 - 힌트 */
 .is-block-work .crosshair-wrap {
   top: auto;
