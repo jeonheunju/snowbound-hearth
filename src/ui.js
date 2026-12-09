@@ -21,7 +21,7 @@ import {
   getEffectiveResidual,
   getHearthHeat,
   getMaterialCounts,
-} from './data/balance.js?v=42';
+} from './data/balance.js?v=43';
 import {
   UPGRADE_TABS,
   UPGRADES,
@@ -29,12 +29,12 @@ import {
   RELICS,
   getUpgradeCost,
   canAffordUpgrade,
-} from './data/upgrades.js?v=42';
-import { audio } from './audio.js?v=42';
-import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=42';
-import { VERSION } from './config.js?v=42';
-import { HearthHud } from './ui/hearthHud.js?v=42';
-import { TopHud } from './ui/topHud.js?v=42';
+} from './data/upgrades.js?v=43';
+import { audio } from './audio.js?v=43';
+import { loadUiFrames, loadUiImage } from './ui/frameImage.js?v=43';
+import { VERSION } from './config.js?v=43';
+import { HearthHud } from './ui/hearthHud.js?v=43';
+import { TopHud } from './ui/topHud.js?v=43';
 
 // 특수 아이템 아이콘 (viewBox 20x20)
 // 강화소 v4 손그림 파츠 11종 (assets/ui/forge_v4). 하나라도 못 불러오면 loadUiImage가 빨간 오류 경로를 띄움
@@ -44,15 +44,15 @@ const FORGE_V4_SPRITES = Object.freeze({
   '--fv4-card': 'ui_forge_v4_card.png',
   '--fv4-btn': 'ui_forge_v4_btn_gold.png',
 });
-const FORGE_V4_ARTS = ['axe', 'wedge', 'sled', 'boots', 'hearth', 'automation'];
+const FORGE_V4_ARTS = ['axe', 'wedge', 'sled', 'boots', 'hearth', 'automation', 'vent', 'reflector', 'catalyst', 'conifer'];
 // 카드 원화: 도끼·절단 / 쐐기·분할 / 썰매·운반 / 장화·이동 / 화로·열 / 설비·제련
 const FORGE_V4_ART_BY_ID = Object.freeze({
   axe_power: 'axe', charge_mastery: 'axe',
   split_tier: 'wedge', auto_wedge: 'wedge',
   haul_capacity: 'sled', auto_cart: 'sled',
   boot_speed: 'boots',
-  heat_output: 'hearth', heat_radius: 'hearth', overdrive_charge: 'hearth', beacon_cap: 'hearth', rebuild: 'hearth',
-  tree_regrow: 'automation', smelt: 'automation',
+  rebuild: 'hearth', heat_output: 'vent', heat_radius: 'reflector', overdrive_charge: 'catalyst', beacon_cap: 'hearth',
+  tree_regrow: 'conifer', smelt: 'automation',
 });
 const FORGE_V4_TAB_ART = Object.freeze({ axe: 'axe', hearth: 'hearth', automation: 'automation' });
 // 재료 손그림 아이콘 (강철은 손그림이 아직 없어 글자만)
@@ -742,8 +742,7 @@ export class GameUI {
     card.innerHTML = `
       <div class="fv4-card-body">
         <div class="fv4-info">
-          <div class="fv4-head"><strong class="fv4-name${info.name.length > 9 ? ' is-long' : ''}">${escapeHtml(info.name)}</strong><span class="fv4-lv">${info.level}</span></div>
-          <p class="fv4-desc" title="${escapeHtml(info.desc)}">${escapeHtml(info.desc)}</p>
+          <div class="fv4-head" title="${escapeHtml(info.desc)}"><strong class="fv4-name${info.name.length > 9 ? ' is-long' : ''}">${escapeHtml(info.name)}</strong><span class="fv4-lv">${info.level}</span></div>
           <p class="fv4-stat${info.stat.join('').length > 20 ? ' is-long' : ''}">${stat}</p>
           <div class="fv4-foot">
             <div class="fv4-costs">${costs}</div>

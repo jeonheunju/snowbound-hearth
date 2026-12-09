@@ -1001,7 +1001,10 @@ html, body {
 .forge-v4-modal {
   position: relative;
   aspect-ratio: 4 / 3;
-  width: min(92vw, 1140px, calc(89vh * 4 / 3));
+  width: min(94vw, 1280px, calc(91vh * 4 / 3));
+  /* 글자는 확대 전 크기 그대로: 예전 모달 너비의 1% / 예전 카드 너비의 1% */
+  --fv4-u: calc(min(92vw, 1140px, 89vh * 4 / 3) / 100);
+  --fv4-cu: calc(var(--fv4-u) * 0.3679);
   container-type: inline-size;
   user-select: none;
 }
@@ -1033,7 +1036,7 @@ html, body {
 
 .forge-v4-title strong {
   color: #fff2d6;
-  font-size: 3.3cqw;
+  font-size: calc(3.3 * var(--fv4-u));
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.04em;
@@ -1042,7 +1045,7 @@ html, body {
 
 .forge-v4-title span {
   color: #c4b49a;
-  font-size: 1.35cqw;
+  font-size: calc(1.35 * var(--fv4-u));
   font-weight: 600;
   line-height: 1;
   letter-spacing: 0.12em;
@@ -1076,7 +1079,7 @@ html, body {
 .forge-v4-res {
   position: absolute;
   z-index: 5;
-  top: 18.4%;
+  top: 20.4%;
   left: 12%;
   right: 12%;
   height: 4.6%;
@@ -1092,7 +1095,7 @@ html, body {
   align-items: center;
   gap: 0.45cqw;
   color: #e8dcc6;
-  font-size: 1.55cqw;
+  font-size: calc(1.55 * var(--fv4-u));
   font-weight: 700;
   text-shadow: 0 1px 2px #000;
 }
@@ -1104,7 +1107,7 @@ html, body {
 }
 
 .fv4-res-chip .fv4-mat-icon {
-  height: 2.5cqw;
+  height: 2.95cqw;
 }
 
 .fv4-mat-icon {
@@ -1117,7 +1120,7 @@ html, body {
 .forge-v4-body {
   position: absolute;
   z-index: 4;
-  top: 24%;
+  top: 26%;
   bottom: 18.6%;
   left: 11.2%;
   right: 11%;
@@ -1158,7 +1161,7 @@ html, body {
 }
 
 .forge-v4-tab strong {
-  font-size: 1.85cqw;
+  font-size: calc(1.85 * var(--fv4-u));
   font-weight: 800;
   line-height: 1;
   text-shadow: 0 1px 2px #000, 0 0 4px rgba(0, 0, 0, 0.7);
@@ -1169,7 +1172,7 @@ html, body {
 }
 
 .forge-v4-tab small {
-  font-size: 1.05cqw;
+  font-size: calc(1.05 * var(--fv4-u));
   font-weight: 700;
   letter-spacing: 0.06em;
   line-height: 1;
@@ -1229,7 +1232,7 @@ html, body {
   position: relative;
   z-index: 2;
   height: 100%;
-  padding: 11.5cqh 9cqh 10cqh 11cqh;
+  padding: 13cqh 10.5cqh 11.5cqh 12.5cqh;
   display: grid;
   grid-template-columns: 60% 40%;
   grid-template-rows: minmax(0, 1fr); /* 원화가 커도 카드 높이를 넘지 않게 */
@@ -1254,7 +1257,7 @@ html, body {
 .fv4-name {
   overflow: hidden;
   color: #fff4dd;
-  font-size: 4.9cqw;
+  font-size: calc(4.9 * var(--fv4-cu));
   font-weight: 800;
   line-height: 1.15;
   white-space: nowrap;
@@ -1265,24 +1268,13 @@ html, body {
 .fv4-lv {
   flex-shrink: 0;
   color: #f4c361;
-  font-size: 3.9cqw;
+  font-size: calc(3.9 * var(--fv4-cu));
   font-weight: 800;
   text-shadow: 0 1px 2px #000;
 }
 
 .fv4-name.is-long {
-  font-size: 3.6cqw;
-}
-
-.fv4-desc {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  color: #c9bda8;
-  font-size: 3.6cqw;
-  line-height: 1.25;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2; /* 개축 설명처럼 긴 글은 두 줄까지, 전체는 툴팁 */
+  font-size: calc(3.6 * var(--fv4-cu));
 }
 
 .fv4-stat {
@@ -1292,7 +1284,7 @@ html, body {
   border-radius: 1cqw;
   background: rgba(0, 0, 0, 0.38);
   color: #f2e6cf;
-  font-size: 4cqw;
+  font-size: calc(4 * var(--fv4-cu));
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
@@ -1300,7 +1292,7 @@ html, body {
 }
 
 .fv4-stat.is-long {
-  font-size: 3.3cqw;
+  font-size: calc(3.3 * var(--fv4-cu));
   white-space: normal; /* 긴 수치는 두 줄로 */
 }
 
@@ -1332,7 +1324,7 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 0.8cqw;
-  font-size: 3.7cqw;
+  font-size: calc(3.7 * var(--fv4-cu));
   font-weight: 800;
   white-space: nowrap;
   text-shadow: 0 1px 2px #000;
@@ -1347,7 +1339,7 @@ html, body {
 }
 
 .fv4-cost .fv4-mat-icon {
-  height: 7.5cqh;
+  height: 8.8cqh;
 }
 
 .fv4-pips {
@@ -1388,8 +1380,8 @@ html, body {
 .card-art {
   flex: 1 1 0;
   min-height: 0;
-  width: 88%;
-  max-height: 64%;
+  width: 100%;
+  max-height: 74%;
   object-fit: contain;
   filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.75));
   transition: transform 0.18s ease;
@@ -1403,13 +1395,13 @@ html, body {
 /* 강화 버튼: 손그림 황동판 비율(2325x904) 그대로 */
 .fv4-buy {
   flex-shrink: 0;
-  width: 84%;
+  width: 98%;
   aspect-ratio: 2325 / 904;
   padding: 0;
   border: 0;
   background: var(--fv4-btn) center / 100% 100% no-repeat;
   color: #231508;
-  font-size: 5.6cqw;
+  font-size: calc(5.6 * var(--fv4-cu));
   font-weight: 900;
   text-shadow: 0 1px 0 rgba(255, 235, 180, 0.45);
   cursor: pointer;
