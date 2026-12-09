@@ -77,10 +77,10 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=47';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost, getUpgradeLevel, isUpgradeLocked } from './data/upgrades.js?v=47';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=47';
-import { createBeaverState, normalizeBeaverState, migrateBeaverSave, migrateBeaverSaveV5, syncBeaverCount, updateBeavers, getBeaverInteraction, interactBeaver } from './beavers.js?v=47';
+} from './data/balance.js?v=48';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost, getUpgradeLevel, isUpgradeLocked } from './data/upgrades.js?v=48';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=48';
+import { createBeaverState, normalizeBeaverState, migrateBeaverSave, migrateBeaverSaveV5, syncBeaverCount, updateBeavers, getBeaverInteraction, interactBeaver } from './beavers.js?v=48';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';

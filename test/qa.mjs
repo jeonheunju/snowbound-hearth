@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=47';
+import { GameController } from '../src/game.js?v=48';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -64,10 +64,10 @@ import {
   getBeaverSlackChance,
   getBeaverResinChance,
   isBeaverShivering,
-} from '../src/data/balance.js?v=47';
-import { afterFell, interactBeaver, getBeaverInteraction } from '../src/beavers.js?v=47';
-import { UPGRADES, RELICS, getUpgradeCost, canAffordUpgrade } from '../src/data/upgrades.js?v=47';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=47';
+} from '../src/data/balance.js?v=48';
+import { afterFell, interactBeaver, getBeaverInteraction } from '../src/beavers.js?v=48';
+import { UPGRADES, RELICS, getUpgradeCost, canAffordUpgrade } from '../src/data/upgrades.js?v=48';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=48';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -1771,6 +1771,15 @@ function runBeaverQA() {
   run(8, 0.5);
   assert.ok(events.some((e) => e.type === 'tree_falling' && e.byBeaver && e.species === 'oak'), 'beaver fells non-basic species too');
   for (const t of onlyOak) t.state = 'standing';
+
+  // 회귀: 밑동에서 1.26m(도착 판정 안·갉기 거리 밖)에 멈춰 꼬리만 흔들던 교착이 없어야 함
+  const pine = g.state.entities.trees.find((t) => t.state === 'standing' && t.species === 'pine' && Math.hypot(t.x, t.z) < 14);
+  Object.assign(units[0], { x: pine.x + 1.26, z: pine.z, state: 'SEEK_TREE', targetTreeId: null, hunger: 1, energy: 1 });
+  for (const t of g.state.entities.trees) if (t !== pine && t.state === 'standing') t.claimBeaverId = 99;
+  run(2, 0.5);
+  assert.equal(units[0].targetTreeId, pine.id);
+  assert.equal(units[0].gnawing, true, 'beaver at 1.26m starts gnawing instead of standing idle');
+  for (const t of g.state.entities.trees) if (t.claimBeaverId === 99) delete t.claimBeaverId;
 
   // 동료 영입: 최대 3마리
   assert.equal(g.buyUpgrade('beaver_crew'), true);

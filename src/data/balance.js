@@ -676,8 +676,8 @@ export const BALANCE = Object.freeze({
     workSnowDepthM: 0.65,     // 이보다 얕은 곳의 나무만 벰
     // 포만감 (1 = 배부름, 0 = 파업)
     hunger: {
-      gnawDrainPerSec: 1 / 110,   // 갉는 동안
-      moveDrainPerSec: 1 / 300,   // 걷는 동안
+      gnawDrainPerSec: 1 / 160,   // 갉는 동안 (약 3분 일하면 배고파 파업)
+      moveDrainPerSec: 1 / 400,   // 걷는 동안
       lowWarn: 0.25,              // 이 아래면 머리 위에 '배고파'
       feedGain: 0.6,              // 먹이 한 번
       feedCost: { firewood: 3 },  // 장작(나무껍질) 간식
@@ -702,7 +702,7 @@ export const BALANCE = Object.freeze({
     turnRate: 9,              // rad/s
     // 화로·설비 둘레를 피하는 간단한 반발 (A* 없음)
     avoid: { marginM: 1.1, strength: 1.6, treeRadiusM: 0.55 },
-    stuck: { checkSec: 5, minProgressM: 0.5, sidestepSec: 1.2 },
+    stuck: { checkSec: 5, minProgressM: 0.5, sidestepSec: 1.2, approachMaxSec: 20 }, // approachMaxSec: 이만큼 다가가도 못 갉으면 다른 나무로
     spawnScatterM: 0.8,
     spawnPos: { x: 4.2, z: -3.4 }, // 새로 영입한 동료가 나타나는 자리
     gnawSoundDb: -8,          // 플레이어 도끼질보다 작게

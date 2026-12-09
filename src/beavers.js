@@ -17,8 +17,8 @@ import {
   getTreeNotchY,
   getRoundsPerTrunk,
   getTrunkMaxHp,
-} from './data/balance.js?v=47';
-import { WORLD, getGroundElevation } from './config.js?v=47';
+} from './data/balance.js?v=48';
+import { WORLD, getGroundElevation } from './config.js?v=48';
 
 export const BEAVER_UPGRADE_KEYS = ['crewCount', 'steelTeeth', 'leatherHarness', 'brassHelmet'];
 export const BEAVER_UPGRADE_MAX = { crewCount: BALANCE.beaver.maxCount - 1, steelTeeth: 10, leatherHarness: 8, brassHelmet: 3 };
@@ -278,6 +278,7 @@ function setState(unit, state, stateSec = 0) {
   unit.state = state;
   unit.workTimer = 0;
   unit.stateSec = stateSec;
+  unit.approachSec = 0;
   unit.stuckTimer = 0;
   unit.stuckRefX = unit.x;
   unit.stuckRefZ = unit.z;
@@ -444,17 +445,26 @@ function updateUnit(game, unit, dt, heat) {
     case 'GNAW': {
       const tree = trees.find((t) => t.id === unit.targetTreeId);
       if (!tree || tree.state !== 'standing' || tree.id === getStuckTreeId(game)) return seekTree(game, unit, heat);
-      const { gnawReachM, gnawTickSec } = BALANCE.beaver;
+      const { gnawReachM, gnawTickSec, arriveM } = BALANCE.beaver;
       const d = dist(unit.x, unit.z, tree.x, tree.z) || 0.001;
-      if (d > gnawReachM + 0.15) {
-        // 밑동 앞 1.1m 자리 (지금 서 있는 쪽)
-        const tx = tree.x + ((unit.x - tree.x) / d) * gnawReachM;
-        const tz = tree.z + ((unit.z - tree.z) / d) * gnawReachM;
-        stepToward(game, unit, tx, tz, dt, speed, tree.id);
+      // 갉기 시작 거리는 도착 판정 오차(arriveM)보다 넉넉해야 '도착했는데 못 갉는' 교착이 안 생김
+      if (d > gnawReachM + arriveM + 0.1) {
+        unit.approachSec = (unit.approachSec || 0) + dt;
+        if (unit.approachSec > BALANCE.beaver.stuck.approachMaxSec) {
+          // 밑동에 끝내 못 붙으면 이 나무는 잠시 건너뜀 (멍하니 서 있지 않게)
+          unit.approachSec = 0;
+          unit.skipTrees = { ...(unit.skipTrees || {}), [tree.id]: game.state.elapsedSec + 30 };
+          return seekTree(game, unit, heat);
+        }
+        // 밑동 앞 자리 (지금 서 있는 쪽, 판정 거리보다 조금 안쪽)
+        const tx = tree.x + ((unit.x - tree.x) / d) * (gnawReachM - 0.05);
+        const tz = tree.z + ((unit.z - tree.z) / d) * (gnawReachM - 0.05);
+        if (stepToward(game, unit, tx, tz, dt, speed, tree.id)) unit.approachSec += dt * 4;
         drain(unit, dt, b.upgrades.leatherHarness, false);
         unit.workTimer = 0;
         return undefined;
       }
+      unit.approachSec = 0;
       unit.moving = false;
       unit.gnawing = true;
       drain(unit, dt, b.upgrades.leatherHarness, true);
