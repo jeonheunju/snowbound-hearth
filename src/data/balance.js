@@ -19,6 +19,47 @@ export const BALANCE = Object.freeze({
     5: { stage: 5, name: '산업용 증기 보일러', enName: 'Steam Boiler', baseRadius: 42.0, basePower: 135.0, maxFuel: 75000, waveMult: 5.5, waveDuration: 16 },
   },
 
+  // 실제 월드 10,000,000 m² (한 변 sqrt(area) ≈ 3162.28m, 좌표 ±1581m). 32m 청크 단위 희소(Sparse) 저장
+  world: {
+    areaM2: 10_000_000,
+    chunkSizeM: 32,          // 청크 한 변 (m)
+    cellSizeM: 1,            // 적설 표본 간격 (m) -> 청크당 32 x 32 표본
+    edgeMarginM: 2,          // 월드 끝에서 플레이어를 막는 여유
+    playableRadiusM: 38,     // 구역 해금(thawRatio)을 재는 화로 둘레 반경
+    viewRadiusM: 200,        // 이 반경 안 청크만 메쉬 풀에서 꺼내 그림. 그 너머는 FogExp2
+    nearLodRadiusM: 80,      // 0~80m 고해상도, 80~200m 저해상도
+    lodHysteresisM: 8,       // LOD 경계에서 깜빡이지 않게 두는 여유
+    nearLodSegments: 32,     // 고해상도 청크 = 1m 간격
+    midLodSegments: 8,       // 저해상도 청크 = 4m 간격
+    skirtDepthM: 2.5,        // LOD 이음매 틈을 가리는 치마 깊이
+    chunkRebuildsPerFrame: 6,
+    chunkRebuildMinSec: 0.12, // 녹는 중인 청크도 이 간격보다 자주 다시 만들지 않음
+    maxPooledPerLod: 48,      // 풀에 남겨 두는 쉬는 메쉬 수. 넘치면 geometry.dispose()
+    meltSlices: 4,           // 화로 해빙 계산을 몇 프레임에 나눠 돌릴지
+    radiusStatsIntervalSec: 0.25,
+    minAllocMeltRate: 0.0004, // 이보다 느리게 녹는 미방문 청크는 메모리를 잡지 않음 (m/s)
+    farSnow: { fromM: 48, growthPerM: 0.02, maxDepthM: 10.5 }, // 48m 너머 만년설은 완만히 더 두꺼워짐
+  },
+
+  // 해빙 3축: 화력 곡선 x 거리 감쇠·눈 저항 x 열원 단계 관통력
+  thaw: {
+    meltCoeff: 0.03,
+    emberBelow: 0.15,        // 화력 15% 미만: 잔불 (아주 미세하게)
+    emberRate: 0.12,         // 잔불 구간 끝(15%)에서의 해빙 배율
+    slowUntil: 0.70,         // 15~70%: 서서히 (0.12 -> 1.0 선형)
+    highBoost: 1.6,          // 70% 이상: 1 + 1.6 * ((h - 0.7) / 0.3)^2 -> 100%에서 2.6배
+    highExp: 2,
+    // 거리 감쇠 (x = d / R): 반경 안 = edge + (1 - edge)(1 - x)^innerExp, 반경 밖 = edge * e^(-(x - 1) / tailLen)
+    // -> 반경까지는 20~40초에 걸쳐, 그 밖은 몇 분에 걸쳐 1.1R -> 1.3R로 서서히 밀려남 (뚝 끊기는 선 없음)
+    reachEdge: 0.15,
+    innerExp: 1.35,
+    tailLen: 0.06,
+    maxReachMult: 1.5,       // 1.5R 너머는 계산하지 않음 (반경 경계의 0.03% 미만)
+    resistPerM: 0.025,       // 눈 저항 = 1 + (0.025 d)^1.15 / 관통력
+    resistExp: 1.15,
+    stagePenetration: [1.0, 1.35, 1.8, 2.4, 3.2],
+  },
+
   movement: {
     baseWalkSpeed: 4.6,
     bootSpeedPerLevel: 0.08,
@@ -1408,6 +1449,51 @@ export function getSnowMeltRateAtDistance(distance, pTotal, rTotal, waveMult = 1
   return BALANCE.hearth.meltRateCoeff * pTotal * falloff * waveMult * relicMult * bellowsMult;
 }
 
+/** 월드 한 변 길이와 절반 (m) */
+export function getWorldSize() {
+  const size = Math.sqrt(BALANCE.world.areaM2);
+  return { size, half: size * 0.5 };
+}
+
+/** 화력 비율 -> 해빙 배율. 잔불(<15%) 미세, 15~70% 서서히, 70% 이상 제곱 가속. 경계에서 끊김 없음 */
+export function getThawHeatCurve(heatRatio = 0) {
+  const t = BALANCE.thaw;
+  const h = Math.min(1, Math.max(0, heatRatio));
+  if (h < t.emberBelow) return t.emberRate * (h / t.emberBelow);
+  if (h < t.slowUntil) return t.emberRate + (1 - t.emberRate) * ((h - t.emberBelow) / (t.slowUntil - t.emberBelow));
+  return 1 + t.highBoost * Math.pow((h - t.slowUntil) / (1 - t.slowUntil), t.highExp);
+}
+
+/** 해빙에 쓰는 열원 힘 = 단계 기본 화력 x 화력 강화 x 유물 (연료량은 화력 곡선이 따로 반영) */
+export function getThawPower(stage = 1, heatLevel = 0, relicIds = []) {
+  const spec = getHearthStageSpec(stage);
+  return spec.basePower * (1 + BALANCE.hearth.heatPowerPerLevel * Math.max(0, heatLevel)) * getRelicModifiers(relicIds).heatPowerMult;
+}
+
+/** 거리 감쇠: 반경 안은 강하게, 반경 밖은 꼬리처럼 서서히 줄어듦 (끊기는 선 없음) */
+export function getThawReachFalloff(distance, radius) {
+  if (radius <= 0) return 0;
+  const t = BALANCE.thaw;
+  const x = distance / radius;
+  if (x >= t.maxReachMult) return 0;
+  if (x < 1) return t.reachEdge + (1 - t.reachEdge) * Math.pow(1 - x, t.innerExp);
+  return t.reachEdge * Math.exp(-(x - 1) / t.tailLen);
+}
+
+/** 눈 저항: 화로에서 멀수록 완만히 커지고, 열원 단계가 높을수록(관통력) 줄어듦 */
+export function getThawResistance(distance, stage = 1) {
+  const t = BALANCE.thaw;
+  const pen = t.stagePenetration[Math.min(t.stagePenetration.length, Math.max(1, stage)) - 1];
+  return 1 + Math.pow(t.resistPerM * Math.max(0, distance), t.resistExp) / pen;
+}
+
+/** 화로 해빙 속도 (m/s, 눈 깊이 기준) = 계수 x 힘(화력 곡선 포함) x 거리 감쇠 / 눈 저항 x 배율들 */
+export function getThawMeltRate(distance, power, radius, stage = 1, mult = 1) {
+  const falloff = getThawReachFalloff(distance, radius);
+  if (falloff <= 0 || power <= 0) return 0;
+  return (BALANCE.thaw.meltCoeff * power * falloff * mult) / getThawResistance(distance, stage);
+}
+
 export function getOxygenDevice(stage = 1) {
   const list = Object.entries(BALANCE.hearth.oxygenDevices).filter(([, d]) => stage >= d.fromStage);
   const [id, spec] = list[list.length - 1];
@@ -1635,9 +1721,12 @@ export function getInitialSnowDepthAt(x, z, hearthX = 0, hearthZ = 0) {
   } else if (distHearth <= 32.5) {
     const t = (distHearth - 21.0) / (32.5 - 21.0);
     baseDepth = 2.3 + t * (4.2 - 2.3);
-  } else {
-    const t = Math.min(1, (distHearth - 32.5) / (48.0 - 32.5));
+  } else if (distHearth <= 48.0) {
+    const t = (distHearth - 32.5) / (48.0 - 32.5);
     baseDepth = 4.2 + t * (8.5 - 4.2);
+  } else {
+    const far = BALANCE.world.farSnow;
+    baseDepth = Math.min(far.maxDepthM, 8.5 + (distHearth - far.fromM) * far.growthPerM);
   }
 
   // 북쪽 산문 협곡 쪽은 만년설이 더 두텁게 쌓임

@@ -17,8 +17,8 @@ import {
   getTreeNotchY,
   getRoundsPerTrunk,
   getTrunkMaxHp,
-} from './data/balance.js?v=48';
-import { WORLD, getGroundElevation } from './config.js?v=48';
+} from './data/balance.js?v=49';
+import { WORLD, getGroundElevation } from './config.js?v=49';
 
 export const BEAVER_UPGRADE_KEYS = ['crewCount', 'steelTeeth', 'leatherHarness', 'brassHelmet'];
 export const BEAVER_UPGRADE_MAX = { crewCount: BALANCE.beaver.maxCount - 1, steelTeeth: 10, leatherHarness: 8, brassHelmet: 3 };

@@ -4,8 +4,8 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { BALANCE } from './data/balance.js?v=48';
-import { VERSION, getGroundElevation } from './config.js?v=48';
+import { BALANCE } from './data/balance.js?v=49';
+import { VERSION, getGroundElevation } from './config.js?v=49';
 
 const TAIL_Z = -0.17;          // 이보다 뒤(-Z)이고 낮은 삼각형은 꼬리로 분리해 따로 흔듦
 const TAIL_MAX_Y = 0.24;

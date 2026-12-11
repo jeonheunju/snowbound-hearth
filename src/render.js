@@ -5,8 +5,9 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { BeaverView } from './beaverView.js?v=48';
-import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=48';
+import { BeaverView } from './beaverView.js?v=49';
+import { SnowChunkStreamer } from './snowChunks.js?v=49';
+import { VERSION, PALETTE, PLAYER, WORLD, getGroundElevation } from './config.js?v=49';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -28,7 +29,7 @@ import {
   getTreeSpeciesSpec,
   isTreeCreaking,
   TRUNK_LENGTH,
-} from './data/balance.js?v=48';
+} from './data/balance.js?v=49';
 
 /**
  * 부채꼴 기둥(Wedge Segment) BufferGeometry 생성 (v1 자산 재활용)
@@ -171,7 +172,7 @@ export class GameRenderer {
       PLAYER.fov || 76,
       window.innerWidth / window.innerHeight,
       0.08,
-      180
+      BALANCE.world.viewRadiusM + 20
     );
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
@@ -227,7 +228,6 @@ export class GameRenderer {
     this.hearthFlareTimer = 0;
     this.feverParticleAccum = 0;
     this.fireboxDoorPivots = {};
-    this.normalAccumSec = 0;
     this.steamAccumSec = 0;
     this.emberAccumSec = 0;
     this.elWorldFloatLayer = document.getElementById('world-float-layer');
@@ -346,59 +346,9 @@ export class GameRenderer {
   }
 
   _initTerrainAndSnowMesh() {
-    const segs = WORLD.gridSegments;
-    const size = WORLD.fieldSize;
-
-    // 1. 해빙 후 드러나는 젖은 어두운 흙바닥 (#2B211A ~ #3E2F23)
-    const soilGeom = new THREE.PlaneGeometry(size, size, segs, segs);
-    soilGeom.rotateX(-Math.PI * 0.5);
-    const sPos = soilGeom.attributes.position;
-    const sColors = new Float32Array(sPos.count * 3);
-    const darkSoil = new THREE.Color(PALETTE.thawedSoilDark);
-    const midSoil = new THREE.Color(PALETTE.thawedSoilMid);
-    const cTmp = new THREE.Color();
-
-    for (let i = 0; i < sPos.count; i++) {
-      const x = sPos.getX(i);
-      const z = sPos.getZ(i);
-      sPos.setY(i, getGroundElevation(x, z));
-      const n = 0.5 + 0.5 * Math.sin(x * 0.9 + z * 0.7) * Math.cos(x * 0.4 - z * 0.8);
-      cTmp.copy(darkSoil).lerp(midSoil, n);
-      sColors[i * 3] = cTmp.r;
-      sColors[i * 3 + 1] = cTmp.g;
-      sColors[i * 3 + 2] = cTmp.b;
-    }
-    soilGeom.setAttribute('color', new THREE.BufferAttribute(sColors, 3));
-    soilGeom.computeVertexNormals();
-
-    const soilMesh = new THREE.Mesh(
-      soilGeom,
-      this._matteMat(0xffffff, { roughness: 0.95, metalness: 0.04, vertexColors: true })
-    );
-    soilMesh.receiveShadow = true;
-    this.scene.add(soilMesh);
-
-    // 2. 실시간 96x96 SnowGrid 높이맵 (0.72m 이상 깊은 눈벽은 1인칭 시점에서 허리~가슴 높이로 솟아보임)
-    this.snowGeom = new THREE.PlaneGeometry(size, size, segs, segs);
-    this.snowGeom.rotateX(-Math.PI * 0.5);
-    const snowCount = this.snowGeom.attributes.position.count;
-    this.snowGroundBaseY = new Float32Array(snowCount);
-    for (let i = 0; i < snowCount; i++) {
-      const x = this.snowGeom.attributes.position.getX(i);
-      const z = this.snowGeom.attributes.position.getZ(i);
-      this.snowGroundBaseY[i] = getGroundElevation(x, z);
-    }
-
-    this.snowGeom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(snowCount * 3), 3));
-    this._snowVisitStamp = new Uint32Array(snowCount);
-    this._snowStampId = 0;
-    this.snowMesh = new THREE.Mesh(
-      this.snowGeom,
-      this._matteMat(0xffffff, { roughness: 0.88, metalness: 0.05, vertexColors: true })
-    );
-    this.snowMesh.castShadow = true;
-    this.snowMesh.receiveShadow = true;
-    this.scene.add(this.snowMesh);
+    // 10,000,000 m² 설원: 플레이어 주변 200m 청크만 풀에서 꺼내 그림 (녹은 땅도 같은 메쉬가 흙색으로 칠함)
+    this.snowMaterial = this._matteMat(0xffffff, { roughness: 0.9, metalness: 0.05, vertexColors: true });
+    this.snowChunks = new SnowChunkStreamer(this.scene, this.game.snowGrid, this.snowMaterial);
 
     this._initThawedGroundDetails();
   }
@@ -524,91 +474,11 @@ export class GameRenderer {
     this.scene.add(patchInst);
   }
 
-  syncSnowMesh(forceNormals = false) {
-    const grid = this.game.snowGrid;
-    if (!grid.anyDirty && !forceNormals) return;
-
-    const posAttr = this.snowGeom.attributes.position;
-    const colAttr = this.snowGeom.attributes.color;
-    const snowSun = new THREE.Color(PALETTE.snowSun);
-    const snowShadow = new THREE.Color(PALETTE.snowShadow);
-    const wallTint = new THREE.Color(PALETTE.snowWallTint);
-    const wetEdge = new THREE.Color(PALETTE.snowWetEdge);
-    const tmp = new THREE.Color();
-
-    const indices = forceNormals || grid.dirtyIndices.length > 2000 ? null : grid.dirtyIndices;
-    const total = posAttr.count;
-    const cols = grid.cols;
-    const rows = grid.rows;
-
-    const smoothstep = (edge0, edge1, x) => {
-      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-      return t * t * (3 - 2 * t);
-    };
-
-    const updateOne = (i) => {
-      const dRaw = grid.depth[i];
-      const dSmooth = grid.getSmoothedDepthAtIndex(i);
-      const baseY = this.snowGroundBaseY[i];
-      if (dRaw <= 0.01 && dSmooth <= 0.025) {
-        posAttr.setY(i, baseY - 0.1);
-        colAttr.setXYZ(i, wetEdge.r * 0.6, wetEdge.g * 0.6, wetEdge.b * 0.6);
-      } else {
-        // 1-pass 가중 스무딩 + 연속 보간으로 해빙 경계 눈벽을 둥근 설원 둔덕 형태로 완화
-        const wallScale = 1.0 + 0.42 * smoothstep(0.45, 1.05, dSmooth);
-        const edgeDip = dSmooth < 0.16 ? (1 - dSmooth / 0.16) * -0.07 : 0;
-        const visualHeight = dSmooth * wallScale + edgeDip;
-        posAttr.setY(i, baseY + visualHeight);
-        if (dSmooth < 0.22) {
-          tmp.copy(wetEdge).lerp(snowSun, Math.min(1, dSmooth / 0.22));
-        } else if (dSmooth < SNOW_BARRIER_DEPTH) {
-          tmp.copy(snowSun);
-        } else {
-          const wallShade = Math.min(1, (dSmooth - SNOW_BARRIER_DEPTH) / 3.5);
-          tmp.copy(wallTint).lerp(snowShadow, wallShade * 0.36);
-        }
-        colAttr.setXYZ(i, tmp.r, tmp.g, tmp.b);
-      }
-    };
-
-    if (!indices || indices.length === 0) {
-      for (let i = 0; i < total; i++) updateOne(i);
-    } else {
-      this._snowStampId = (this._snowStampId + 1) >>> 0;
-      if (this._snowStampId === 0) {
-        this._snowVisitStamp.fill(0);
-        this._snowStampId = 1;
-      }
-      const stamp = this._snowStampId;
-      for (let k = 0; k < indices.length; k++) {
-        const idx = indices[k];
-        const r0 = Math.floor(idx / cols);
-        const c0 = idx % cols;
-        for (let dr = -1; dr <= 1; dr++) {
-          const rr = r0 + dr;
-          if (rr < 0 || rr >= rows) continue;
-          const rowOff = rr * cols;
-          for (let dc = -1; dc <= 1; dc++) {
-            const cc = c0 + dc;
-            if (cc < 0 || cc >= cols) continue;
-            const ni = rowOff + cc;
-            if (this._snowVisitStamp[ni] !== stamp) {
-              this._snowVisitStamp[ni] = stamp;
-              updateOne(ni);
-            }
-          }
-        }
-      }
-    }
-
-    grid.dirtyIndices.length = 0;
-    posAttr.needsUpdate = true;
-    colAttr.needsUpdate = true;
-    grid.anyDirty = false;
-
-    if (forceNormals) {
-      this.snowGeom.computeVertexNormals();
-    }
+  /** 청크 스트리밍 갱신. forceAll이면 보이는 청크를 이번 프레임에 모두 다시 만듦 (불러오기·리셋) */
+  syncSnowMesh(forceAll = false) {
+    const p = this.game.state.player;
+    if (forceAll) this.snowChunks.markAllDirty();
+    this.snowChunks.update(p.x, p.z, forceAll ? Infinity : undefined);
   }
 
   _initStaticScenery() {
@@ -5681,14 +5551,8 @@ export class GameRenderer {
     const state = this.game.state;
     this._updatePendingBursts(this._worldDt);
 
-    // 1. SnowGrid 부분 업데이트 & 법선 스로틀링
-    this.normalAccumSec += clampedDt;
-    const recomputeNormals = this.normalAccumSec >= WORLD.pools.normalUpdateIntervalSec;
-    if (recomputeNormals) this.normalAccumSec = 0;
+    // 1. 설원 청크 스트리밍 (보이는 청크 교체 + 녹은 청크 다시 만들기, 프레임당 개수 제한)
     this.syncSnowMesh(false);
-    if (recomputeNormals) {
-      this.snowGeom.computeVertexNormals();
-    }
 
     // 2. 열원 단계 외형 & 모루 · 산문 빙벽 · 불꽃·점광원 맥동
     const stage = state.hearth.stage;

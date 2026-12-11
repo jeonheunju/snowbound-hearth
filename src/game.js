@@ -53,7 +53,9 @@ import {
   getResinDrop,
   getHearthStageSpec,
   getTotalHeatRadius,
-  getSnowMeltRateAtDistance,
+  getThawPower,
+  getThawHeatCurve,
+  getHeatRatio,
   getBellowsMeltMultiplier,
   getCombustionModifiers,
   getHearthHeat,
@@ -77,10 +79,11 @@ import {
   getRelicModifiers,
   getSmeltRecipe,
   getInitialSnowDepthAt,
-} from './data/balance.js?v=48';
-import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost, getUpgradeLevel, isUpgradeLocked } from './data/upgrades.js?v=48';
-import { PLAYER, WORLD, getGroundElevation } from './config.js?v=48';
-import { createBeaverState, normalizeBeaverState, migrateBeaverSave, migrateBeaverSaveV5, syncBeaverCount, updateBeavers, getBeaverInteraction, interactBeaver } from './beavers.js?v=48';
+} from './data/balance.js?v=49';
+import { UPGRADES, HEARTH_REBUILDS, RELICS, getUpgradeCost, getUpgradeLevel, isUpgradeLocked } from './data/upgrades.js?v=49';
+import { PLAYER, WORLD, getGroundElevation } from './config.js?v=49';
+import { SparseSnowField } from './snowField.js?v=49';
+import { createBeaverState, normalizeBeaverState, migrateBeaverSave, migrateBeaverSaveV5, syncBeaverCount, updateBeavers, getBeaverInteraction, interactBeaver } from './beavers.js?v=49';
 
 const SAVE_KEY = 'snowbound_hearth_save_v2';
 const SAVE_BACKUP_KEY = 'snowbound_hearth_save_v2_bak';
@@ -293,6 +296,7 @@ export function createInitialState() {
     world: {
       unlockedZone: 1,
       thawRatio: 0,
+      meltedAreaM2: 0,
       remainingSnowAreaM2: 0,
       totalSnowAreaM2: 0,
       gateIceRatio: 1.0,
@@ -337,249 +341,6 @@ export function createInitialState() {
     beavers: createBeaverState(),
     prototypeSplitOverride: null,
   };
-}
-
-/**
- * 96 x 96 SnowGrid 런타임 모델
- */
-export class SnowGridModel {
-  constructor() {
-    this.cols = WORLD.gridSegments + 1;
-    this.rows = WORLD.gridSegments + 1;
-    this.count = this.cols * this.rows;
-    this.halfSize = WORLD.fieldSize * 0.5;
-    this.cellSize = WORLD.fieldSize / WORLD.gridSegments;
-    this.cellAreaM2 = this.cellSize * this.cellSize;
-
-    this.depth = new Float32Array(this.count);
-    this.initialDepth = new Float32Array(this.count);
-    this.worldX = new Float32Array(this.count);
-    this.worldZ = new Float32Array(this.count);
-    this.dirtyIndices = [];
-    this.playableIndices = [];
-    this.anyDirty = true;
-
-    this.reset();
-  }
-
-  reset() {
-    this.playableIndices = [];
-    let idx = 0;
-    for (let r = 0; r < this.rows; r++) {
-      const z = -this.halfSize + r * this.cellSize;
-      for (let c = 0; c < this.cols; c++) {
-        const x = -this.halfSize + c * this.cellSize;
-        this.worldX[idx] = x;
-        this.worldZ[idx] = z;
-        const d0 = getInitialSnowDepthAt(x, z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-        this.initialDepth[idx] = d0;
-        this.depth[idx] = d0;
-
-        const distHearth = Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z);
-        if (distHearth <= 38.0) {
-          this.playableIndices.push(idx);
-        }
-        idx++;
-      }
-    }
-    this.anyDirty = true;
-  }
-
-  /**
-   * 4점 바이리니어 보간 적설 깊이 조회 (물리 이동 및 발소리 판정용)
-   */
-  getDepthAtWorld(x, z) {
-    const fx = (x + this.halfSize) / this.cellSize;
-    const fz = (z + this.halfSize) / this.cellSize;
-    const c0 = Math.max(0, Math.min(this.cols - 2, Math.floor(fx)));
-    const r0 = Math.max(0, Math.min(this.rows - 2, Math.floor(fz)));
-    const tx = Math.max(0, Math.min(1, fx - c0));
-    const tz = Math.max(0, Math.min(1, fz - r0));
-
-    const d00 = this.depth[r0 * this.cols + c0];
-    const d10 = this.depth[r0 * this.cols + (c0 + 1)];
-    const d01 = this.depth[(r0 + 1) * this.cols + c0];
-    const d11 = this.depth[(r0 + 1) * this.cols + (c0 + 1)];
-
-    const dx0 = d00 + (d10 - d00) * tx;
-    const dx1 = d01 + (d11 - d01) * tx;
-    return dx0 + (dx1 - dx0) * tz;
-  }
-
-  /**
-   * 해빙 경계 눈벽을 부드럽게 둥글리기 위한 1-pass 3x3 가중 평균 스무딩 깊이 조회
-   */
-  getSmoothedDepthAtIndex(idx) {
-    const c = idx % this.cols;
-    const r = Math.floor(idx / this.cols);
-    const maxC = this.cols - 1;
-    const maxR = this.rows - 1;
-
-    const at = (rr, cc) => {
-      const cr = rr < 0 ? 0 : (rr > maxR ? maxR : rr);
-      const ccClamped = cc < 0 ? 0 : (cc > maxC ? maxC : cc);
-      return this.depth[cr * this.cols + ccClamped];
-    };
-
-    const center = this.depth[idx];
-    const cardinal = at(r - 1, c) + at(r + 1, c) + at(r, c - 1) + at(r, c + 1);
-    const diag = at(r - 1, c - 1) + at(r - 1, c + 1) + at(r + 1, c - 1) + at(r + 1, c + 1);
-    return center * 0.44 + cardinal * 0.1 + diag * 0.04;
-  }
-
-  /** 열원에서 angle 방향으로 나가며 처음 만나는 '녹고 있는' 눈 (없으면 null) */
-  findMeltEdge(centerX, centerZ, radius, angle) {
-    const { minDepth, maxDepthRatio } = BALANCE.heatFx.steam;
-    const dirX = Math.cos(angle);
-    const dirZ = Math.sin(angle);
-    for (let d = this.cellSize; d < radius; d += this.cellSize * 0.5) {
-      const x = centerX + dirX * d;
-      const z = centerZ + dirZ * d;
-      const c = Math.round((x + this.halfSize) / this.cellSize);
-      const r = Math.round((z + this.halfSize) / this.cellSize);
-      if (c < 0 || r < 0 || c >= this.cols || r >= this.rows) return null;
-      const idx = r * this.cols + c;
-      const depth = this.depth[idx];
-      if (depth > minDepth && depth < this.initialDepth[idx] * maxDepthRatio) return { x, z, depth };
-    }
-    return null;
-  }
-
-  /** (x, z)에서 가장 가까운 해빙 경계까지의 거리. 열원에서 본 그 방향 주변만 살핌 */
-  getMeltEdgeDistance(x, z, centerX, centerZ, radius) {
-    const base = Math.atan2(z - centerZ, x - centerX);
-    let best = Infinity;
-    for (const offset of [-0.35, 0, 0.35]) {
-      const edge = this.findMeltEdge(centerX, centerZ, radius, base + offset);
-      if (edge) best = Math.min(best, Math.hypot(edge.x - x, edge.z - z));
-    }
-    return best;
-  }
-
-  applyHeatMelt(dt, centerX, centerZ, pTotal, rTotal, waveMult = 1.0, waveDirAngle = null, bellowsMult = 1.0) {
-    if (rTotal <= 0 || dt <= 0) return 0;
-
-    const minC = Math.max(0, Math.floor((centerX - rTotal + this.halfSize) / this.cellSize));
-    const maxC = Math.min(this.cols - 1, Math.ceil((centerX + rTotal + this.halfSize) / this.cellSize));
-    const minR = Math.max(0, Math.floor((centerZ - rTotal + this.halfSize) / this.cellSize));
-    const maxR = Math.min(this.rows - 1, Math.ceil((centerZ + rTotal + this.halfSize) / this.cellSize));
-
-    let meltedVolume = 0;
-
-    for (let r = minR; r <= maxR; r++) {
-      const rowOffset = r * this.cols;
-      for (let c = minC; c <= maxC; c++) {
-        const idx = rowOffset + c;
-        const cur = this.depth[idx];
-        if (cur <= 0) continue;
-
-        const dx = this.worldX[idx] - centerX;
-        const dz = this.worldZ[idx] - centerZ;
-        const dist = Math.hypot(dx, dz);
-        if (dist >= rTotal) continue;
-
-        let directionalBoost = 1.0;
-        if (waveDirAngle !== null && dist > 0.8) {
-          const cellAngle = Math.atan2(dz, dx);
-          const diff = Math.abs(Math.atan2(Math.sin(cellAngle - waveDirAngle), Math.cos(cellAngle - waveDirAngle)));
-          directionalBoost = diff <= 0.85 ? 1.55 : 0.85;
-        }
-
-        const rate = getSnowMeltRateAtDistance(dist, pTotal, rTotal, waveMult * directionalBoost, 1.0, bellowsMult);
-        if (rate <= 0) continue;
-
-        const delta = Math.min(cur, rate * dt);
-        if (delta > 0.00001) {
-          this.depth[idx] = cur - delta;
-          meltedVolume += delta;
-          this.dirtyIndices.push(idx);
-        }
-      }
-    }
-
-    if (meltedVolume > 0) {
-      this.anyDirty = true;
-    }
-    return meltedVolume;
-  }
-
-  applyDirectionalPulse(originX, originZ, dirAngle, maxDist, strength) {
-    const steps = 8;
-    for (let i = 1; i <= steps; i++) {
-      const dist = (maxDist * i) / steps;
-      const px = originX + Math.cos(dirAngle) * dist;
-      const pz = originZ + Math.sin(dirAngle) * dist;
-      const coneRadius = 1.9 + i * 0.45;
-      this.applyHeatMelt(1.0, px, pz, strength, coneRadius, 1.0, null);
-    }
-  }
-
-  applyExplosionBlast(cx, cz, radius = 6.0, strength = 24.0) {
-    this.applyHeatMelt(1.0, cx, cz, strength, radius, 1.0, null);
-  }
-
-  getThawRatio() {
-    if (!this.playableIndices || this.playableIndices.length === 0) return 0;
-    let thawedSum = 0;
-    for (let k = 0; k < this.playableIndices.length; k++) {
-      const idx = this.playableIndices[k];
-      const initD = this.initialDepth[idx];
-      if (initD <= 0.001) {
-        thawedSum += 1;
-      } else {
-        thawedSum += 1 - Math.min(1, this.depth[idx] / initD);
-      }
-    }
-    return Math.min(1, Math.max(0, thawedSum / this.playableIndices.length));
-  }
-
-  /**
-   * 전체 설원 면적(m2) 대비 남아있는 눈 면적(m2) 계산
-   */
-  getSnowAreaStats() {
-    if (!this.playableIndices || this.playableIndices.length === 0) {
-      return { remainingAreaM2: 0, totalAreaM2: 0 };
-    }
-    const totalAreaM2 = this.playableIndices.length * this.cellAreaM2;
-    let remainingSum = 0;
-    for (let k = 0; k < this.playableIndices.length; k++) {
-      const idx = this.playableIndices[k];
-      const initD = this.initialDepth[idx];
-      if (initD > 0.001) {
-        remainingSum += Math.min(1, this.depth[idx] / initD);
-      }
-    }
-    return {
-      remainingAreaM2: remainingSum * this.cellAreaM2,
-      totalAreaM2,
-    };
-  }
-
-  /**
-   * 특정 반경 내 눈 해빙 완료율 (0..1) — 해빙 정체 감지용
-   */
-  getRadiusClearedRatio(centerX, centerZ, radius) {
-    if (radius <= 0) return 0;
-    const minC = Math.max(0, Math.floor((centerX - radius + this.halfSize) / this.cellSize));
-    const maxC = Math.min(this.cols - 1, Math.ceil((centerX + radius + this.halfSize) / this.cellSize));
-    const minR = Math.max(0, Math.floor((centerZ - radius + this.halfSize) / this.cellSize));
-    const maxR = Math.min(this.rows - 1, Math.ceil((centerZ + radius + this.halfSize) / this.cellSize));
-
-    let initSum = 0;
-    let curSum = 0;
-    for (let r = minR; r <= maxR; r++) {
-      const rowOffset = r * this.cols;
-      for (let c = minC; c <= maxC; c++) {
-        const idx = rowOffset + c;
-        const dist = Math.hypot(this.worldX[idx] - centerX, this.worldZ[idx] - centerZ);
-        if (dist > radius) continue;
-        initSum += this.initialDepth[idx];
-        curSum += this.depth[idx];
-      }
-    }
-    if (initSum <= 0.05) return 1.0;
-    return Math.min(1, Math.max(0, 1 - curSum / initSum));
-  }
 }
 
 /**
@@ -788,7 +549,10 @@ function createInitialEntities(unlockedZone = 1) {
 export class GameController {
   constructor() {
     this.state = createInitialState();
-    this.snowGrid = new SnowGridModel();
+    this.snowGrid = new SparseSnowField();
+    this._meltSliceDt = new Float64Array(BALANCE.world.meltSlices);
+    this._meltFrame = 0;
+    this._radiusStatsSec = 0;
     this.nextEntityId = 1;
     this.events = [];
 
@@ -809,8 +573,9 @@ export class GameController {
 
   _syncWorldSnowStats() {
     const thawRatio = this.snowGrid.getThawRatio();
-    const { remainingAreaM2, totalAreaM2 } = this.snowGrid.getSnowAreaStats();
+    const { meltedAreaM2, remainingAreaM2, totalAreaM2 } = this.snowGrid.getSnowAreaStats();
     this.state.world.thawRatio = thawRatio;
+    this.state.world.meltedAreaM2 = meltedAreaM2;
     this.state.world.remainingSnowAreaM2 = remainingAreaM2;
     this.state.world.totalSnowAreaM2 = totalAreaM2;
     return thawRatio;
@@ -3639,18 +3404,32 @@ export class GameController {
     const waveMult = isWaveActive ? stageSpec.waveMult : 1.0;
     const bellowsMult = getBellowsMeltMultiplier(hearth.bellowsTimer) * kindlingMods.meltMult;
 
+    // 화로 해빙: 화력 곡선(잔불·서서히·고화력 가속) x 거리 감쇠·눈 저항 x 단계 관통력.
+    // 넓은 범위를 한 프레임에 다 돌지 않게 청크를 meltSlices 몫으로 나눠 번갈아 처리 (몫마다 쌓인 dt 사용)
+    const thawPower = pTotal > 0
+      ? getThawPower(hearth.stage, this.state.upgrades.heat_output, this.state.relics) * getThawHeatCurve(getHeatRatio(hearth))
+      : 0;
+    const slices = this._meltSliceDt.length;
+    for (let i = 0; i < slices; i++) this._meltSliceDt[i] += clampedDt;
+    const sliceIndex = this._meltFrame++ % slices;
     this.snowGrid.applyHeatMelt(
-      clampedDt,
+      this._meltSliceDt[sliceIndex],
       WORLD.hearthPos.x,
       WORLD.hearthPos.z,
-      pTotal,
+      thawPower,
       rTotal,
       waveMult,
       isWaveActive ? hearth.heatWaveDirAngle : null,
-      bellowsMult
+      bellowsMult,
+      { stage: hearth.stage, slice: { count: slices, index: sliceIndex } }
     );
+    this._meltSliceDt[sliceIndex] = 0;
 
-    hearth.radiusClearedRatio = this.snowGrid.getRadiusClearedRatio(WORLD.hearthPos.x, WORLD.hearthPos.z, rTotal);
+    this._radiusStatsSec -= clampedDt;
+    if (this._radiusStatsSec <= 0) {
+      this._radiusStatsSec = BALANCE.world.radiusStatsIntervalSec;
+      hearth.radiusClearedRatio = this.snowGrid.getRadiusClearedRatio(WORLD.hearthPos.x, WORLD.hearthPos.z, rTotal);
+    }
 
     for (const beacon of hearth.beacons) {
       this.snowGrid.applyHeatMelt(
@@ -3724,7 +3503,7 @@ export class GameController {
         saveVersion: CURRENT_SAVE_VERSION,
         savedAt: Date.now(),
         state: cleanState,
-        snowDepth: Array.from(this.snowGrid.depth, (v) => Math.round(v * 1000) / 1000),
+        snowChunks: this.snowGrid.serialize(),
       };
       const serialized = JSON.stringify(payload);
 
@@ -3882,12 +3661,8 @@ export class GameController {
         }
       });
 
-      if (Array.isArray(parsed.snowDepth) && parsed.snowDepth.length === this.snowGrid.depth.length) {
-        for (let i = 0; i < this.snowGrid.depth.length; i++) {
-          this.snowGrid.depth[i] = Math.max(0, Number(parsed.snowDepth[i]) || 0);
-        }
-        this.snowGrid.anyDirty = true;
-      }
+      if (parsed.snowChunks) this.snowGrid.deserialize(parsed.snowChunks);
+      else if (Array.isArray(parsed.snowDepth)) this.snowGrid.loadLegacyGrid(parsed.snowDepth);
       this._syncWorldSnowStats();
       return true;
     } catch {

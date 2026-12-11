@@ -675,9 +675,14 @@ html, body {
   padding: 0 3.5%;
 }
 
+/* 녹인 면적 72% : 전체 대비 % 28%. 숫자가 바뀌어도 흔들리거나 줄바꿈되지 않게 고정폭 숫자 */
 .top-rate {
   --size: clamp(12px, 4.4cqw, 15px);
   position: relative;
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  font-size: var(--size);
   line-height: 1.1;
   color: #f6e7c8;
   font-weight: 800;
@@ -685,13 +690,29 @@ html, body {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.96), 0 0 2px #0d0907;
 }
 
-.top-rate b {
+.top-rate .top-area,
+.top-rate .top-pct {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: calc(var(--size) * var(--fit, 1));
+}
+
+.top-rate .top-area {
+  width: 72%;
+  text-align: right;
+  padding-right: 4%;
   color: #ffd882;
   font-weight: 900;
 }
 
-.top-rate span {
+.top-rate .top-pct {
+  width: 28%;
+  text-align: left;
+  padding-left: 3%;
+  border-left: 1px solid rgba(255, 216, 130, 0.35);
   color: color-mix(in srgb, #ffb04a var(--heat, 0%), #f6e7c8);
+  font-weight: 800;
 }
 
 .top-thaw-track {

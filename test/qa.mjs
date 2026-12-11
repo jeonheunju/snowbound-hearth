@@ -4,7 +4,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { GameController } from '../src/game.js?v=48';
+import { GameController } from '../src/game.js?v=49';
+import { SparseSnowField } from '../src/snowField.js?v=49';
 import {
   BALANCE,
   SNOW_BARRIER_DEPTH,
@@ -64,10 +65,10 @@ import {
   getBeaverSlackChance,
   getBeaverResinChance,
   isBeaverShivering,
-} from '../src/data/balance.js?v=48';
-import { afterFell, interactBeaver, getBeaverInteraction } from '../src/beavers.js?v=48';
-import { UPGRADES, RELICS, getUpgradeCost, canAffordUpgrade } from '../src/data/upgrades.js?v=48';
-import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=48';
+} from '../src/data/balance.js?v=49';
+import { afterFell, interactBeaver, getBeaverInteraction } from '../src/beavers.js?v=49';
+import { UPGRADES, RELICS, getUpgradeCost, canAffordUpgrade } from '../src/data/upgrades.js?v=49';
+import { PLAYER, WORLD, getGroundElevation } from '../src/config.js?v=49';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -916,13 +917,10 @@ function runQA() {
 
   // 22-e. SnowGrid 1-pass 가중 평균 스무딩 검증
   const sGrid = game.snowGrid;
-  const testR = 40;
-  const testC = 40;
-  const testIdx = testR * sGrid.cols + testC;
-  sGrid.depth[testIdx] = 0;
-  sGrid.depth[(testR - 1) * sGrid.cols + testC] = 2.0;
-  sGrid.depth[(testR + 1) * sGrid.cols + testC] = 2.0;
-  const smoothedEdge = sGrid.getSmoothedDepthAtIndex(testIdx);
+  sGrid.setDepthAt(-4, -4, 0);
+  sGrid.setDepthAt(-4, -5, 2.0);
+  sGrid.setDepthAt(-4, -3, 2.0);
+  const smoothedEdge = sGrid.getSmoothedDepthAt(-4, -4);
   assert.ok(smoothedEdge > 0 && smoothedEdge < 2.0, `1-pass neighbor average smooths boundary height (got ${smoothedEdge.toFixed(3)})`);
 
   // 23. M2.7 Step 2/4: 4구간 스윙·임팩트 동기화 · 도끼 티어별 타격 변화 · 도미노 벌목 · 토막 탄성 반동 검증
@@ -1378,7 +1376,7 @@ function runQA() {
   for (const yaw of [0, 0.7, Math.PI / 2, 2.5, -1.2]) {
     game.state.entities.trunks = [];
     game.state.entities.trees = [];
-    game.snowGrid.depth.fill(0);
+    game.snowGrid.clearRadius(0, 0, 48);
     Object.assign(dp, { x: 12, z: -6, yaw, pitch: -0.4 });
     dp.carryTrunks = Array.from({ length: 3 }, () => ({ tier: 1, species: 'pine' }));
     game._syncViewmodelState();
@@ -1719,7 +1717,7 @@ function runBeaverQA() {
   g.resetStorage();
   const sg = g.snowGrid;
   const H = g.state.hearth;
-  const thaw = (r) => { for (let i = 0; i < sg.count; i++) if (Math.hypot(sg.worldX[i], sg.worldZ[i]) < r) sg.depth[i] = 0; };
+  const thaw = (r) => sg.clearRadius(0, 0, r);
   const events = [];
   const run = (sec, heat, keepThawed = true) => {
     for (let t = 0; t < sec; t += 0.05) {
@@ -1911,3 +1909,93 @@ function runBeaverQA() {
 
 runQA();
 runBeaverQA();
+runWorldQA();
+
+/** 10,000,000 m² 희소 청크 설원 · 해빙 3축 곡선 · 면적 누적 · 세이브 델타 */
+async function runWorldQA() {
+  const bal = await import('../src/data/balance.js?v=49');
+  const { PLAYER: P, WORLD: W } = await import('../src/config.js?v=49');
+  const { BALANCE: B, getWorldSize, getThawHeatCurve, getThawReachFalloff, getThawResistance, getInitialSnowDepthAt } = bal;
+  const { size, half } = getWorldSize();
+  assert.ok(Math.abs(size - Math.sqrt(10_000_000)) < 1e-9 && Math.abs(half - 1581.1388) < 1e-3, 'world is sqrt(10,000,000) wide');
+  assert.ok(Math.abs(P.worldBound - (half - B.world.edgeMarginM)) < 1e-9, 'player bound follows world size');
+
+  // 화력 곡선: 잔불 미세 -> 서서히 -> 70% 이상 제곱 가속, 경계에서 끊김 없음
+  const c = getThawHeatCurve;
+  assert.equal(c(0), 0);
+  assert.ok(c(0.1) < 0.1, 'ember melts only a little');
+  assert.ok(Math.abs(c(0.15 - 1e-9) - c(0.15)) < 1e-6 && Math.abs(c(0.7 - 1e-9) - c(0.7)) < 1e-6, 'curve is continuous');
+  assert.ok(c(0.5) - c(0.3) > 0.2, 'mid heat visibly faster');
+  assert.ok(c(1) - c(0.85) > c(0.85) - c(0.7), 'high heat accelerates');
+  for (let h = 0; h < 1; h += 0.01) assert.ok(c(h + 0.01) >= c(h), 'curve never drops');
+  // 거리 감쇠: 반경에서 끊기지 않고 밖으로 서서히 줄어듦, 저항은 멀수록·관통력이 낮을수록 큼
+  const R = 10;
+  assert.ok(Math.abs(getThawReachFalloff(R - 1e-6, R) - getThawReachFalloff(R, R)) < 1e-5, 'falloff continuous at R');
+  assert.ok(getThawReachFalloff(R * 1.2, R) > 0, 'melts past the radius');
+  assert.ok(getThawReachFalloff(R * 1.2, R) < getThawReachFalloff(R * 1.05, R));
+  assert.equal(getThawReachFalloff(R * B.thaw.maxReachMult, R), 0);
+  assert.ok(getThawResistance(40, 1) > getThawResistance(10, 1) && getThawResistance(40, 5) < getThawResistance(40, 1));
+
+  // 희소 청크: 처음엔 메모리 0, 녹은 곳만 할당
+  const f = new SparseSnowField();
+  assert.equal(f.chunks.size, 0, 'untouched world allocates nothing');
+  assert.equal(f.getDepthAtWorld(900, -700), getInitialSnowDepthAt(900, -700), 'unvisited chunk = default snow');
+  assert.ok(f.getDepthAtWorld(900, -700) > 8, 'far snow is deep');
+  f.applyHeatMelt(2, 0, 0, 3.4, 6.8, 1, null, 1, { stage: 2 });
+  assert.ok(f.chunks.size > 0 && f.chunks.size <= 4, `only chunks near the hearth allocated (${f.chunks.size})`);
+  // O(1) 누적 면적 == 전수 재계산
+  const recount = () => {
+    let area = 0;
+    for (const ch of f.chunks.values()) for (let i = 0; i < ch.init.length; i++) if (ch.init[i] > 0.001) area += (1 - ch.depth[i] / ch.init[i]) * f.cellAreaM2;
+    return area;
+  };
+  f.applyExplosionBlast(20, 20, 4, 30);
+  assert.ok(f.meltedAreaM2 > 0 && Math.abs(f.meltedAreaM2 - recount()) < 1e-3, `incremental area matches full scan (${f.meltedAreaM2.toFixed(3)})`);
+  // 세이브 델타: 바뀐 청크만, 되살리면 면적이 같음
+  const saved = f.serialize();
+  const keys = Object.keys(saved.chunks);
+  assert.ok(keys.length > 0 && keys.length <= f.chunks.size, 'only changed chunks saved');
+  assert.ok(JSON.stringify(saved).length < 60000, 'save delta stays small');
+  const f2 = new SparseSnowField();
+  f2.deserialize(JSON.parse(JSON.stringify(saved)));
+  assert.ok(Math.abs(f2.meltedAreaM2 - f.meltedAreaM2) < 0.05, 'save round trip keeps melted area');
+  assert.ok(Math.abs(f2.getThawRatio() - f.getThawRatio()) < 1e-4, 'save round trip keeps zone thaw');
+
+  // v48 이전 세이브(96 x 96 배열) 옮기기: 화로 둘레 5m를 녹인 배열
+  const cols = W.legacyGridSegments + 1;
+  const cell = W.legacyFieldSize / W.legacyGridSegments;
+  const legacy = [];
+  for (let r = 0; r < cols; r++) for (let col = 0; col < cols; col++) {
+    const x = -W.legacyFieldSize / 2 + col * cell;
+    const z = -W.legacyFieldSize / 2 + r * cell;
+    legacy.push(Math.hypot(x, z) < 5 ? 0 : getInitialSnowDepthAt(x, z));
+  }
+  const f3 = new SparseSnowField();
+  assert.ok(f3.loadLegacyGrid(legacy));
+  assert.ok(f3.getDepthAtWorld(0, 3) < 0.05 && f3.getDepthAtWorld(0, 12) > 0.4, 'legacy thaw carried over');
+  assert.ok(Math.abs(f3.meltedAreaM2 - Math.PI * 25) < 15, `legacy melted area ~ pi*5^2 (${f3.meltedAreaM2.toFixed(1)})`);
+
+  // 게임 루프: 1단계 고화력이면 m²가 계속 오르고, 2단계로 올리면 훨씬 빨라짐
+  const g = new GameController();
+  g.resetStorage();
+  const H = g.state.hearth;
+  const burn = (stage, secs) => {
+    H.stage = stage;
+    for (let t = 0; t < secs; t += 0.05) {
+      H.currentFuel = bal.getHearthStageSpec(stage).maxFuel;
+      H.currentHeat = 1;
+      H.targetHeat = 1;
+      g.update(0.05, {});
+    }
+    return g.state.world.meltedAreaM2;
+  };
+  const a10 = burn(1, 10);
+  const a20 = burn(1, 10);
+  assert.ok(a10 > 0 && a20 > a10, `stage 1 keeps melting (${a10.toFixed(1)} -> ${a20.toFixed(1)} m2)`);
+  const s1Rate = (a20 - a10) / 10;
+  const a30 = burn(2, 10);
+  assert.ok((a30 - a20) / 10 > s1Rate * 3, 'stage 2 melts much faster');
+  const a60 = burn(2, 30);
+  assert.ok(a60 - a30 > 1, 'stage 2 boundary keeps moving 10-40s after upgrade');
+  console.log('WORLD QA PASSED:', { chunks: g.snowGrid.chunks.size, meltedM2: Math.round(a60), stage1RatePerSec: Number(s1Rate.toFixed(2)) });
+}

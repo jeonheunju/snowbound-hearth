@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=48" />
+  <link rel="stylesheet" href="./style.css?v=49" />
   <script type="importmap">
     {
       "imports": {
@@ -73,7 +73,10 @@
     <img class="ui-frame" data-ui-frame="ui_top_center_hud.png" alt="" />
     <div class="top-title" data-top="title" data-fit></div>
     <div class="top-thaw">
-      <div class="top-rate" data-fit><b data-top="pct"></b> &nbsp;•&nbsp; <span data-top="rate"></span></div>
+      <div class="top-rate">
+        <b class="top-area" data-top="area" data-fit title="녹인 면적"></b>
+        <span class="top-pct" data-top="pct" data-fit title="전체 10,000,000 m² 대비"></span>
+      </div>
       <div class="top-thaw-track">
         <div class="top-thaw-fill" data-top="thawFill"></div>
       </div>
@@ -190,6 +193,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=48"></script>
+  <script type="module" src="./src/main.js?v=49"></script>
 </body>
 </html>

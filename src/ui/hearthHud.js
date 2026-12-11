@@ -4,7 +4,7 @@
  * 관·소켓 자리는 style.css의 .hb-slot / .hb-socket이 그림 비율(4:1) 기준 %로 맞춤
  */
 
-import { loadUiImage } from './frameImage.js?v=48';
+import { loadUiImage } from './frameImage.js?v=49';
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const RING_R = 44; // 소켓 SVG(100x100) 안 링 반지름

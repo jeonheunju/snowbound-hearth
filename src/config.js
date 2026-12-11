@@ -3,7 +3,9 @@
  * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md, docs/04_ARCHITECTURE_AND_QA_SPEC.md
  */
 
-export const VERSION = '48';
+import { BALANCE } from './data/balance.js?v=49';
+
+export const VERSION = '49';
 
 export const PALETTE = Object.freeze({
   // Snow & Soil
@@ -65,7 +67,7 @@ export const PLAYER = Object.freeze({
   jumpSpeed: 6.6,
   reach: 3.8,
   mouseSensitivity: 0.0022,
-  worldBound: 41.0,
+  worldBound: Math.sqrt(BALANCE.world.areaM2) * 0.5 - BALANCE.world.edgeMarginM, // 10,000,000 m² 월드 끝 (±1579m)
   spawnX: 0,
   spawnZ: 3.4,
   spawnYaw: Math.PI,
@@ -73,8 +75,9 @@ export const PLAYER = Object.freeze({
 });
 
 export const WORLD = Object.freeze({
-  gridSegments: 95,       // 95 segments => 96 x 96 = 9,216 vertices
-  fieldSize: 88,          // 88m x 88m snowfield
+  legacyGridSegments: 95, // v48 이전 세이브의 96 x 96 적설 배열 해석용
+  legacyFieldSize: 88,    // v48 이전 세이브의 88m 설원 한 변
+  groundBowlClampM: 44,   // 옛 설원 밖에서는 옆 분지 경사를 더 올리지 않음
   hearthPos: { x: 0, y: 0, z: 0 },
   bellowsOffset: { x: -1.38, z: 0.38 },
   blockPos: { x: 5.0, y: 0, z: 0.2 },
@@ -92,7 +95,6 @@ export const WORLD = Object.freeze({
   pools: {
     maxWoodPieces: 160,
     maxParticles: 650,
-    normalUpdateIntervalSec: 0.25,
   },
 });
 
@@ -103,7 +105,7 @@ export function getGroundElevation(x, z) {
   const distFromYard = Math.hypot(x, z - 0.8);
   const yardFlatMask = Math.min(1, Math.max(0, (distFromYard - 7.8) / 5.5));
   const northSlope = z < -1.5 ? Math.pow(Math.min(36, -1.5 - z), 1.12) * 0.105 : 0;
-  const sideBowl = Math.pow(Math.abs(x) / 26, 1.8) * 1.35;
+  const sideBowl = Math.pow(Math.min(Math.abs(x), WORLD.groundBowlClampM) / 26, 1.8) * 1.35;
   const undulation = 0.14 * Math.sin(x * 0.19) * Math.cos(z * 0.17);
   return (northSlope + sideBowl + undulation) * yardFlatMask;
 }
