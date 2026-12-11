@@ -1,0 +1,38 @@
+# main에 푸시하면 게임을 Vercel(https://snowbound-hearth.vercel.app)에 자동 배포합니다.
+# 필요한 저장소 시크릿: VERCEL_TOKEN (vercel.com/account/tokens 에서 발급, 코드에 넣지 말 것)
+name: Deploy to Vercel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: vercel-production
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: team_Jf49ZqslzWbMvAwnOQtZwKfH
+      VERCEL_PROJECT_ID: prj_FfdHd8btLYEnMO1Ghstan9i6ICDl
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collect game files
+        run: |
+          mkdir -p site
+          cp -r index.html style.css src assets site/
+          rm -f site/assets/models/beaver_raw.glb
+
+      - name: Deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::VERCEL_TOKEN 저장소 시크릿이 없습니다."
+            exit 1
+          fi
+          cd site
+          npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
