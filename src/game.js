@@ -34,20 +34,20 @@ import {
   getMeteorImpactRadius,
   getMeteorImpactMeltDepth,
   getPermanentMeltMultiplier,
-} from './data/balance.js?v=55';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=55';
-import { SparseSnowField } from './snowField.js?v=55';
-import { PlayerController, createPlayerState } from './core/player.js?v=55';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=55';
+} from './data/balance.js?v=56';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=56';
+import { SparseSnowField } from './snowField.js?v=56';
+import { PlayerController, createPlayerState } from './core/player.js?v=56';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=56';
 import {
   SnowballPool,
   SnowballView,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=55';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=55';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=55';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=55';
+} from './entities/snowball.js?v=56';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=56';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=56';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=56';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -1231,6 +1231,7 @@ export class GameSimulation {
 export async function bootGame(canvas) {
   const [
     THREE,
+    { GLTFLoader },
     { createSteampunkRenderer },
     { SnowChunkStreamer, createSteampunkSnowMaterial },
     { ValleyEnvironmentView },
@@ -1242,31 +1243,32 @@ export async function bootGame(canvas) {
     { sfx },
   ] = await Promise.all([
     import('three'),
-    import('./core/renderer.js?v=55'),
-    import('./snowChunks.js?v=55'),
-    import('./entities/environment.js?v=55'),
-    import('./entities/hammer.js?v=55'),
-    import('./entities/thawFoliage.js?v=55'),
-    import('./ui/topHud.js?v=55'),
-    import('./ui/upgradeShop.js?v=55'),
-    import('./ui/menu.js?v=55'),
-    import('./audio/sfx.js?v=55'),
+    import('three/addons/loaders/GLTFLoader.js'),
+    import('./core/renderer.js?v=56'),
+    import('./snowChunks.js?v=56'),
+    import('./entities/environment.js?v=56'),
+    import('./entities/hammer.js?v=56'),
+    import('./entities/thawFoliage.js?v=56'),
+    import('./ui/topHud.js?v=56'),
+    import('./ui/upgradeShop.js?v=56'),
+    import('./ui/menu.js?v=56'),
+    import('./audio/sfx.js?v=56'),
   ]);
 
   const sim = new GameSimulation();
   sim.loadFromStorage();
 
-  // ACESFilmic + RoomEnvironment IBL + HalfFloat HDR UnrealBloomPass + 3점 라이팅 + GLSL 스카이돔
+  // c2b325c 원작 황혼-겨울 분위기 복원 렌더러 + IBL + 제어된 Bloom + GLSL 스카이돔
   const gfx = createSteampunkRenderer(THREE, canvas);
   const { renderer, scene, camera } = gfx;
 
-  // 보존 모듈: 10,000,000 m² 희소 청크 스트리머 + 4단계 해빙 설원 지면 셰이더
+  // 보존 모듈: 10,000,000 m² 희소 청크 스트리머 + 복원 설원/해빙토 4단계 지면 셰이더
   const snowMaterial = createSteampunkSnowMaterial(THREE);
   const snowChunks = new SnowChunkStreamer(scene, sim.snowGrid, snowMaterial);
 
-  // 알프스 계곡 배경(다층 눈 소나무 + Top-Snow 절벽 능선 + 눈가루) 및 엔티티 뷰
+  // c2b325c 복원 배경(다수종 숲 + 6대 설산 랜드마크 + Top-Snow 바위 + 눈가루) 및 초기 중앙 화로(GLB + GLSL 화염)
   const valleyEnv = new ValleyEnvironmentView(THREE, scene);
-  const hearthView = new HearthView(THREE, scene);
+  const hearthView = new HearthView(THREE, scene, GLTFLoader);
   const snowballView = new SnowballView(THREE, scene, sim);
   const contraptionView = new ContraptionView(THREE, scene, sim.contraptions);
   const treasureView = new BuriedTreasureView(THREE, scene, sim);

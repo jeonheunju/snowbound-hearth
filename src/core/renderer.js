@@ -1,10 +1,12 @@
 /**
- * SNOWBOUND HEARTH — Hand-Painted Warm Steampunk Renderer, IBL, Bloom Post-Processing, Sky Dome & 3-Point Lighting
+ * SNOWBOUND HEARTH — Restored c2b325c Warm Dusk-Winter Renderer, Sky Dome, 3-Point Lighting, IBL & Controlled Bloom
  *
- * - ACESFilmicToneMapping (exposure 1.12) + PCFSoftShadowMap
- * - RoomEnvironment + PMREMGenerator IBL 환경맵 (environmentIntensity 0.65) -> 주철·황동·구리 금속 반사
- * - EffectComposer (HalfFloat HDR + 4× MSAA) + RenderPass + UnrealBloomPass(threshold 0.85, strength 0.55, radius 0.45) + OutputPass
- * - 3점 라이팅(따뜻한 오후 주광 #FFF1D6 + 청백 반구광 #B8D8F8/#6F7F94 + 차가운 림 필) + GLSL 알프스 스카이돔 셰이더
+ * [c2b325c 초기 배경 복원 요소]
+ * - ACESFilmicToneMapping + PCFSoftShadowMap (shadow.intensity 0.74, radius 3, bias -0.0006)
+ * - 따뜻한 석양 살구빛 지평선(#dfcab4) -> 아늑한 겨울 슬레이트 하늘(#5f768f) 그라데이션(pow(y, 0.72)) 스카이돔 + 은은한 황혼 구름
+ * - c2b325c 3점 황혼 라이팅: 청백/따뜻한 흙 반사 반구광(#b4cde4/#7a6a5e) + 따뜻한 햇빛 주광(#ffe4b5) + 황혼 보조 림라이트(#ffbe88)
+ * - c2b325c 연무 안개(FogExp2 #b8c6d4)
+ * - 금속(망치·장치) 입체감을 살리는 RoomEnvironment IBL + 발광 오브젝트(화로 불꽃·용암 눈덩이·망치 슬릿)만 은은히 빛나는 UnrealBloomPass
  */
 
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -13,17 +15,16 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-import { BALANCE } from '../data/balance.js?v=55';
-import { PALETTE, PLAYER } from '../config.js?v=55';
+import { BALANCE } from '../data/balance.js?v=56';
+import { PALETTE, PLAYER } from '../config.js?v=56';
 
-/** 커스텀 GLSL 겨울 오후 스카이돔 (지평선 #D8E6F2 -> 중천 #8CB4DC -> 천정 #4A78A8 + 은은한 구름 노이즈 + 태양 헤일로) */
-function createSkyDomeShaderMesh(THREE, sunDirNormalized) {
+/** c2b325c 원작 스카이돔 색감(#dfcab4 -> #5f768f, pow(yRatio, 0.72)) + 은은한 겨울 황혼 구름 */
+function createRestoredSkyDome(THREE, sunDirNormalized) {
   const skyUniforms = {
     uHorizon: { value: new THREE.Color(PALETTE.skyHorizon) },
-    uMid: { value: new THREE.Color(PALETTE.skyMid) },
     uZenith: { value: new THREE.Color(PALETTE.skyZenith) },
     uSunDir: { value: sunDirNormalized.clone() },
-    uSunColor: { value: new THREE.Color(0xfff1d6) },
+    uSunColor: { value: new THREE.Color(PALETTE.sunColor) },
     uTime: { value: 0 },
   };
 
@@ -42,7 +43,6 @@ function createSkyDomeShaderMesh(THREE, sunDirNormalized) {
     `,
     fragmentShader: /* glsl */ `
       uniform vec3 uHorizon;
-      uniform vec3 uMid;
       uniform vec3 uZenith;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
@@ -79,29 +79,29 @@ function createSkyDomeShaderMesh(THREE, sunDirNormalized) {
 
       void main() {
         vec3 dir = normalize(vWorldDir);
-        float h = clamp(dir.y, 0.0, 1.0);
+        // c2b325c 원본 수식: yRatio = clamp((y + 8/135) / (78/135), 0, 1), mix(horizon, zenith, pow(yRatio, 0.72))
+        float yRatio = clamp((dir.y + 0.06) / 0.58, 0.0, 1.0);
+        vec3 col = mix(uHorizon, uZenith, pow(yRatio, 0.72));
 
-        // 지평선(#D8E6F2) -> 중천(#8CB4DC) -> 천정(#4A78A8)
-        vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.36, h));
-        col = mix(col, uZenith, smoothstep(0.30, 0.92, h));
-
-        // 은은한 회화적 겨울 구름 노이즈 (Bloom 임계값 0.85 이하 유지)
+        // 부드러운 황혼 구름 결 (하늘 밝기를 Bloom 0.85 이하로 유지)
         if (dir.y > 0.02) {
-          vec2 cloudUv = dir.xz / (dir.y + 0.24) * 1.15 + vec2(uTime * 0.006, -uTime * 0.0035);
+          vec2 cloudUv = dir.xz / (dir.y + 0.28) * 1.05 + vec2(uTime * 0.005, -uTime * 0.003);
           float c1 = fbm(cloudUv);
           float c2 = fbm(cloudUv * 2.1 + vec2(4.2, 1.9));
-          float cloudMask = smoothstep(0.50, 0.78, c1 * 0.72 + c2 * 0.28) * smoothstep(0.02, 0.22, dir.y) * (1.0 - smoothstep(0.65, 0.98, dir.y));
-          vec3 cloudCol = mix(vec3(0.76, 0.82, 0.89), vec3(0.84, 0.83, 0.81), smoothstep(-0.2, 0.7, dot(dir, uSunDir)));
-          col = mix(col, cloudCol, cloudMask * 0.55);
+          float cloudMask = smoothstep(0.54, 0.82, c1 * 0.72 + c2 * 0.28)
+            * smoothstep(0.03, 0.20, dir.y)
+            * (1.0 - smoothstep(0.62, 0.96, dir.y));
+          vec3 cloudTint = mix(vec3(0.70, 0.72, 0.76), vec3(0.86, 0.78, 0.70), smoothstep(-0.1, 0.75, dot(dir, uSunDir)));
+          col = mix(col, cloudTint, cloudMask * 0.36);
         }
 
-        // 따뜻한 겨울 오후 태양 헤일로 (부드러운 대기 산란)
+        // 따뜻한 겨울 석양 산란광 (Bloom 임계값 이하)
         float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
-        col += uSunColor * pow(sunDot, 10.0) * 0.18;
-        col += uSunColor * pow(sunDot, 160.0) * 0.45;
+        col += uSunColor * pow(sunDot, 9.0) * 0.16;
+        col += uSunColor * pow(sunDot, 120.0) * 0.28;
 
-        // 하늘 전체 밝기를 Bloom 임계값(0.85) 이하로 제어해 흰 구름 번짐 원천 차단
-        gl_FragColor = vec4(col * 0.68, 1.0);
+        // 선형 휘도를 Bloom 임계값(0.85) 아래로 제어해 깔끔한 황혼 그라데이션 유지
+        gl_FragColor = vec4(col * 0.74, 1.0);
       }
     `,
   });
@@ -115,7 +115,7 @@ function createSkyDomeShaderMesh(THREE, sunDirNormalized) {
 }
 
 /**
- * 스타일 1(손그림 스팀펑크) 렌더러 + IBL + Bloom Composer + 3점 라이팅 + 스카이돔 일괄 생성
+ * c2b325c 원작 분위기 복원 렌더러 + 3점 황혼 라이팅 + 스카이돔 + IBL + 제어된 Bloom
  */
 export function createSteampunkRenderer(THREE, canvas) {
   const w = window.innerWidth;
@@ -129,7 +129,7 @@ export function createSteampunkRenderer(THREE, canvas) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(w, h);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.16;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -137,11 +137,11 @@ export function createSteampunkRenderer(THREE, canvas) {
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(PALETTE.fogColor, PALETTE.fogDensity);
 
-  // RoomEnvironment + PMREMGenerator로 금속(주철·황동·구리) IBL 환경맵 생성
+  // 금속 뷰모델·코스 장치가 어둡게 죽지 않도록 은은한 RoomEnvironment IBL 적용
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
-  scene.environmentIntensity = 0.65;
+  scene.environmentIntensity = 0.50;
   pmrem.dispose();
 
   const camera = new THREE.PerspectiveCamera(
@@ -153,34 +153,39 @@ export function createSteampunkRenderer(THREE, canvas) {
   camera.rotation.order = 'YXZ';
   scene.add(camera);
 
-  // 3점 라이팅: 따뜻한 겨울 오후 주광(#FFF1D6) + 청백 반구광(#B8D8F8/#6F7F94) + 차가운 림 필
-  const hemi = new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 0.85);
+  // c2b325c 3점 황혼-겨울 라이팅 복원
+  // 1) 반구광: 겨울 청백 하늘(#b4cde4) + 따뜻한 흙 반사광(#7a6a5e) -> 그림자가 차갑게 검어지지 않고 아늑함 유지
+  const hemi = new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 1.22);
   scene.add(hemi);
 
-  const sunOffset = new THREE.Vector3(38, 26, 28);
+  // 2) 주광: 따뜻한 겨울 석양 햇빛(#ffe4b5), 부드러운 그림자(intensity 0.74, radius 3)
+  const sunOffset = new THREE.Vector3(24, 25, 20);
   const sunDir = sunOffset.clone().normalize();
-  const sun = new THREE.DirectionalLight(PALETTE.sunColor, 2.1);
+  const sun = new THREE.DirectionalLight(PALETTE.sunColor, 1.85);
   sun.position.copy(sunOffset);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1536, 1536);
-  sun.shadow.camera.near = 6;
-  sun.shadow.camera.far = 140;
-  sun.shadow.camera.left = -42;
-  sun.shadow.camera.right = 42;
-  sun.shadow.camera.top = 42;
-  sun.shadow.camera.bottom = -42;
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.035;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = 2;
+  sun.shadow.camera.far = 115;
+  const d = 36;
+  sun.shadow.camera.left = -d;
+  sun.shadow.camera.right = d;
+  sun.shadow.camera.top = d;
+  sun.shadow.camera.bottom = -d;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.028;
+  sun.shadow.intensity = 0.74;
+  sun.shadow.radius = 3;
   scene.add(sun);
   scene.add(sun.target);
 
-  // 3점 라이팅 차가운 후방 림라이트 (실루엣 입체감 강화)
-  const rimLight = new THREE.DirectionalLight(0xa4ccf2, 0.42);
-  rimLight.position.set(-32, 18, -26);
+  // 3) 황혼 보조 림라이트 (#ffbe88, 0.52) -> 소나무·산장·화로·망치 실루엣에 따뜻한 역광 윤곽 부여
+  const rimLight = new THREE.DirectionalLight(PALETTE.rimColor, 0.52);
+  rimLight.position.set(-18, 13, -20);
   scene.add(rimLight);
 
-  // 커스텀 GLSL 스카이돔
-  const { dome: skyDome, uniforms: skyUniforms } = createSkyDomeShaderMesh(THREE, sunDir);
+  // c2b325c 원작 색감 스카이돔 (#dfcab4 -> #5f768f)
+  const { dome: skyDome, uniforms: skyUniforms } = createRestoredSkyDome(THREE, sunDir);
   scene.add(skyDome);
 
   // EffectComposer (HalfFloat HDR + MSAA) + RenderPass + UnrealBloomPass + OutputPass
@@ -195,12 +200,11 @@ export function createSteampunkRenderer(THREE, canvas) {
   );
   const composer = new EffectComposer(renderer, renderTarget);
   const renderPass = new RenderPass(scene, camera);
-  // 하프 해상도 Bloom 패스 -> 50FPS+ 확보하면서 부드러운 필름형 발광 구현
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-    0.55, // strength
-    0.45, // radius
-    0.85  // threshold
+    0.48, // strength: 화로 불꽃·용암 눈덩이·망치 슬릿만 고급스럽게 발광
+    0.42, // radius
+    0.85  // threshold: 하얀 설원과 스카이돔은 Bloom 번짐 0%
   );
   const outputPass = new OutputPass();
 

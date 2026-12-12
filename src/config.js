@@ -1,48 +1,62 @@
 /**
- * SNOWBOUND HEARTH — World, 3-Zone Concentric Terrain (Glacial Slopes & Ice Trenches), Player & Hand-Painted Steampunk Palette
+ * SNOWBOUND HEARTH — World, 3-Zone Concentric Terrain & Restored Warm Winter Dusk Palette (from c2b325c)
+ *
+ * - c2b325c 초기 배경의 따뜻한 석양 지평선(#dfcab4) -> 겨울 슬레이트 하늘(#5f768f), 황혼 3점 라이팅, 설원/해빙토/수종 팔레트 복원
+ * - Phase 1~3 신규 3구역 동심원 설원 지형(앞마당 분지 / 빙하 경사로 & 얼음 도랑 / 고대 열기 유적 평원) 100% 유지
  */
 
-import { BALANCE, getWorldSize } from './data/balance.js?v=55';
+import { BALANCE, getWorldSize } from './data/balance.js?v=56';
 
-export const VERSION = '55';
+export const VERSION = '56';
 
 export const PALETTE = Object.freeze({
-  // Style 1: 손그림 스팀펑크 (Hand-Painted Warm Steampunk)
-  // 차가운 청백 설원 그림자 vs 따뜻한 겨울 오후 햇빛 & 용암/황동/구리 포인트
-  snowSun: 0xe8f2fa,
-  snowShadow: 0xa7c2dc,
-  snowWallTint: 0xc8dced,
-  snowWetEdge: 0xa7bacb,
-  thawedSoilDark: 0x4e3b2b,
-  thawedSoilMid: 0x6b5038,
-  thawedMossDark: 0x476130,
-  thawedMossBright: 0x5c7a3d,
+  // Restored c2b325c Snow & Thawed Soil Palette
+  snowSun: 0xdce6f2,
+  snowShadow: 0x8fa6c0,
+  snowWallTint: 0xc5d6e8,
+  snowWetEdge: 0x6d87a3,
+  thawedSoilDark: 0x3a2b20,
+  thawedSoilMid: 0x523e2e,
+  thawedMossDark: 0x425233,
+  thawedMossBright: 0x566c3c,
 
-  // Steampunk Metals, Masonry & Pine Accents
+  // Restored c2b325c Forest Species & Alpine Stone
+  pineBark: 0x4b3427,
+  pineNeedles: 0x273c2c,
+  pineNeedle: 0x273c2c,
+  pineSnow: 0xdce6f2,
+  birchBark: 0xdfd9cc,
+  birchMarking: 0x262320,
+  birchLeaves: 0x869458,
+  oakBark: 0x38281e,
+  oakLeaves: 0x3c4f2d,
+  graniteStone: 0x6b7075,
+
+  // Steampunk Metals & Masonry (harmonized with warm dusk lighting)
   castIron: 0x2f3338,
   darkIron: 0x23262b,
   agedBrass: 0xb88944,
   warmCopper: 0xc46c3b,
-  hearthStone: 0x5e666e,
-  hearthIron: 0x2b2e33,
-  pineNeedle: 0x2c4a3e,
-  pineSnow: 0xedf5fc,
+  hearthStone: 0x6b7075,
+  hearthIron: 0x2c3137,
 
-  // Molten Thermal Emissives (HDR > 0.85 -> UnrealBloomPass 반응)
-  fireCore: 0xfff2a6,
-  fireMid: 0xff8a2b,
-  fireOuter: 0xff4500,
-  goldEmber: 0xffb800,
+  // Restored c2b325c Hearth Fire & Molten Emissives
+  fireCore: 0xfff3b0,
+  fireMid: 0xff7a1a,
+  fireOuter: 0xd9381e,
+  goldEmber: 0xffb703,
+  hearthPointLight: 0xff6b1a,
 
-  // Winter Afternoon Alpine Sky & Fog
-  skyHorizon: '#D8E6F2',
-  skyMid: '#8CB4DC',
-  skyZenith: '#4A78A8',
-  fogColor: 0xcfe0ee,
-  fogDensity: 0.0042,
-  sunColor: 0xfff1d6,
-  hemiSky: 0xb8d8f8,
-  hemiGround: 0x6f7f94,
+  // Restored c2b325c Warm Dusk-Winter Atmosphere & Lighting
+  skyHorizon: '#dfcab4',
+  skyMid: '#9aa4b2',
+  skyZenith: '#5f768f',
+  fogColor: 0xb8c6d4,
+  fogDensity: 0.0068,
+  sunColor: 0xffe4b5,
+  hemiSky: 0xb4cde4,
+  hemiGround: 0x7a6a5e,
+  rimColor: 0xffbe88,
 });
 
 const { half } = getWorldSize();
@@ -63,6 +77,13 @@ export const PLAYER = Object.freeze({
 
 export const WORLD = Object.freeze({
   hearthPos: { x: 0, y: 0, z: 0 },
+  // 복원된 초기 랜드마크 좌표 (스폰 반경 18m 중앙 활동 공간 및 18개 매립 보물과 완전 이격 보장)
+  cabinPos: { x: -21.0, y: 0, z: -8.5 },
+  woodshedPos: { x: -19.5, y: 0, z: 3.5 },
+  bridgePos: { x: 0.0, y: 0, z: -26.5 },
+  minePos: { x: -30.5, y: 0, z: -36.5 },
+  outpostPos: { x: 24.5, y: 0, z: -31.5 },
+  gatePos: { x: 0.0, y: 0, z: -56.0 },
   maxParticles: 760,
 });
 

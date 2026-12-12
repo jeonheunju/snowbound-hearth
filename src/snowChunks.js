@@ -11,8 +11,8 @@
  */
 
 import * as THREE from 'three';
-import { BALANCE, getInitialSnowDepthAt } from './data/balance.js?v=55';
-import { getGroundElevation } from './config.js?v=55';
+import { BALANCE, getInitialSnowDepthAt } from './data/balance.js?v=56';
+import { getGroundElevation } from './config.js?v=56';
 
 const NEAR = 0;
 const MID = 1;
@@ -35,7 +35,7 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
   });
 
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uSunDir = { value: new threeLib.Vector3(38, 26, 28).normalize() };
+    shader.uniforms.uSunDir = { value: new threeLib.Vector3(24, 25, 20).normalize() };
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -137,12 +137,11 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         // 4단계 경계에도 미세한 회화적 노이즈를 섞어 직선/동심원 기계적 느낌 제거
         float mOrg = clamp(m + (nFine - 0.5) * 0.075 * smoothstep(0.04, 0.2, m) * (1.0 - smoothstep(0.86, 0.99, m)), 0.0, 1.0);
 
-        // 1) 깊은 설원 (0.00 ~ 0.25): 주광(2.1)+반구광(0.85)+IBL(0.65) 하에서도 선형 휘도 0.62~0.74로 Bloom(0.85) 완벽 차단
-        // ACESFilmic(1.12) 후에는 청량한 겨울 오후 설원(#E8F2FA) + 푸른 그림자로 표현됨
-        vec3 snowLight = vec3(0.32, 0.37, 0.43);
-        vec3 snowCool = vec3(0.20, 0.27, 0.37);
+        // 1) 깊은 설원 (0.00 ~ 0.25): c2b325c 원작 설원(#dce6f2 / 그림자 #8fa6c0) 톤을 따뜻한 황혼 조명 + Bloom(0.85) 이하로 정밀 보정
+        vec3 snowLight = vec3(0.31, 0.35, 0.40);
+        vec3 snowCool = vec3(0.18, 0.24, 0.33);
         float slopeShade = clamp(1.0 - vTerrainWorldNorm.y, 0.0, 1.0);
-        vec3 colSnow = mix(snowLight, snowCool, clamp(nDrift * 0.48 + slopeShade * 1.45, 0.0, 1.0));
+        vec3 colSnow = mix(snowLight, snowCool, clamp(nDrift * 0.45 + slopeShade * 1.45, 0.0, 1.0));
 
         // 시야각 기반 미세 눈 스파클 하이라이트 (2cm 미세 눈 결정 반짝임 — 사각 패치 없음)
         vec3 viewDirW = normalize(cameraPosition - vTerrainWorldPos);
@@ -154,27 +153,27 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
           stHash21(sparkGrid + 11.7) - 0.5
         ));
         vec3 halfV = normalize(uSunDir + viewDirW);
-        float glint = pow(max(0.0, dot(sparkRandN, halfV)), 56.0) * step(0.86, sparkSeed);
-        float distFade = 1.0 - smoothstep(10.0, 34.0, length(cameraPosition - vTerrainWorldPos));
+        float glint = pow(max(0.0, dot(sparkRandN, halfV)), 72.0) * step(0.90, sparkSeed);
+        float distFade = 1.0 - smoothstep(4.0, 15.0, length(cameraPosition - vTerrainWorldPos));
         float snowOnly = 1.0 - smoothstep(0.18, 0.34, mOrg);
-        colSnow += vec3(0.26, 0.30, 0.36) * glint * distFade * snowOnly;
+        colSnow += vec3(0.11, 0.13, 0.16) * glint * distFade * snowOnly;
 
-        // 2) 녹아내리는 가장자리 림 (0.25 ~ 0.50): 패인 음영 AO + 젖은 얼음/슬러시(#A7BACB)
-        vec3 colSlush = mix(vec3(0.15, 0.21, 0.28), vec3(0.24, 0.31, 0.39), nFine);
+        // 2) 녹아내리는 가장자리 림 (0.25 ~ 0.50): c2b325c 젖은 눈 테두리(#6d87a3) + 패인 음영 AO
+        vec3 colSlush = mix(vec3(0.11, 0.17, 0.24), vec3(0.19, 0.26, 0.35), nFine);
         float rimBand = smoothstep(0.18, 0.38, mOrg) * (1.0 - smoothstep(0.42, 0.60, mOrg));
         float rimAO = 1.0 - 0.30 * rimBand;
 
-        // 3) 축축한 흙 & 자갈 (0.50 ~ 0.80): 페인티드 젖은 흙(#4E3B2B) + 불규칙한 미세 자갈
-        vec3 colWetSoil = mix(vec3(0.062, 0.040, 0.024), vec3(0.125, 0.082, 0.048), nFine * 0.55 + nDrift * 0.30 + nMicro * 0.15);
-        vec3 colPebble = mix(vec3(0.14, 0.13, 0.12), vec3(0.25, 0.23, 0.20), peb.y);
+        // 3) 축축한 흙 & 자갈 (0.50 ~ 0.80): c2b325c 해빙토(#3a2b20) + 불규칙한 미세 자갈
+        vec3 colWetSoil = mix(vec3(0.044, 0.028, 0.018), vec3(0.095, 0.062, 0.036), nFine * 0.55 + nDrift * 0.30 + nMicro * 0.15);
+        vec3 colPebble = mix(vec3(0.13, 0.12, 0.11), vec3(0.24, 0.22, 0.19), peb.y);
         colWetSoil = mix(colWetSoil, colPebble, pebbleMask * 0.58);
 
-        // 4) 해동된 대지 (0.80 ~ 1.00): 따뜻한 갈색 흙(#6B5038) + 자연스럽게 번지는 초록 이끼 패치(#5C7A3D)
-        vec3 colWarmSoil = mix(vec3(0.13, 0.085, 0.048), vec3(0.21, 0.14, 0.080), nFine * 0.50 + nDrift * 0.35 + nMicro * 0.15);
-        float mossPatch = smoothstep(0.30, 0.66, nMoss * 0.72 + nFine * 0.28);
-        colWarmSoil = mix(colWarmSoil, colPebble * 1.1, pebbleMask * 0.35 * (1.0 - mossPatch));
-        vec3 colMoss = mix(vec3(0.072, 0.145, 0.040), vec3(0.165, 0.275, 0.078), nFine * 0.65 + nMicro * 0.35);
-        vec3 colThawed = mix(colWarmSoil, colMoss, mossPatch * 0.90);
+        // 4) 해동된 대지 (0.80 ~ 1.00): c2b325c 따뜻한 갈색 대지(#523e2e) + 솔잎/이끼 패치(#425233 ~ #566c3c)
+        vec3 colWarmSoil = mix(vec3(0.095, 0.062, 0.036), vec3(0.165, 0.110, 0.064), nFine * 0.50 + nDrift * 0.35 + nMicro * 0.15);
+        float mossPatch = smoothstep(0.32, 0.68, nMoss * 0.72 + nFine * 0.28);
+        colWarmSoil = mix(colWarmSoil, colPebble * 1.05, pebbleMask * 0.38 * (1.0 - mossPatch));
+        vec3 colMoss = mix(vec3(0.062, 0.112, 0.038), vec3(0.135, 0.215, 0.068), nFine * 0.65 + nMicro * 0.35);
+        vec3 colThawed = mix(colWarmSoil, colMoss, mossPatch * 0.82);
 
         // 4단계 매끄러운 연속 블렌딩
         vec3 terrainCol = colSnow;
@@ -190,11 +189,11 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         '#include <roughnessmap_fragment>',
         /* glsl */ `
         #include <roughnessmap_fragment>
-        // 단계별 물리 거칠기 전환: 눈(0.80) -> 젖은 슬러시(0.25) -> 축축한 흙(0.35) -> 해동된 이끼/흙(0.74)
-        float rSnow = 0.80;
-        float rSlush = 0.25;
-        float rWet = 0.35;
-        float rThaw = mix(0.70, 0.84, mossPatch);
+        // 단계별 물리 거칠기 전환: 눈(0.84) -> 젖은 슬러시(0.46, 화로 반사 눈부심 방지) -> 축축한 흙(0.52) -> 해동된 이끼/흙(0.78)
+        float rSnow = 0.84;
+        float rSlush = 0.46;
+        float rWet = 0.52;
+        float rThaw = mix(0.74, 0.86, mossPatch);
         float dynRough = rSnow;
         dynRough = mix(dynRough, rSlush, smoothstep(0.20, 0.36, mOrg));
         dynRough = mix(dynRough, rWet, smoothstep(0.44, 0.60, mOrg));

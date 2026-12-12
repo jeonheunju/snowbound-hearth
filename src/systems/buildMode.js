@@ -13,9 +13,9 @@ import {
   getCollectorRadius,
   getSplitGateFanAnglesRad,
   isContraptionUnlocked,
-} from '../data/balance.js?v=55';
-import { PLAYER, getGroundElevation } from '../config.js?v=55';
-import { buildContraptionModel } from '../entities/contraptions.js?v=55';
+} from '../data/balance.js?v=56';
+import { PLAYER, getGroundElevation } from '../config.js?v=56';
+import { buildContraptionModel } from '../entities/contraptions.js?v=56';
 
 const STEP_RAD = (BALANCE.contraptions.rotateStepDeg * Math.PI) / 180; // 15도
 

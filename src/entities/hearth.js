@@ -1,43 +1,23 @@
 /**
- * SNOWBOUND HEARTH — Hand-Painted Steampunk Central Hearth
+ * SNOWBOUND HEARTH — Restored c2b325c Central Hearth (GLB Stone Firepit + GLSL Stylized Roaring Flame + Warm Glow)
  *
- * - 둥근 석조 기단 + 아치형 화구(내부 일렁이는 장작불 + 주황 PointLight + Bloom 발광)
- * - 리벳 박힌 주철 돔 지붕 + 상단 눈 쌓임 + 연기 피어오르는 주철·황동 굴뚝
- * - 옆에 쌓인 소형 장작 상자(나무 상자 + 쪼갠 장작 + 눈 쌓임)
+ * [c2b325c 초기 중앙 화로 시각 복원 — 기능은 신규 '열기 눈덩이 소환 거점([E])'으로 유지]
+ * - 원작 assets/models/hearth_stage2.glb 석조 화덕(로딩 전에는 원작 12개 화강암 원형 화덕 폴백 즉시 표시)
+ * - 원작 붉게 달아오른 바닥 숯불 엠버 층(emberBedGroup)
+ * - 원작 GLSL 스타일라이즈드 활활 타오르는 화염(4방위 교차 외부 화염 셸 + 2개 내부 백황 코어 + 10개 마름모 상승 불티)
+ * - 따뜻한 주황 웜라이트(PointLight #ff6b1a) + 화로 열기 충전 영역 링(4.0m)
  */
 
-import { BALANCE } from '../data/balance.js?v=55';
-import { PALETTE, WORLD, getGroundElevation } from '../config.js?v=55';
-import {
-  getSteampunkMaterials,
-  buildPressureGauge,
-  buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=55';
+import { BALANCE } from '../data/balance.js?v=56';
+import { PALETTE, VERSION, WORLD, getGroundElevation } from '../config.js?v=56';
 
 export function isNearHearth(x, z, range = BALANCE.hearth.summonRangeM) {
   return Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) <= range;
 }
 
-/** 굴뚝 연기 빌보드 텍스처 */
-function createSmokePuffTexture(THREE) {
-  const s = 64;
-  const c = document.createElement('canvas');
-  c.width = c.height = s;
-  const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(s / 2, s / 2, 2, s / 2, s / 2, s / 2);
-  g.addColorStop(0.0, 'rgba(210, 218, 226, 0.55)');
-  g.addColorStop(0.55, 'rgba(182, 192, 204, 0.28)');
-  g.addColorStop(1.0, 'rgba(170, 182, 196, 0.0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, s, s);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/** 손그림 스팀펑크 중앙 화로 3D 메시 + 일렁이는 장작불 + 굴뚝 연기 + 장작 상자 */
+/** c2b325c 초기 중앙 화로 3D 뷰 (GLB 석조 화덕 + 원작 GLSL 활활 화염 + 숯불 엠버 + 웜라이트) */
 export class HearthView {
-  constructor(THREE, scene) {
+  constructor(THREE, scene, GLTFLoader = null) {
     this.THREE = THREE;
     this.scene = scene;
     this.group = new THREE.Group();
@@ -45,203 +25,77 @@ export class HearthView {
     const hx = WORLD.hearthPos.x;
     const hz = WORLD.hearthPos.z;
     const gy = getGroundElevation(hx, hz);
-    this.group.position.set(hx, gy, hz);
+    this.group.position.set(hx, gy + 0.02, hz);
 
-    const mats = getSteampunkMaterials(THREE);
-
-    // 1) 둥근 석조 기단 + 둘레 석조 연석 블록
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.58, 1.78, 0.34, 16), mats.stone);
-    plinth.position.y = 0.17;
-    plinth.castShadow = true;
-    plinth.receiveShadow = true;
-    this.group.add(plinth);
-
-    const innerFloor = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.24, 0.24, 16), mats.stone);
-    innerFloor.position.y = 0.44;
-    innerFloor.receiveShadow = true;
-    this.group.add(innerFloor);
-
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      const coping = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.32), mats.stone);
-      coping.position.set(Math.cos(a) * 1.38, 0.42, Math.sin(a) * 1.38);
-      coping.rotation.y = -a;
-      coping.castShadow = true;
-      coping.receiveShadow = true;
-      this.group.add(coping);
-    }
-
-    // 2) 주철 화실 몸체(후면 반원벽 + 양측 기둥 + 전면 아치형 화구 프레임)
-    const backShell = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.06, 1.12, 1.28, 18, 1, false, Math.PI * 0.34, Math.PI * 1.32),
-      mats.castIron
-    );
-    backShell.position.y = 1.16;
-    backShell.castShadow = true;
-    backShell.receiveShadow = true;
-    this.group.add(backShell);
-
-    // 전면(+Z) 아치형 화구 테두리 & 황동 키스톤
-    const archFrame = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.10, 8, 16, Math.PI), mats.castIron);
-    archFrame.position.set(0, 1.10, 0.96);
-    archFrame.castShadow = true;
-    this.group.add(archFrame);
-
-    const archBrass = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.045, 6, 16, Math.PI), mats.agedBrass);
-    archBrass.position.set(0, 1.10, 1.03);
-    this.group.add(archBrass);
-
-    const keystone = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.18), mats.agedBrass);
-    keystone.position.set(0, 1.76, 1.00);
-    this.group.add(keystone);
-
-    for (const side of [-1, 1]) {
-      const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.72, 0.28), mats.castIron);
-      jamb.position.set(side * 0.66, 0.76, 0.94);
-      jamb.castShadow = true;
-      this.group.add(jamb);
-    }
-
-    // 화구 입구 황동 난간 바 & 구리 증기 보일러 파이프 + 압력 게이지
-    const grateBar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.24, 8), mats.agedBrass);
-    grateBar.rotation.z = Math.PI * 0.5;
-    grateBar.position.set(0, 0.64, 1.05);
-    this.group.add(grateBar);
-
-    const sidePipeCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-1.05, 0.62, 0.28),
-      new THREE.Vector3(-1.26, 0.96, 0.35),
-      new THREE.Vector3(-1.24, 1.56, 0.18),
-      new THREE.Vector3(-0.92, 1.84, 0.0),
-    ]);
-    const sidePipe = new THREE.Mesh(new THREE.TubeGeometry(sidePipeCurve, 14, 0.055, 8, false), mats.copper);
-    this.group.add(sidePipe);
-
-    const gauge = buildPressureGauge(THREE, 0.15);
-    gauge.position.set(-1.12, 1.38, 0.52);
-    gauge.rotation.y = -0.58;
-    this.group.add(gauge);
-
-    // 3) 리벳 박힌 주철 돔 지붕 + 황동 테두리 링 + 상단 눈 쌓임
-    const domeBand = new THREE.Mesh(new THREE.TorusGeometry(1.16, 0.085, 8, 24), mats.agedBrass);
-    domeBand.rotation.x = Math.PI * 0.5;
-    domeBand.position.y = 1.82;
-    this.group.add(domeBand);
-
-    const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(1.18, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
-      mats.castIron
-    );
-    dome.scale.set(1.0, 0.78, 1.0);
-    dome.position.y = 1.80;
-    dome.castShadow = true;
-    dome.receiveShadow = true;
-    this.group.add(dome);
-
-    // 돔 지붕 위 12개 리벳 + 황동 리브 4줄
-    const rivetG = new THREE.SphereGeometry(0.042, 7, 5);
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const rv = new THREE.Mesh(rivetG, mats.agedBrass);
-      rv.position.set(Math.cos(a) * 1.14, 1.88, Math.sin(a) * 1.14);
-      this.group.add(rv);
-    }
-
-    // 돔 지붕 한쪽에 포근하게 쌓인 눈 덩어리
-    const domeSnow = buildSnowDriftCap(THREE, 1.65, 0.52, 1.35, 11);
-    domeSnow.position.set(-0.22, 2.54, -0.26);
-    domeSnow.rotation.set(-0.16, 0.4, 0.18);
-    this.group.add(domeSnow);
-
-    // 4) 주철·황동 굴뚝 (지붕 위에서 연기 피어오름)
-    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 1.48, 12), mats.castIron);
-    chimney.position.set(0.18, 3.12, -0.18);
-    chimney.castShadow = true;
-    const chimneyBrass = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.045, 6, 14), mats.agedBrass);
-    chimneyBrass.rotation.x = Math.PI * 0.5;
-    chimneyBrass.position.set(0.18, 3.68, -0.18);
-    const chimneyCap = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.24, 10), mats.darkIron);
-    chimneyCap.position.set(0.18, 4.02, -0.18);
-    const capSnow = buildSnowDriftCap(THREE, 0.62, 0.20, 0.62, 17);
-    capSnow.position.set(0.18, 4.10, -0.18);
-    this.group.add(chimney, chimneyBrass, chimneyCap, capSnow);
-    this.chimneyTop = new THREE.Vector3(hx + 0.18, gy + 3.92, hz - 0.18);
-
-    // 5) 화구 내부 장작불 + 발광 잉걸불 + Bloom 일렁이는 불꽃
-    this.emberMat = new THREE.MeshStandardMaterial({
-      color: 0xff6210,
-      emissive: new THREE.Color(0xff4e00),
-      emissiveIntensity: 2.8,
-      roughness: 0.5,
-      metalness: 0.0,
-    });
-    const emberBed = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.68, 0.18, 12), this.emberMat);
-    emberBed.position.set(0, 0.58, 0.08);
-    this.group.add(emberBed);
-
-    // 교차된 숯 장작 3개
-    const logGeom = new THREE.CylinderGeometry(0.085, 0.095, 0.95, 8);
-    for (let i = 0; i < 3; i++) {
-      const log = new THREE.Mesh(logGeom, mats.wood);
-      log.position.set((i - 1) * 0.14, 0.72 + (i % 2) * 0.05, 0.12);
-      log.rotation.set(0.28, i * 1.05, Math.PI * 0.44);
-      this.group.add(log);
-    }
-
-    this.flames = [];
-    const flameSpecs = [
-      { x: 0.0, z: 0.12, r: 0.38, h: 0.92, col: 0xff4500, em: 2.4, spd: 6.4, ph: 0.0 },
-      { x: -0.16, z: 0.18, r: 0.26, h: 0.72, col: 0xff8c1a, em: 3.1, spd: 8.8, ph: 1.8 },
-      { x: 0.16, z: 0.16, r: 0.24, h: 0.68, col: 0xffb800, em: 3.4, spd: 9.6, ph: 3.1 },
-      { x: 0.0, z: 0.15, r: 0.16, h: 0.52, col: 0xfff2a6, em: 4.0, spd: 11.4, ph: 4.4 },
-    ];
-    for (const sp of flameSpecs) {
-      const fMat = new THREE.MeshStandardMaterial({
-        color: sp.col,
-        emissive: new THREE.Color(sp.col),
-        emissiveIntensity: sp.em,
-        transparent: true,
-        opacity: 0.92,
-        roughness: 0.3,
-        depthWrite: false,
+    const matteMat = (color, opts = {}) =>
+      new THREE.MeshStandardMaterial({
+        color,
+        roughness: opts.roughness ?? 0.9,
+        metalness: opts.metalness ?? 0.06,
+        flatShading: true,
+        emissive: opts.emissive ?? 0x000000,
+        emissiveIntensity: opts.emissiveIntensity ?? 0,
       });
-      const mesh = new THREE.Mesh(new THREE.ConeGeometry(sp.r, sp.h, 8), fMat);
-      mesh.position.set(sp.x, 0.64 + sp.h * 0.46, sp.z);
-      this.group.add(mesh);
-      this.flames.push({ mesh, baseY: mesh.position.y, speed: sp.spd, phase: sp.ph });
-    }
 
-    // 6) 화로 옆 소형 장작 상자 (나무 상자 + 주철 보강대 + 쌓인 장작 + 작은 눈 쌓임)
-    const crate = new THREE.Group();
-    crate.position.set(1.72, 0.02, 0.72);
-    crate.rotation.y = -0.42;
-    const crateBox = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.46, 0.62), mats.wood);
-    crateBox.position.y = 0.23;
-    crateBox.castShadow = true;
-    crateBox.receiveShadow = true;
-    crate.add(crateBox);
-    for (const cx of [-0.41, 0.41]) {
-      const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.48, 0.65), mats.darkIron);
-      bracket.position.set(cx, 0.24, 0);
-      crate.add(bracket);
+    // 1) 원작 석조 화덕 호스트 (즉시 12개 화강암 링 + 탄 장작 폴백 표시 -> GLB 로드 완료 시 원작 메시로 자동 교체)
+    this.hearthModelHost = new THREE.Group();
+    const stoneMat = matteMat(PALETTE.graniteStone, { roughness: 0.91 });
+    const charWoodMat = matteMat(0x2a1d17, { roughness: 0.95 });
+
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), stoneMat);
+      rock.position.set(Math.cos(ang) * 0.86, 0.21, Math.sin(ang) * 0.86);
+      rock.scale.set(1.15, 0.85 + (i % 3) * 0.18, 1.05);
+      rock.rotation.y = ang;
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      this.hearthModelHost.add(rock);
     }
-    const miniLogG = new THREE.CylinderGeometry(0.065, 0.072, 0.74, 7);
-    const logOffsets = [
-      [-0.14, 0.48, -0.14], [0.02, 0.48, -0.14], [0.18, 0.48, -0.14],
-      [-0.08, 0.58, 0.04], [0.10, 0.58, 0.04], [0.0, 0.67, -0.04],
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.072, 0.62, 6), charWoodMat);
+      stick.position.set(Math.cos(ang) * 0.36, 0.11, Math.sin(ang) * 0.36);
+      stick.rotation.set(0, -ang, 1.36);
+      stick.castShadow = true;
+      this.hearthModelHost.add(stick);
+    }
+    this.group.add(this.hearthModelHost);
+
+    // 2) c2b325c 붉게 달아오른 바닥 숯불 엠버 층
+    this.emberMats = [];
+    this.emberBedGroup = new THREE.Group();
+    const emberSpecs = [
+      [0.0, 0.11, 0.0, 0.24, 0xff4d12],
+      [-0.20, 0.10, 0.14, 0.17, 0xff6b1a],
+      [0.21, 0.10, -0.12, 0.18, 0xff4d12],
+      [-0.12, 0.13, -0.19, 0.16, 0xffb703],
+      [0.15, 0.11, 0.20, 0.15, 0xff6b1a],
     ];
-    for (const [lx, ly, lz] of logOffsets) {
-      const l = new THREE.Mesh(miniLogG, mats.wood);
-      l.rotation.z = Math.PI * 0.5;
-      l.position.set(lx, ly, lz);
-      crate.add(l);
+    for (const [ex, ey, ez, er, ecol] of emberSpecs) {
+      const mat = matteMat(0x2d140c, {
+        emissive: ecol,
+        emissiveIntensity: 1.9,
+        roughness: 0.78,
+      });
+      const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(er, 0), mat);
+      chunk.position.set(ex, ey, ez);
+      chunk.scale.set(1.25, 0.55, 1.1);
+      chunk.rotation.set(ex * 3, ez * 4, ex + ez);
+      this.emberBedGroup.add(chunk);
+      this.emberMats.push(mat);
     }
-    const crateSnow = buildSnowDriftCap(THREE, 0.56, 0.16, 0.36, 23);
-    crateSnow.position.set(0.05, 0.72, -0.06);
-    crate.add(crateSnow);
-    this.group.add(crate);
+    this.group.add(this.emberBedGroup);
 
-    // 7) 따뜻한 화로 열기 영역 은은한 황금 바닥 링 (4.0m)
+    // 3) c2b325c GLSL 스타일라이즈드 활활 타오르는 화염 + 마름모 상승 불티 시스템
+    this._createStylizedFlameSystem(THREE);
+
+    // 4) 원작 hearth_stage2.glb 비동기 로드 (브라우저에서 GLTFLoader 전달 시 적용)
+    if (GLTFLoader) {
+      this._loadRestoredHearthGlb(THREE, GLTFLoader);
+    }
+
+    // 5) 따뜻한 화로 열기 충전 영역 은은한 황금 바닥 링 (4.0m)
     const auraMat = new THREE.MeshBasicMaterial({
       color: 0xff9a3c,
       transparent: true,
@@ -254,81 +108,323 @@ export class HearthView {
       auraMat
     );
     this.auraRing.rotation.x = -Math.PI * 0.5;
-    this.auraRing.position.y = 0.05;
+    this.auraRing.position.y = 0.04;
     this.group.add(this.auraRing);
 
-    // 8) 화구 따뜻한 주황 PointLight
-    this.light = new THREE.PointLight(0xff8428, 7.5, 24, 1.45);
-    this.light.position.set(0, 1.25, 0.85);
+    // 6) c2b325c 따뜻한 주황 화로 PointLight (#ff6b1a)
+    this.light = new THREE.PointLight(PALETTE.hearthPointLight, 6.2, 22, 1.45);
+    this.light.position.set(0, 1.35, 0);
     this.group.add(this.light);
-
-    // 9) 굴뚝 연기 빌보드 풀 (8개 재사용)
-    const smokeTex = createSmokePuffTexture(THREE);
-    this.smokePuffs = [];
-    for (let i = 0; i < 8; i++) {
-      const sMat = new THREE.SpriteMaterial({
-        map: smokeTex,
-        color: 0xdce4ec,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-      });
-      const sprite = new THREE.Sprite(sMat);
-      sprite.visible = false;
-      this.scene.add(sprite);
-      this.smokePuffs.push({ sprite, mat: sMat, t: i * 0.48, dur: 3.8, phase: i * 1.1 });
-    }
 
     this.scene.add(this.group);
     this._emberAccum = 0;
   }
 
-  update(dt, elapsedSec, spawnParticle) {
-    const pulse = 1 + 0.13 * Math.sin(elapsedSec * 9.2) + 0.07 * Math.cos(elapsedSec * 15.8);
-    this.emberMat.emissiveIntensity = 2.6 * pulse;
-    this.light.intensity = 7.2 * pulse;
+  _loadRestoredHearthGlb(THREE, GLTFLoader) {
+    const loader = new GLTFLoader();
+    loader.load(
+      `./assets/models/hearth_stage2.glb?v=${VERSION}`,
+      (gltf) => {
+        const root = gltf.scene;
+        const rawBox = new THREE.Box3().setFromObject(root);
+        const rawSize = new THREE.Vector3();
+        rawBox.getSize(rawSize);
+        const factor = 2.25 / Math.max(0.01, Math.max(rawSize.x, rawSize.z));
+        root.scale.setScalar(factor);
+        root.updateMatrixWorld(true);
 
-    for (const f of this.flames) {
-      const w = Math.sin(elapsedSec * f.speed + f.phase);
-      const c = Math.cos(elapsedSec * (f.speed * 0.72) + f.phase);
-      f.mesh.scale.set(1 + 0.14 * w, 0.90 + 0.24 * (0.5 + 0.5 * c), 1 - 0.12 * w);
-      f.mesh.rotation.y = elapsedSec * 1.3 + f.phase;
-      f.mesh.rotation.z = w * 0.09;
-      f.mesh.position.y = f.baseY + c * 0.04;
-    }
+        const scaledBox = new THREE.Box3().setFromObject(root);
+        const scaledCenter = new THREE.Vector3();
+        scaledBox.getCenter(scaledCenter);
+        root.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
 
-    // 굴뚝에서 느긋하게 피어오르는 연기 애니메이션
-    for (const sm of this.smokePuffs) {
-      sm.t = (sm.t + dt) % sm.dur;
-      const u = sm.t / sm.dur;
-      sm.sprite.visible = true;
-      sm.sprite.position.set(
-        this.chimneyTop.x + Math.sin(elapsedSec * 0.6 + sm.phase) * 0.35 + u * 1.1,
-        this.chimneyTop.y + u * 4.4,
-        this.chimneyTop.z + Math.cos(elapsedSec * 0.5 + sm.phase) * 0.28 + u * 0.6
+        root.traverse((obj) => {
+          if (!obj.isMesh) return;
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (!mat) continue;
+            mat.flatShading = true;
+            mat.normalMap = null;
+            mat.roughness = 0.86;
+            mat.metalness = 0.06;
+            mat.needsUpdate = true;
+          }
+        });
+
+        while (this.hearthModelHost.children.length > 0) {
+          this.hearthModelHost.remove(this.hearthModelHost.children[0]);
+        }
+        this.hearthModelHost.add(root);
+      },
+      undefined,
+      () => {
+        // 폴백 12석조 화덕 유지
+      }
+    );
+  }
+
+  _createStylizedFlameSystem(THREE) {
+    this.flameGroup = new THREE.Group();
+    this.flameGroup.position.set(0, 0.24, 0);
+    this.flameGroup.scale.set(1.26, 1.32, 1.26);
+    this.flameShaders = [];
+    this.flameSparks = [];
+
+    const flameVert = /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uSpeed;
+      uniform float uSeed;
+      varying vec2 vUv;
+
+      void main() {
+        vUv = uv;
+        vec3 pos = position;
+        float h = clamp(uv.y, 0.0, 1.0);
+        float swayWeight = pow(h, 1.35);
+
+        float t = uTime * uSpeed + uSeed;
+        float wave1 = sin(t * 2.1 + h * 4.5);
+        float wave2 = cos(t * 3.4 - h * 6.2 + uSeed * 1.7);
+        float stretch = 0.84 + 0.34 * uIntensity + 0.08 * sin(t * 2.8 + h * 2.0);
+
+        pos.x += (wave1 * 0.085 + wave2 * 0.045) * swayWeight * (0.85 + 0.35 * uIntensity);
+        pos.z += (cos(t * 2.6 + h * 5.0) * 0.055) * swayWeight;
+        pos.y *= stretch;
+
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+      }
+    `;
+
+    const flameFrag = /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uSpeed;
+      uniform float uSeed;
+      uniform float uIsCore;
+      varying vec2 vUv;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(127.1, 311.7));
+        p += dot(p, p + 34.43);
+        return fract(p.x * p.y);
+      }
+
+      float valueNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float amp = 0.55;
+        for (int i = 0; i < 3; i++) {
+          v += amp * valueNoise(p);
+          p = p * 2.07 + vec2(13.1, 7.7);
+          amp *= 0.48;
+        }
+        return v;
+      }
+
+      void main() {
+        float y = clamp(vUv.y, 0.0, 1.0);
+        float dx = (vUv.x - 0.5) * 2.0;
+
+        vec2 noiseUv = vec2(vUv.x * 3.6 + uSeed, y * 2.7 - uTime * (1.65 * uSpeed));
+        float n = fbm(noiseUv);
+        float n2 = fbm(noiseUv * 1.9 + vec2(uSeed * 2.1, -uTime * 1.1));
+
+        float envWidth = mix(0.86, 0.06, pow(y, 0.68)) * (1.0 + 0.14 * sin(y * 7.0 - uTime * 4.0 + uSeed));
+        float radial = abs(dx) / max(0.05, envWidth);
+        float erode = (n - 0.45) * (0.45 + 0.55 * y) + (n2 - 0.5) * 0.25;
+        float shape = smoothstep(0.98, 0.42, radial + erode);
+
+        float baseFade = smoothstep(0.0, 0.10, y);
+        float tipFade = smoothstep(1.0, 0.78, y);
+        float alpha = shape * baseFade * tipFade;
+        if (alpha < 0.04) discard;
+
+        float heat = clamp(y * 1.05 - (n - 0.45) * 0.38 - radial * 0.18, 0.0, 1.0);
+
+        vec3 colCore = vec3(1.00, 0.97, 0.76); // #FFF7C2
+        vec3 colGold = vec3(1.00, 0.72, 0.01); // #FFB703
+        vec3 colMid  = vec3(1.00, 0.43, 0.10); // #FF6D1A
+        vec3 colTip  = vec3(0.84, 0.16, 0.09); // #D62818
+
+        vec3 col = colCore;
+        if (uIsCore > 0.5) {
+          col = mix(vec3(1.0, 0.99, 0.90), colGold, smoothstep(0.15, 0.85, heat));
+          alpha *= 0.88;
+        } else {
+          if (heat < 0.30) {
+            col = mix(colCore, colGold, heat / 0.30);
+          } else if (heat < 0.64) {
+            col = mix(colGold, colMid, (heat - 0.30) / 0.34);
+          } else {
+            col = mix(colMid, colTip, (heat - 0.64) / 0.36);
+          }
+          vec3 banded = floor(col * 6.0 + 0.5) / 6.0;
+          col = mix(col, banded, 0.34);
+        }
+
+        // 원작의 선명한 백황->황금->주황->적색 불꽃 혀 결을 살리면서 Bloom에만 은은하게 반응
+        float lumBoost = uIsCore > 0.5 ? (1.08 + 0.24 * uIntensity) : (0.94 + 0.22 * uIntensity);
+        gl_FragColor = vec4(col * lumBoost, alpha);
+      }
+    `;
+
+    const makeFlameMaterial = (seed, isCore) => {
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: flameVert,
+        fragmentShader: flameFrag,
+        uniforms: {
+          uTime: { value: 0 },
+          uIntensity: { value: 1.0 },
+          uSpeed: { value: 1.05 },
+          uSeed: { value: seed },
+          uIsCore: { value: isCore ? 1.0 : 0.0 },
+        },
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: isCore ? THREE.AdditiveBlending : THREE.NormalBlending,
+        fog: false,
+      });
+      this.flameShaders.push(mat);
+      return mat;
+    };
+
+    // 4개 방위 교차 외부 화염 셸
+    const outerGeom = new THREE.PlaneGeometry(0.92, 1.32, 6, 14);
+    outerGeom.translate(0, 0.66, 0);
+    const outerAngles = [0, Math.PI * 0.25, Math.PI * 0.5, Math.PI * 0.75];
+    outerAngles.forEach((ang, idx) => {
+      const shell = new THREE.Mesh(outerGeom, makeFlameMaterial(idx * 1.73, false));
+      shell.rotation.y = ang;
+      shell.position.set(
+        Math.cos(ang + 0.4) * (idx === 0 ? 0 : 0.05),
+        0,
+        Math.sin(ang + 0.4) * (idx === 0 ? 0 : 0.05)
       );
-      sm.sprite.scale.setScalar(0.55 + u * 2.1);
-      sm.mat.opacity = 0.42 * Math.sin(u * Math.PI);
+      shell.scale.set(idx % 2 === 0 ? 1.0 : 0.88, idx === 0 ? 1.06 : 0.94, 1.0);
+      this.flameGroup.add(shell);
+    });
+
+    // 2개 내부 고온 백황 코어 (AdditiveBlending)
+    const coreGeom = new THREE.PlaneGeometry(0.56, 0.88, 4, 10);
+    coreGeom.translate(0, 0.44, 0);
+    for (let i = 0; i < 2; i++) {
+      const coreShell = new THREE.Mesh(coreGeom, makeFlameMaterial(9.1 + i * 2.3, true));
+      coreShell.rotation.y = Math.PI * (0.18 + i * 0.5);
+      this.flameGroup.add(coreShell);
     }
 
+    // 스타일라이즈드 마름모 상승 불티 10개
+    const sparkGeom = new THREE.OctahedronGeometry(0.036, 0);
+    for (let i = 0; i < 10; i++) {
+      const sMat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? PALETTE.fireCore : PALETTE.fireMid,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      const spark = new THREE.Mesh(sparkGeom, sMat);
+      this.flameGroup.add(spark);
+      this.flameSparks.push({
+        mesh: spark,
+        mat: sMat,
+        phase: (i / 10) * Math.PI * 2,
+        speed: 0.85 + (i % 4) * 0.22,
+        angle: i * 1.9,
+        radiusScale: 0.35 + (i % 3) * 0.28,
+      });
+    }
+
+    this.group.add(this.flameGroup);
+  }
+
+  update(dt, elapsedSec, spawnParticle) {
+    const pulse = 1 + 0.12 * Math.sin(elapsedSec * 9.4) + 0.06 * Math.cos(elapsedSec * 16.2);
+
+    // 숯불 엠버 맥동
+    for (let i = 0; i < this.emberMats.length; i++) {
+      this.emberMats[i].emissiveIntensity = (1.7 + 0.3 * Math.sin(elapsedSec * 5.2 + i)) * pulse;
+    }
+
+    // GLSL 활활 화염 셰이더 업데이트
+    for (let i = 0; i < this.flameShaders.length; i++) {
+      const u = this.flameShaders[i].uniforms;
+      u.uTime.value = elapsedSec;
+      u.uIntensity.value = 0.96 + 0.14 * Math.sin(elapsedSec * 4.5 + i);
+    }
+
+    // 마름모 상승 불티 모션
+    for (let i = 0; i < this.flameSparks.length; i++) {
+      const sp = this.flameSparks[i];
+      const life = ((elapsedSec * sp.speed * 1.05 + sp.phase / (Math.PI * 2)) % 1.0);
+      const swirl = sp.angle + life * 3.8 + elapsedSec * 1.4;
+      const rad = 0.44 * sp.radiusScale * (0.35 + life * 0.85);
+      sp.mesh.position.set(
+        Math.cos(swirl) * rad,
+        0.18 + life * 0.95,
+        Math.sin(swirl) * rad
+      );
+      sp.mesh.rotation.y = elapsedSec * 3.2 + sp.phase;
+      sp.mesh.rotation.z = Math.sin(elapsedSec * 2.5 + sp.phase) * 0.35;
+      const sScale = Math.sin(life * Math.PI) * 1.15;
+      sp.mesh.scale.set(sScale, sScale * 1.65, sScale);
+      sp.mat.opacity = Math.max(0, Math.sin(life * Math.PI) * 0.95);
+    }
+
+    // c2b325c 흔들리는 주황 웜라이트
+    this.light.position.set(
+      Math.sin(elapsedSec * 13.7) * 0.04,
+      1.30 + Math.cos(elapsedSec * 19.1) * 0.04,
+      Math.cos(elapsedSec * 11.3) * 0.04
+    );
+    this.light.intensity = 6.2 * pulse;
+
+    // 불티 & 은은한 화로 연기 파티클
     if (spawnParticle) {
       this._emberAccum += dt;
       if (this._emberAccum >= 0.085) {
         this._emberAccum = 0;
         const ang = Math.random() * Math.PI * 2;
-        const r = Math.random() * 0.35;
+        const r = Math.random() * 0.42;
         spawnParticle({
           x: WORLD.hearthPos.x + Math.cos(ang) * r,
-          y: this.group.position.y + 0.95,
-          z: WORLD.hearthPos.z + 0.25 + Math.sin(ang) * r,
-          vx: (Math.random() - 0.5) * 0.5,
-          vy: 1.4 + Math.random() * 1.3,
-          vz: 0.25 + (Math.random() - 0.5) * 0.5,
-          gravity: 0.3,
-          scale: 0.34 + Math.random() * 0.22,
-          maxLife: 0.85,
+          y: this.group.position.y + 0.65,
+          z: WORLD.hearthPos.z + Math.sin(ang) * r,
+          vx: (Math.random() - 0.5) * 0.55,
+          vy: 1.5 + Math.random() * 1.4,
+          vz: (Math.random() - 0.5) * 0.55,
+          gravity: 0.35,
+          scale: 0.36 + Math.random() * 0.24,
+          maxLife: 0.9,
           color: Math.random() < 0.45 ? PALETTE.fireCore : PALETTE.fireMid,
         });
+        if (Math.random() < 0.42) {
+          spawnParticle({
+            x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.36,
+            y: this.group.position.y + 1.15,
+            z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.36,
+            vx: (Math.random() - 0.5) * 0.35,
+            vy: 1.05 + Math.random() * 0.55,
+            vz: (Math.random() - 0.5) * 0.35,
+            gravity: 0.16,
+            scale: 0.95 + Math.random() * 0.45,
+            maxLife: 1.25,
+            color: 0xc2ccd6,
+          });
+        }
       }
     }
   }

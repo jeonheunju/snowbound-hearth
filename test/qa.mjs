@@ -49,24 +49,24 @@ import {
   getCollectorMinRadius,
   getDispenserIntervalSec,
   getOverchargeDurationSec,
-} from '../src/data/balance.js?v=55';
-import { VERSION, getGroundElevation } from '../src/config.js?v=55';
-import { SparseSnowField } from '../src/snowField.js?v=55';
+} from '../src/data/balance.js?v=56';
+import { PALETTE, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=56';
+import { SparseSnowField } from '../src/snowField.js?v=56';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=55';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=55';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=55';
+} from '../src/entities/snowball.js?v=56';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=56';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=56';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=55';
-import { GameSimulation } from '../src/game.js?v=55';
+} from '../src/ui/menu.js?v=56';
+import { GameSimulation } from '../src/game.js?v=56';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -103,15 +103,16 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=55 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules & ESM ?v=55 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=56 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=56 Consistency');
 {
-  assert(VERSION === '55', `config VERSION === '55' (actual=${VERSION})`);
+  assert(VERSION === '56', `config VERSION === '56' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
     'src/snowChunks.js',
     'assets/ui/ui_top_center_hud.png',
+    'assets/models/hearth_stage2.glb',
     'src/ui/frameImage.js',
     'src/ui/topHud.js',
     'src/art/steampunkMaterials.js',
@@ -131,6 +132,16 @@ section('1. Structure, Preserved Modules & ESM ?v=55 Consistency');
   }
   assert(!fs.existsSync(path.join(ROOT, 'src/core/audio.js')), '구버전 src/core/audio.js 정리 완료');
   assert(!fs.existsSync(path.join(ROOT, 'src/art/toonStyle.js')), '구 스타일 src/art/toonStyle.js 정리 완료');
+  assert(!fs.existsSync(path.join(ROOT, 'assets/models/beaver.glb')), '구버전 비버 GLB 복원 배제 확인');
+  assert(!fs.existsSync(path.join(ROOT, 'assets/models/axe_tier0.glb')), '구버전 도끼 GLB 복원 배제 확인');
+
+  assert(
+    PALETTE.skyHorizon === '#dfcab4' && PALETTE.skyZenith === '#5f768f',
+    `c2b325c 원작 스카이돔 팔레트 복원 (${PALETTE.skyHorizon} -> ${PALETTE.skyZenith})`
+  );
+  const landmarks = [WORLD.cabinPos, WORLD.woodshedPos, WORLD.bridgePos, WORLD.minePos, WORLD.outpostPos, WORLD.gatePos];
+  const minLmDist = Math.min(...landmarks.map((p) => Math.hypot(p.x, p.z)));
+  assert(minLmDist >= 19.0, `복원 랜드마크 전부 중앙 18m 활동 공간 외곽 배치 (minDist=${minLmDist.toFixed(1)}m)`);
 
   const codeFiles = [
     path.join(ROOT, 'index.html'),
@@ -147,7 +158,7 @@ section('1. Structure, Preserved Modules & ESM ?v=55 Consistency');
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=55 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=56 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const snowChunksSrc = fs.readFileSync(path.join(ROOT, 'src/snowChunks.js'), 'utf8');
