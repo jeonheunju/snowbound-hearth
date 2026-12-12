@@ -34,20 +34,20 @@ import {
   getMeteorImpactRadius,
   getMeteorImpactMeltDepth,
   getPermanentMeltMultiplier,
-} from './data/balance.js?v=54';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=54';
-import { SparseSnowField } from './snowField.js?v=54';
-import { PlayerController, createPlayerState } from './core/player.js?v=54';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=54';
+} from './data/balance.js?v=55';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=55';
+import { SparseSnowField } from './snowField.js?v=55';
+import { PlayerController, createPlayerState } from './core/player.js?v=55';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=55';
 import {
   SnowballPool,
   SnowballView,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=54';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=54';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=54';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=54';
+} from './entities/snowball.js?v=55';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=55';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=55';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=55';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -1226,113 +1226,46 @@ export class GameSimulation {
   }
 }
 
-// ── 브라우저 Three.js 1인칭 씬 & 메인 게임 루프 ───────────────────────────────
-
-function createSkyDome(THREE) {
-  // Style 3: 고채도 시안-화이트 코믹 스카이박스 (셀 밴드 & 밝은 만화 구름 띠)
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0.0, PALETTE.skyZenith);
-  g.addColorStop(0.42, PALETTE.skyMid);
-  g.addColorStop(0.72, PALETTE.skyHorizon);
-  g.addColorStop(1.0, '#e2f9ff');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 256);
-
-  // 코믹 스타일 스타일라이즈드 수평 구름 밴드
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-  const clouds = [
-    [40, 118, 86, 16], [190, 102, 108, 18], [360, 122, 96, 15],
-    [110, 142, 74, 12], [290, 138, 88, 13], [445, 108, 62, 14],
-  ];
-  for (const [cx, cy, cw, ch] of clouds) {
-    ctx.beginPath();
-    ctx.roundRect(cx, cy, cw, ch, ch * 0.5);
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(BALANCE.world.viewRadiusM + 10, 24, 16),
-    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false })
-  );
-  return dome;
-}
+// ── 브라우저 Three.js 1인칭 씬 & 메인 게임 루프 (Style 1: 손그림 스팀펑크) ───
 
 export async function bootGame(canvas) {
   const [
     THREE,
-    { SnowChunkStreamer },
+    { createSteampunkRenderer },
+    { SnowChunkStreamer, createSteampunkSnowMaterial },
+    { ValleyEnvironmentView },
     { ThermalHammerView },
     { ThawFoliageView },
     { TopHud },
     { UpgradeShopUI },
     { GameMenuUI },
     { sfx },
-    { getToonGradientMap },
   ] = await Promise.all([
     import('three'),
-    import('./snowChunks.js?v=54'),
-    import('./entities/hammer.js?v=54'),
-    import('./entities/thawFoliage.js?v=54'),
-    import('./ui/topHud.js?v=54'),
-    import('./ui/upgradeShop.js?v=54'),
-    import('./ui/menu.js?v=54'),
-    import('./audio/sfx.js?v=54'),
-    import('./art/toonStyle.js?v=54'),
+    import('./core/renderer.js?v=55'),
+    import('./snowChunks.js?v=55'),
+    import('./entities/environment.js?v=55'),
+    import('./entities/hammer.js?v=55'),
+    import('./entities/thawFoliage.js?v=55'),
+    import('./ui/topHud.js?v=55'),
+    import('./ui/upgradeShop.js?v=55'),
+    import('./ui/menu.js?v=55'),
+    import('./audio/sfx.js?v=55'),
   ]);
 
   const sim = new GameSimulation();
   sim.loadFromStorage();
 
-  // WebGLRenderer & Scene (Style 3: 고채도 툰 셰이딩)
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.18;
+  // ACESFilmic + RoomEnvironment IBL + HalfFloat HDR UnrealBloomPass + 3점 라이팅 + GLSL 스카이돔
+  const gfx = createSteampunkRenderer(THREE, canvas);
+  const { renderer, scene, camera } = gfx;
 
-  const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(PALETTE.fogColor, PALETTE.fogDensity);
-
-  const camera = new THREE.PerspectiveCamera(PLAYER.fov, window.innerWidth / window.innerHeight, 0.08, BALANCE.world.viewRadiusM + 24);
-  camera.rotation.order = 'YXZ';
-  scene.add(camera);
-
-  // 고채도 코믹 스카이 돔 & 명료한 주광 라이팅
-  const skyDome = createSkyDome(THREE);
-  scene.add(skyDome);
-
-  scene.add(new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 1.15));
-  const sun = new THREE.DirectionalLight(PALETTE.sunColor, 1.6);
-  sun.position.set(28, 44, 22);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.camera.near = 5;
-  sun.shadow.camera.far = 120;
-  sun.shadow.camera.left = -36;
-  sun.shadow.camera.right = 36;
-  sun.shadow.camera.top = 36;
-  sun.shadow.camera.bottom = -36;
-  sun.shadow.bias = -0.0006;
-  scene.add(sun);
-  scene.add(sun.target);
-
-  // 보존 모듈: 10,000,000 m² 희소 청크 메쉬 스트리머 (Style 3 툰 셰이딩 적용)
-  const snowMaterial = new THREE.MeshToonMaterial({
-    color: 0xffffff,
-    vertexColors: true,
-    gradientMap: getToonGradientMap(THREE),
-  });
+  // 보존 모듈: 10,000,000 m² 희소 청크 스트리머 + 4단계 해빙 설원 지면 셰이더
+  const snowMaterial = createSteampunkSnowMaterial(THREE);
   const snowChunks = new SnowChunkStreamer(scene, sim.snowGrid, snowMaterial);
 
-  // 엔티티 뷰: 화로, 눈덩이, 코스 장치 4종, 매립 보물 18개(Roll-Bot), 해빙 야생화, 배치 홀로그램, 1인칭 열기 망치
+  // 알프스 계곡 배경(다층 눈 소나무 + Top-Snow 절벽 능선 + 눈가루) 및 엔티티 뷰
+  const valleyEnv = new ValleyEnvironmentView(THREE, scene);
   const hearthView = new HearthView(THREE, scene);
   const snowballView = new SnowballView(THREE, scene, sim);
   const contraptionView = new ContraptionView(THREE, scene, sim.contraptions);
@@ -1417,6 +1350,7 @@ export async function bootGame(canvas) {
       sim.playerCtrl.setSensitivityScale(s.mouseSensitivity);
       particleQualityMult = s.particleQuality === 'low' ? 0.35 : s.particleQuality === 'medium' ? 0.68 : 1.0;
       foliageView.setQuality(s.particleQuality);
+      valleyEnv.setQuality(s.particleQuality);
     },
     onResume: () => {
       paused = false;
@@ -1476,9 +1410,7 @@ export async function bootGame(canvas) {
   });
 
   window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    gfx.resize(window.innerWidth, window.innerHeight);
   });
   window.addEventListener('beforeunload', () => sim.saveToStorage());
 
@@ -1780,13 +1712,12 @@ export async function bootGame(canvas) {
 
   function stepRender(dt, worldDt) {
     const p = sim.state.player;
-    skyDome.position.set(p.x, 0, p.z);
-    sun.position.set(p.x + 28, 44, p.z + 22);
-    sun.target.position.set(p.x, 0, p.z);
+    gfx.updateSkyAndSun(p.x, p.z, sim.state.elapsedSec);
 
     snowChunks.update(p.x, p.z);
+    valleyEnv.update(Math.max(0, worldDt), sim.state.elapsedSec, p.x, p.y, p.z);
     hearthView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
-    snowballView.update(Math.max(0, worldDt), sim.state.elapsedSec);
+    snowballView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
     contraptionView.update(Math.max(0, worldDt), sim.state.elapsedSec);
     treasureView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
     foliageView.update(Math.max(0, worldDt), sim.state.elapsedSec);
@@ -1813,13 +1744,9 @@ export async function bootGame(canvas) {
       sfx.updateRollingLoop(0, 0.45, 0, false);
     }
 
-    const { bobX, bobY } = sim.playerCtrl.syncCamera(camera, dt);
-    hammerView.update(dt, sim.state.elapsedSec, {
-      bobX,
-      bobY,
-      isHolding: Boolean(p.heldSnowballId),
-      hammerLevel: sim.state.upgrades.hammerPower || 0,
-    });
+    sim.playerCtrl.syncCamera(camera, dt);
+    const moveSpd = Math.hypot(p.vx || 0, p.vz || 0);
+    hammerView.update(dt, sim.state.elapsedSec, moveSpd, Boolean(p.heldSnowballId), p.yaw, p.pitch);
 
     // 파티클 업데이트
     const pDt = Math.min(dt, Math.max(0, worldDt) + (dt - Math.min(dt, worldDt)) * 0.2);
@@ -1880,7 +1807,7 @@ export async function bootGame(canvas) {
       }
     }
 
-    renderer.render(scene, camera);
+    gfx.render();
     hud.update(sim, dt);
     if (upgradeShop.isOpen) upgradeShop.render();
   }
@@ -1919,7 +1846,7 @@ export async function bootGame(canvas) {
         menu.setSaveTimestamp('자동 저장');
       }
     } else {
-      renderer.render(scene, camera);
+      gfx.render();
     }
 
     requestAnimationFrame(animate);
@@ -1932,11 +1859,13 @@ export async function bootGame(canvas) {
 
   const api = {
     sim,
+    gfx,
     hud,
     upgradeShop,
     menu,
     sfx,
     snowChunks,
+    valleyEnv,
     contraptionView,
     treasureView,
     foliageView,
@@ -1952,6 +1881,8 @@ export async function bootGame(canvas) {
       contraptions: sim.contraptions.items.length,
       unlockedTreasures: sim.treasures.getUnlockedCounts().total,
       activeChunks: snowChunks.stats.active,
+      hasIBL: Boolean(scene.environment),
+      hasBloom: Boolean(gfx.bloomPass),
     }),
   };
   window.__SNOWBOUND__ = api;

@@ -9,12 +9,10 @@ const SETTINGS_KEY = 'snowbound_hearth_settings_v1';
 const ONBOARDING_KEY = 'snowbound_hearth_onboarding_v1';
 
 export const ONBOARDING_STEPS = Object.freeze([
-  { id: 'summon', key: 'F', label: '눈덩이 생성' },
-  { id: 'roll', key: '좌홀드', label: '굴리기' },
-  { id: 'strike', key: '좌클릭', label: '망치 치기' },
-  { id: 'slam', key: '우클릭', label: '내려찍기' },
-  { id: 'build', key: '1~4', label: '장치 설치' },
-  { id: 'shop', key: 'Tab', label: '강화소' },
+  { id: 'summon', key: 'F', label: '생성' },
+  { id: 'strike', key: 'LMB', label: '굴리기·타격' },
+  { id: 'slam', key: 'RMB', label: '폭발' },
+  { id: 'shop', key: 'Tab', label: '강화' },
 ]);
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -241,8 +239,10 @@ export class GameMenuUI {
   }
 
   completeOnboarding(stepId) {
-    if (!this.onboarding.markDone(stepId)) return;
-    const chip = this.hintsRoot?.querySelector(`.hint-chip[data-hint="${stepId}"]`);
+    const normalized = stepId === 'roll' ? 'strike' : stepId;
+    if (!ONBOARDING_STEPS.some((s) => s.id === normalized)) return;
+    if (!this.onboarding.markDone(normalized)) return;
+    const chip = this.hintsRoot?.querySelector(`.hint-chip[data-hint="${normalized}"]`);
     if (chip) {
       chip.classList.add('is-done');
       setTimeout(() => {

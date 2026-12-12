@@ -1,12 +1,12 @@
 /**
- * SNOWBOUND HEARTH — Phase 4 Common Thawed Ground Foliage (Moss -> Grass Tufts -> Wildflowers)
+ * SNOWBOUND HEARTH — Hand-Painted Thawed Ground Flora & Pebbles (InstancedMesh Pop-Up)
  *
- * - 눈이 녹아 드러난 바닥(snowDepth <= 0.05)에 작은 풀 패치와 다채로운 코믹 야생화가 서서히 피어오름
- * - InstancedMesh 2드로우콜(풀 1 + 야생화 1)로 50FPS+ 성능 예산 유지
+ * - 눈이 완전히 녹은(meltFactor > 0.85) 지점에 다엽 풀 덤불 + 자연 자갈 + 잔잔한 고산 들꽃이 톡톡 자라남
+ * - InstancedMesh 3드로우콜로 50FPS+ 성능 유지
  */
 
-import { getGroundElevation } from '../config.js?v=54';
-import { getToonGradientMap } from '../art/toonStyle.js?v=54';
+import { getInitialSnowDepthAt } from '../data/balance.js?v=55';
+import { getGroundElevation } from '../config.js?v=55';
 
 function hash2D(ix, iz, salt = 0) {
   let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(salt, 1442695041);
@@ -15,8 +15,71 @@ function hash2D(ix, iz, salt = 0) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
-const FLOWER_COLORS = [0xffe042, 0xff6b4a, 0x6ef2ff, 0xfff8e6, 0xff8fe3];
-const GRASS_COLORS = [0x3ca852, 0x52c45e, 0x2f8f4b, 0x76d45e];
+const GRASS_COLORS = [0x4c7034, 0x5c7f3d, 0x3e5e2b, 0x6c8d45];
+const PEBBLE_COLORS = [0x6e6860, 0x5b554e, 0x7c7469, 0x4f4b46];
+const BLOSSOM_COLORS = [0xe8d9aa, 0xdfb454, 0xd8a88c, 0xb8a3c9];
+
+/** 5갈래 방사형 풀 덤불 버퍼 지오메트리 생성 (단순 원뿔 탈피) */
+function createGrassTuftGeometry(THREE) {
+  const positions = [];
+  const normals = [];
+  const blades = 5;
+
+  for (let i = 0; i < blades; i++) {
+    const a = (i / blades) * Math.PI * 2 + (i % 2) * 0.28;
+    const lean = 0.14 + (i % 3) * 0.04;
+    const h = 0.24 + (i % 3) * 0.065;
+    const halfW = 0.036;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const px = -sa * halfW;
+    const pz = ca * halfW;
+
+    const tipX = ca * lean;
+    const tipZ = sa * lean;
+    const midX = ca * lean * 0.42;
+    const midZ = sa * lean * 0.42;
+    const midY = h * 0.54;
+
+    const bx = ca * 0.035;
+    const bz = sa * 0.035;
+
+    // 하단 사각형 (삼각형 2개) + 상단 뾰족 끝 (삼각형 1개)
+    const p0 = [bx - px, 0, bz - pz];
+    const p1 = [bx + px, 0, bz + pz];
+    const p2 = [midX + px * 0.65, midY, midZ + pz * 0.65];
+    const p3 = [midX - px * 0.65, midY, midZ - pz * 0.65];
+    const p4 = [tipX, h, tipZ];
+
+    const pushTri = (vA, vB, vC) => {
+      positions.push(...vA, ...vB, ...vC);
+      // 부드러운 위쪽 기울기 노멀
+      normals.push(ca * 0.35, 0.92, sa * 0.35, ca * 0.35, 0.92, sa * 0.35, ca * 0.35, 0.92, sa * 0.35);
+    };
+    pushTri(p0, p1, p2);
+    pushTri(p0, p2, p3);
+    pushTri(p3, p2, p4);
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  return geom;
+}
+
+/** 납작하게 다듬어진 자연 자갈 지오메트리 */
+function createPebbleGeometry(THREE) {
+  const geom = new THREE.DodecahedronGeometry(0.11, 0);
+  const pos = geom.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    pos.setXYZ(i, x * 1.18, y * 0.56 + 0.04, z * 0.92);
+  }
+  geom.computeVertexNormals();
+  return geom;
+}
 
 export class ThawFoliageView {
   constructor(THREE, scene, sim) {
@@ -24,30 +87,45 @@ export class ThawFoliageView {
     this.scene = scene;
     this.sim = sim;
 
-    this.maxGrass = 720;
-    this.maxFlowers = 240;
-    this.qualityScale = 1.0; // low=0.4, medium=0.75, high=1.0
+    this.maxGrass = 640;
+    this.maxPebbles = 420;
+    this.maxFlowers = 180;
+    this.qualityScale = 1.0;
 
-    const grad = getToonGradientMap(THREE);
-
-    // 1) 작은 풀 패치 지오메트리 (3날 뾰족 원뿔 다발 -> 단일 InstancedMesh)
-    const grassGeom = new THREE.ConeGeometry(0.11, 0.34, 4);
-    grassGeom.translate(0, 0.16, 0);
-    const grassMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: grad });
+    // 1) 다엽 풀 덤불 (InstancedMesh)
+    const grassGeom = createGrassTuftGeometry(THREE);
+    const grassMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.85,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
     this.grassMesh = new THREE.InstancedMesh(grassGeom, grassMat, this.maxGrass);
     this.grassMesh.frustumCulled = false;
     this.grassMesh.count = 0;
     this.grassMesh.receiveShadow = true;
     this.scene.add(this.grassMesh);
 
-    // 2) 야생화 꽃봉오리 지오메트리 (다각형 꽃 송이 -> 단일 InstancedMesh)
-    const flowerGeom = new THREE.DodecahedronGeometry(0.085, 0);
-    flowerGeom.translate(0, 0.32, 0);
-    const flowerMat = new THREE.MeshToonMaterial({
+    // 2) 해빙 대지 자갈 (InstancedMesh)
+    const pebbleGeom = createPebbleGeometry(THREE);
+    const pebbleMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      gradientMap: grad,
-      emissive: 0x221808,
-      emissiveIntensity: 0.35,
+      roughness: 0.82,
+      metalness: 0.05,
+    });
+    this.pebbleMesh = new THREE.InstancedMesh(pebbleGeom, pebbleMat, this.maxPebbles);
+    this.pebbleMesh.frustumCulled = false;
+    this.pebbleMesh.count = 0;
+    this.pebbleMesh.receiveShadow = true;
+    this.scene.add(this.pebbleMesh);
+
+    // 3) 잔잔한 고산 야생화 꽃송이 (InstancedMesh)
+    const flowerGeom = new THREE.IcosahedronGeometry(0.052, 0);
+    flowerGeom.translate(0, 0.25, 0);
+    const flowerMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.72,
+      metalness: 0.0,
     });
     this.flowerMesh = new THREE.InstancedMesh(flowerGeom, flowerMat, this.maxFlowers);
     this.flowerMesh.frustumCulled = false;
@@ -60,8 +138,8 @@ export class ThawFoliageView {
     this._lastPz = Infinity;
     this._lastMelted = -1;
     this._refreshAccum = 0;
-    this._activeItems = []; // { x, y, z, rotY, scale, isFlower, colorHex, birthTime }
-    this._cellBirth = new Map(); // "ix,iz" -> elapsedSec (서서히 피어나는 성장 애니메이션용)
+    this._activeItems = [];
+    this._cellBirth = new Map();
   }
 
   setQuality(quality = 'high') {
@@ -73,6 +151,7 @@ export class ThawFoliageView {
     this._cellBirth.clear();
     this._activeItems.length = 0;
     this.grassMesh.count = 0;
+    this.pebbleMesh.count = 0;
     this.flowerMesh.count = 0;
     this._lastMelted = -1;
   }
@@ -80,26 +159,37 @@ export class ThawFoliageView {
   _rebuildNearPlayer(elapsedSec) {
     const p = this.sim.state.player;
     const grid = this.sim.snowGrid;
-    const scanR = 26;
+    const scanR = 28;
     const cix = Math.round(p.x);
     const ciz = Math.round(p.z);
     const gCap = Math.floor(this.maxGrass * this.qualityScale);
+    const pCap = Math.floor(this.maxPebbles * this.qualityScale);
     const fCap = Math.floor(this.maxFlowers * this.qualityScale);
 
     this._activeItems.length = 0;
     let gCount = 0;
+    let pCount = 0;
     let fCount = 0;
 
     for (let dz = -scanR; dz <= scanR; dz++) {
+      const iz = ciz + dz;
       for (let dx = -scanR; dx <= scanR; dx++) {
         if (dx * dx + dz * dz > scanR * scanR) continue;
         const ix = cix + dx;
-        const iz = ciz + dz;
-        // 화로 기단 바로 아래 제외
-        if (ix * ix + iz * iz < 3.6) continue;
+        if (ix * ix + iz * iz < 4) continue; // 중앙 화로 내부 제외
 
-        const d = grid.depthAt(ix, iz);
-        if (d > 0.06) continue;
+        const snowD = grid.getDepthAtWorld(ix, iz);
+        const initD = Math.max(0.85, getInitialSnowDepthAt(ix, iz));
+        const meltFactor = 1.0 - snowD / (initD * 0.94);
+        if (meltFactor < 0.72) continue;
+
+        const r0 = hash2D(ix, iz, 1);
+        const ox = (hash2D(ix, iz, 2) - 0.5) * 0.8;
+        const oz = (hash2D(ix, iz, 3) - 0.5) * 0.8;
+        const wx = ix + ox;
+        const wz = iz + oz;
+        // 해빙 음각 단차(-0.16m) 반영하여 지면에 정확히 밀착
+        const wy = getGroundElevation(wx, wz) - 0.16 * Math.min(1, (meltFactor - 0.4) / 0.48);
 
         const key = `${ix},${iz}`;
         let birth = this._cellBirth.get(key);
@@ -108,51 +198,68 @@ export class ThawFoliageView {
           this._cellBirth.set(key, birth);
         }
 
-        // 결정론적 해시로 셀당 풀 1~2포기 + 일정 확률로 야생화 배치
-        const r0 = hash2D(ix, iz, 1);
-        if (r0 < 0.28) continue;
+        // 자갈 팝업 (meltFactor > 0.72)
+        if (r0 < 0.24 && pCount < pCap) {
+          this._activeItems.push({
+            kind: 'pebble',
+            x: wx,
+            y: wy,
+            z: wz,
+            rotY: hash2D(ix, iz, 4) * Math.PI * 2,
+            scale: 0.65 + hash2D(ix, iz, 5) * 0.95,
+            colorHex: PEBBLE_COLORS[Math.floor(hash2D(ix, iz, 6) * PEBBLE_COLORS.length)],
+            birthTime: birth,
+          });
+          pCount++;
+          continue;
+        }
 
-        const subCount = r0 > 0.72 ? 2 : 1;
-        for (let k = 0; k < subCount; k++) {
-          if (gCount >= gCap) break;
-          const ox = (hash2D(ix, iz, 11 + k * 5) - 0.5) * 0.86;
-          const oz = (hash2D(ix, iz, 23 + k * 5) - 0.5) * 0.86;
-          const wx = ix + ox;
-          const wz = iz + oz;
-          const wy = getGroundElevation(wx, wz);
-          const rotY = hash2D(ix, iz, 37 + k * 5) * Math.PI * 2;
-          const baseScale = 0.72 + hash2D(ix, iz, 53 + k * 5) * 0.68;
-          const gColor = GRASS_COLORS[Math.floor(hash2D(ix, iz, 71 + k * 5) * GRASS_COLORS.length)];
-          this._activeItems.push({ x: wx, y: wy, z: wz, rotY, baseScale, isFlower: false, colorHex: gColor, birth });
-          gCount++;
+        // 완전히 녹은 지점(meltFactor > 0.85): 풀 덤불 + 고산 들꽃 팝업
+        if (meltFactor <= 0.85 || r0 > 0.62) continue;
+        if (gCount >= gCap) continue;
 
-          if (k === 0 && fCount < fCap && hash2D(ix, iz, 97) > 0.62) {
-            const fColor = FLOWER_COLORS[Math.floor(hash2D(ix, iz, 109) * FLOWER_COLORS.length)];
-            this._activeItems.push({
-              x: wx,
-              y: wy,
-              z: wz,
-              rotY: rotY + 0.5,
-              baseScale: baseScale * 0.95,
-              isFlower: true,
-              colorHex: fColor,
-              birth: birth + 0.35,
-            });
-            fCount++;
-          }
+        const scale = 0.78 + hash2D(ix, iz, 7) * 0.75;
+        const rotY = hash2D(ix, iz, 8) * Math.PI * 2;
+        this._activeItems.push({
+          kind: 'grass',
+          x: wx,
+          y: wy,
+          z: wz,
+          rotY,
+          scale,
+          colorHex: GRASS_COLORS[Math.floor(hash2D(ix, iz, 9) * GRASS_COLORS.length)],
+          birthTime: birth,
+        });
+        gCount++;
+
+        if (hash2D(ix, iz, 10) < 0.22 && fCount < fCap) {
+          this._activeItems.push({
+            kind: 'flower',
+            x: wx + (hash2D(ix, iz, 11) - 0.5) * 0.14,
+            y: wy,
+            z: wz + (hash2D(ix, iz, 12) - 0.5) * 0.14,
+            rotY,
+            scale: scale * 0.92,
+            colorHex: BLOSSOM_COLORS[Math.floor(hash2D(ix, iz, 13) * BLOSSOM_COLORS.length)],
+            birthTime: birth + 0.18,
+          });
+          fCount++;
         }
       }
     }
+
+    if (this._cellBirth.size > 4000) this._cellBirth.clear();
   }
 
   update(dt, elapsedSec) {
     const p = this.sim.state.player;
-    const melted = this.sim.state.world.meltedAreaM2;
+    const melted = this.sim.snowGrid.meltedAreaM2;
     this._refreshAccum += dt;
 
-    const moved = Math.hypot(p.x - this._lastPx, p.z - this._lastPz);
-    const meltedChanged = Math.abs(melted - this._lastMelted) > 0.4;
-    if ((moved > 3.2 || meltedChanged) && this._refreshAccum >= 0.22) {
+    const moved = Math.hypot(p.x - this._lastPx, p.z - this._lastPz) > 3.2;
+    const meltedChanged = Math.abs(melted - this._lastMelted) > 1.2;
+
+    if (moved || (meltedChanged && this._refreshAccum >= 0.25) || this._lastMelted < 0) {
       this._refreshAccum = 0;
       this._lastPx = p.x;
       this._lastPz = p.z;
@@ -161,42 +268,47 @@ export class ThawFoliageView {
     }
 
     let gi = 0;
+    let pi = 0;
     let fi = 0;
-    const dummy = this._dummy;
-    const col = this._color;
-
     for (let i = 0; i < this._activeItems.length; i++) {
       const it = this._activeItems[i];
-      // 해빙 후 0 -> 1로 서서히 피어오르는 탄성 성장 곡선
-      const age = Math.max(0, elapsedSec - it.birth);
-      const grow = Math.min(1, age / 1.15);
-      const eased = grow < 1 ? 1 - Math.pow(1 - grow, 3) : 1;
-      const sway = Math.sin(elapsedSec * 2.4 + it.x * 0.7 + it.z * 0.5) * 0.09;
+      const age = Math.max(0, elapsedSec - it.birthTime);
+      const t = Math.min(1, age / 0.55);
+      // 톡톡 자라나는 탄성 팝업 곡선
+      const pop = t < 1 ? 1 - Math.pow(1 - t, 3) + Math.sin(t * Math.PI) * 0.14 : 1;
+      const sway = it.kind === 'pebble' ? 0 : Math.sin(elapsedSec * 2.1 + it.x * 0.8 + it.z * 0.6) * 0.065;
 
-      dummy.position.set(it.x, it.y, it.z);
-      dummy.rotation.set(sway, it.rotY, sway * 0.6);
-      dummy.scale.setScalar(Math.max(0.001, it.baseScale * eased));
-      dummy.updateMatrix();
-      col.setHex(it.colorHex);
+      this._dummy.position.set(it.x, it.y, it.z);
+      this._dummy.rotation.set(sway, it.rotY, sway * 0.6);
+      this._dummy.scale.set(it.scale * pop, it.scale * pop, it.scale * pop);
+      this._dummy.updateMatrix();
+      this._color.setHex(it.colorHex);
 
-      if (it.isFlower) {
-        if (fi < this.maxFlowers) {
-          this.flowerMesh.setMatrixAt(fi, dummy.matrix);
-          this.flowerMesh.setColorAt(fi, col);
-          fi++;
-        }
-      } else if (gi < this.maxGrass) {
-        this.grassMesh.setMatrixAt(gi, dummy.matrix);
-        this.grassMesh.setColorAt(gi, col);
+      if (it.kind === 'grass') {
+        this.grassMesh.setMatrixAt(gi, this._dummy.matrix);
+        this.grassMesh.setColorAt(gi, this._color);
         gi++;
+      } else if (it.kind === 'pebble') {
+        this.pebbleMesh.setMatrixAt(pi, this._dummy.matrix);
+        this.pebbleMesh.setColorAt(pi, this._color);
+        pi++;
+      } else {
+        this.flowerMesh.setMatrixAt(fi, this._dummy.matrix);
+        this.flowerMesh.setColorAt(fi, this._color);
+        fi++;
       }
     }
 
     this.grassMesh.count = gi;
+    this.pebbleMesh.count = pi;
     this.flowerMesh.count = fi;
     if (gi > 0) {
       this.grassMesh.instanceMatrix.needsUpdate = true;
       if (this.grassMesh.instanceColor) this.grassMesh.instanceColor.needsUpdate = true;
+    }
+    if (pi > 0) {
+      this.pebbleMesh.instanceMatrix.needsUpdate = true;
+      if (this.pebbleMesh.instanceColor) this.pebbleMesh.instanceColor.needsUpdate = true;
     }
     if (fi > 0) {
       this.flowerMesh.instanceMatrix.needsUpdate = true;

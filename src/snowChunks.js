@@ -1,26 +1,236 @@
 /**
- * SNOWBOUND HEARTH — 설원 청크 메쉬 스트리밍 (렌더 전용)
+ * SNOWBOUND HEARTH — 10,000,000 m² 희소 청크 설원 스트리밍 + 4단계 해빙 지면 셰이더
  *
- * - 플레이어 반경 viewRadiusM(200m) 안의 32m 청크만 메쉬 풀에서 꺼내 그리고, 벗어나면 풀로 반환.
- * - 0~80m는 1m 간격 고해상도(스무딩된 둥근 눈벽 + 그림자), 80~200m는 4m 간격 저해상도.
- *   LOD 이음매 틈은 청크 가장자리 치마(skirt)로 가리고, 그 너머는 장면의 FogExp2가 마감.
- * - 해빙으로 바뀐 청크(field.dirtyChunks)는 프레임당 chunkRebuildsPerFrame개까지만 다시 만듦.
- * - 녹은 땅은 이 메쉬가 직접 흙색으로 칠해짐 (따로 흙 평면을 깔지 않아 월드 크기와 무관).
+ * - 보존된 Sparse Chunk 엔진(0~80m NEAR 1m, 80~200m MID 4m, 치마 skirt, dirtyChunks 점진 리빌드) 100% 유지
+ * - 각 정점에 해빙 진행도 aMelt (0.0=완전 눈 ~ 1.0=완전 해빙) 속성 전달 + 0.12~0.18m 음각 해빙 단차
+ * - MeshStandardMaterial.onBeforeCompile 기반 4단계 자연스러운 재질 전환:
+ *   1) 0.00~0.25 깊은 설원: 절차적 눈 요철 노멀 + 시야각 스파클 하이라이트 + 청량한 푸른 그림자(#E8F2FA)
+ *   2) 0.25~0.50 녹는 가장자리 림: 파인 음영 AO + 젖은 얼음/슬러시 경계(#A7BACB, roughness 0.25)
+ *   3) 0.50~0.80 축축한 흙 & 자갈: 페인티드 어두운 젖은 흙(#4E3B2B) + 자갈 노이즈 + 물기 반사(roughness 0.35)
+ *   4) 0.80~1.00 해동된 대지: 따뜻한 갈색 흙(#6B5038) + 자연스럽게 블렌딩되는 초록 이끼 패치(#5C7A3D)
  */
 
 import * as THREE from 'three';
-import { BALANCE } from './data/balance.js?v=54';
-import { PALETTE, getGroundElevation } from './config.js?v=54';
+import { BALANCE, getInitialSnowDepthAt } from './data/balance.js?v=55';
+import { getGroundElevation } from './config.js?v=55';
 
 const NEAR = 0;
 const MID = 1;
 
 function smoothstep(e0, e1, x) {
-  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-6, e1 - e0)));
   return t * t * (3 - 2 * t);
 }
 
-/** 고정 크기 격자 + 네 변 치마 인덱스 (청크 로컬 좌표 0..size) */
+/**
+ * 4단계 해빙 설원 지면 커스텀 PBR 머티리얼 생성 (MeshStandardMaterial + onBeforeCompile)
+ * - Bloom 임계값(0.85) 이하의 물리적 눈 알베도로 눈부심 방지
+ * - PCFSoftShadowMap, RoomEnvironment IBL, 동적 용암 PointLight, FogExp2 전부 자동 연동
+ */
+export function createSteampunkSnowMaterial(threeLib = THREE) {
+  const mat = new threeLib.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.78,
+    metalness: 0.02,
+  });
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSunDir = { value: new threeLib.Vector3(38, 26, 28).normalize() };
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `
+        #include <common>
+        attribute float aMelt;
+        varying float vMelt;
+        varying vec3 vTerrainWorldPos;
+        varying vec3 vTerrainWorldNorm;
+        `
+      )
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `
+        #include <begin_vertex>
+        vMelt = aMelt;
+        vec4 tWp = modelMatrix * vec4(transformed, 1.0);
+        vTerrainWorldPos = tWp.xyz;
+        vTerrainWorldNorm = normalize(mat3(modelMatrix) * objectNormal);
+        `
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `
+        #include <common>
+        uniform vec3 uSunDir;
+        varying float vMelt;
+        varying vec3 vTerrainWorldPos;
+        varying vec3 vTerrainWorldNorm;
+
+        float stHash21(vec2 p) {
+          p = fract(p * vec2(234.34, 435.345));
+          p += dot(p, p + 34.23);
+          return fract(p.x * p.y);
+        }
+
+        float stNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(stHash21(i), stHash21(i + vec2(1.0, 0.0)), u.x),
+            mix(stHash21(i + vec2(0.0, 1.0)), stHash21(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
+        float stFbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 3; i++) {
+            v += a * stNoise(p);
+            p = p * 2.07 + vec2(13.7, 29.3);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        // 자갈/돌멩이 보로노이 셀 거리 (젖은 흙 단계에서 흩뿌려진 자갈 디테일 생성)
+        vec2 stPebbleCell(vec2 p) {
+          vec2 n = floor(p);
+          vec2 f = fract(p);
+          float md = 8.0;
+          float id = 0.0;
+          for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+              vec2 g = vec2(float(i), float(j));
+              vec2 o = vec2(stHash21(n + g), stHash21(n + g + 19.7));
+              vec2 r = g + o * 0.82 - f;
+              float d = dot(r, r);
+              if (d < md) {
+                md = d;
+                id = stHash21(n + g + 41.3);
+              }
+            }
+          }
+          return vec2(sqrt(md), id);
+        }
+        `
+      )
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `
+        #include <color_fragment>
+        vec2 wp = vTerrainWorldPos.xz;
+        float m = clamp(vMelt, 0.0, 1.0);
+
+        // 다중 스케일 회화적 월드 노이즈 (청크 경계 이음매 0%)
+        float nDrift = stFbm(wp * 0.14);
+        float nFine = stNoise(wp * 1.45);
+        float nMicro = stNoise(wp * 4.8 + vec2(3.1, -5.7));
+        float nMoss = stFbm(wp * 0.22 + vec2(7.3, -4.1));
+        vec2 peb = stPebbleCell(wp * 4.2 + vec2(nFine - 0.5, nMicro - 0.5) * 0.85);
+        float pebbleMask = (1.0 - smoothstep(0.08, 0.22, peb.x + (nMicro - 0.5) * 0.08)) * step(0.56, peb.y);
+
+        // 4단계 경계에도 미세한 회화적 노이즈를 섞어 직선/동심원 기계적 느낌 제거
+        float mOrg = clamp(m + (nFine - 0.5) * 0.075 * smoothstep(0.04, 0.2, m) * (1.0 - smoothstep(0.86, 0.99, m)), 0.0, 1.0);
+
+        // 1) 깊은 설원 (0.00 ~ 0.25): 주광(2.1)+반구광(0.85)+IBL(0.65) 하에서도 선형 휘도 0.62~0.74로 Bloom(0.85) 완벽 차단
+        // ACESFilmic(1.12) 후에는 청량한 겨울 오후 설원(#E8F2FA) + 푸른 그림자로 표현됨
+        vec3 snowLight = vec3(0.32, 0.37, 0.43);
+        vec3 snowCool = vec3(0.20, 0.27, 0.37);
+        float slopeShade = clamp(1.0 - vTerrainWorldNorm.y, 0.0, 1.0);
+        vec3 colSnow = mix(snowLight, snowCool, clamp(nDrift * 0.48 + slopeShade * 1.45, 0.0, 1.0));
+
+        // 시야각 기반 미세 눈 스파클 하이라이트 (2cm 미세 눈 결정 반짝임 — 사각 패치 없음)
+        vec3 viewDirW = normalize(cameraPosition - vTerrainWorldPos);
+        vec2 sparkGrid = floor(wp * 42.0);
+        float sparkSeed = stHash21(sparkGrid);
+        vec3 sparkRandN = normalize(vec3(
+          stHash21(sparkGrid + 3.1) - 0.5,
+          1.35,
+          stHash21(sparkGrid + 11.7) - 0.5
+        ));
+        vec3 halfV = normalize(uSunDir + viewDirW);
+        float glint = pow(max(0.0, dot(sparkRandN, halfV)), 56.0) * step(0.86, sparkSeed);
+        float distFade = 1.0 - smoothstep(10.0, 34.0, length(cameraPosition - vTerrainWorldPos));
+        float snowOnly = 1.0 - smoothstep(0.18, 0.34, mOrg);
+        colSnow += vec3(0.26, 0.30, 0.36) * glint * distFade * snowOnly;
+
+        // 2) 녹아내리는 가장자리 림 (0.25 ~ 0.50): 패인 음영 AO + 젖은 얼음/슬러시(#A7BACB)
+        vec3 colSlush = mix(vec3(0.15, 0.21, 0.28), vec3(0.24, 0.31, 0.39), nFine);
+        float rimBand = smoothstep(0.18, 0.38, mOrg) * (1.0 - smoothstep(0.42, 0.60, mOrg));
+        float rimAO = 1.0 - 0.30 * rimBand;
+
+        // 3) 축축한 흙 & 자갈 (0.50 ~ 0.80): 페인티드 젖은 흙(#4E3B2B) + 불규칙한 미세 자갈
+        vec3 colWetSoil = mix(vec3(0.062, 0.040, 0.024), vec3(0.125, 0.082, 0.048), nFine * 0.55 + nDrift * 0.30 + nMicro * 0.15);
+        vec3 colPebble = mix(vec3(0.14, 0.13, 0.12), vec3(0.25, 0.23, 0.20), peb.y);
+        colWetSoil = mix(colWetSoil, colPebble, pebbleMask * 0.58);
+
+        // 4) 해동된 대지 (0.80 ~ 1.00): 따뜻한 갈색 흙(#6B5038) + 자연스럽게 번지는 초록 이끼 패치(#5C7A3D)
+        vec3 colWarmSoil = mix(vec3(0.13, 0.085, 0.048), vec3(0.21, 0.14, 0.080), nFine * 0.50 + nDrift * 0.35 + nMicro * 0.15);
+        float mossPatch = smoothstep(0.30, 0.66, nMoss * 0.72 + nFine * 0.28);
+        colWarmSoil = mix(colWarmSoil, colPebble * 1.1, pebbleMask * 0.35 * (1.0 - mossPatch));
+        vec3 colMoss = mix(vec3(0.072, 0.145, 0.040), vec3(0.165, 0.275, 0.078), nFine * 0.65 + nMicro * 0.35);
+        vec3 colThawed = mix(colWarmSoil, colMoss, mossPatch * 0.90);
+
+        // 4단계 매끄러운 연속 블렌딩
+        vec3 terrainCol = colSnow;
+        terrainCol = mix(terrainCol, colSlush, smoothstep(0.20, 0.36, mOrg));
+        terrainCol = mix(terrainCol, colWetSoil, smoothstep(0.44, 0.60, mOrg));
+        terrainCol = mix(terrainCol, colThawed, smoothstep(0.74, 0.90, mOrg));
+        terrainCol *= rimAO;
+
+        diffuseColor.rgb = terrainCol;
+        `
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        /* glsl */ `
+        #include <roughnessmap_fragment>
+        // 단계별 물리 거칠기 전환: 눈(0.80) -> 젖은 슬러시(0.25) -> 축축한 흙(0.35) -> 해동된 이끼/흙(0.74)
+        float rSnow = 0.80;
+        float rSlush = 0.25;
+        float rWet = 0.35;
+        float rThaw = mix(0.70, 0.84, mossPatch);
+        float dynRough = rSnow;
+        dynRough = mix(dynRough, rSlush, smoothstep(0.20, 0.36, mOrg));
+        dynRough = mix(dynRough, rWet, smoothstep(0.44, 0.60, mOrg));
+        dynRough = mix(dynRough, rThaw, smoothstep(0.74, 0.90, mOrg));
+        roughnessFactor = clamp(dynRough, 0.18, 0.95);
+        `
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `
+        #include <normal_fragment_maps>
+        // 절차적 미세 요철(눈 언덕 리플 / 회화적 흙·이끼 질감)을 프래그먼트 노멀에 부드럽게 주입
+        float soilRelief = stFbm(wp * 1.35) * 0.62 + nMicro * 0.28 + pebbleMask * 0.14 * (1.0 - mossPatch);
+        float hBump = mix(
+          stFbm(wp * 0.42) * 0.55 + nFine * 0.18,
+          soilRelief,
+          smoothstep(0.40, 0.65, mOrg)
+        );
+        vec3 dPosX = dFdx(vViewPosition);
+        vec3 dPosY = dFdy(vViewPosition);
+        float dHx = dFdx(hBump);
+        float dHy = dFdy(hBump);
+        float bumpAmt = mix(0.20, 0.28, smoothstep(0.40, 0.70, mOrg)) * (1.0 - smoothstep(28.0, 88.0, length(vViewPosition)));
+        vec3 surfGrad = cross(normal, dPosY) * dHx + cross(dPosX, normal) * dHy;
+        float det = dot(dPosX, cross(normal, dPosY));
+        if (abs(det) > 1e-6) {
+          normal = normalize(normal - sign(det) * surfGrad * (bumpAmt / max(abs(det), 1e-4)));
+        }
+        `
+      );
+  };
+
+  return mat;
+}
+
+/** 고정 크기 격자 + 네 변 치마 인덱스 + aMelt 정점 속성 */
 function createChunkGeometry(segs, size) {
   const side = segs + 1;
   const gridCount = side * side;
@@ -34,7 +244,6 @@ function createChunkGeometry(segs, size) {
       pos[v + 2] = j * step;
     }
   }
-  // 치마: 변 순서 = 위(j=0), 아래(j=segs), 왼(i=0), 오른(i=segs)
   const edges = [
     (k) => k, (k) => segs * side + k, (k) => k * side, (k) => k * side + segs,
   ];
@@ -63,7 +272,6 @@ function createChunkGeometry(segs, size) {
       const t1 = at(k + 1);
       const b0 = gridCount + e * side + k;
       const b1 = b0 + 1;
-      // 양면이 보이도록 두 방향 모두
       index.push(t0, b0, t1, t1, b0, b1, t0, t1, b0, t1, b1, b0);
     }
   });
@@ -71,7 +279,7 @@ function createChunkGeometry(segs, size) {
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geom.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-  geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  geom.setAttribute('aMelt', new THREE.BufferAttribute(new Float32Array(count), 1));
   geom.setIndex(index);
   geom.boundingSphere = new THREE.Sphere();
   geom.userData = { segs, side, gridCount, edges };
@@ -87,31 +295,17 @@ export class SnowChunkStreamer {
     this.chunkSize = w.chunkSizeM;
     this.segs = [w.nearLodSegments, w.midLodSegments];
     this.pools = [[], []];
-    this.active = new Map(); // key -> { mesh, lod, cx, cz }
+    this.active = new Map();
     this.rebuildQueue = new Set();
     this.lastEval = { x: Infinity, z: Infinity };
     this.revision = -1;
     this.stats = { builds: 0, active: 0, pooled: 0 };
 
-    this.colors = {
-      sun: new THREE.Color(PALETTE.snowSun),
-      shadow: new THREE.Color(PALETTE.snowShadow),
-      wall: new THREE.Color(PALETTE.snowWallTint),
-      wet: new THREE.Color(PALETTE.snowWetEdge),
-      soilDark: new THREE.Color(PALETTE.thawedSoilDark),
-      soilMid: new THREE.Color(PALETTE.thawedSoilMid),
-      mossDark: new THREE.Color(PALETTE.thawedMossDark),
-      mossBright: new THREE.Color(PALETTE.thawedMossBright),
-    };
-    this._tmp = new THREE.Color();
-    this._soil = new THREE.Color();
-    this._moss = new THREE.Color();
-
-    // 빌드용 작업 버퍼 (고해상도 기준 최대 크기, 패딩 2칸)
     const maxSide = Math.max(...this.segs) + 5;
     this._raw = new Float32Array(maxSide * maxSide);
     this._smooth = new Float32Array(maxSide * maxSide);
     this._height = new Float32Array(maxSide * maxSide);
+    this._melt = new Float32Array(maxSide * maxSide);
   }
 
   _acquire(lod) {
@@ -133,7 +327,6 @@ export class SnowChunkStreamer {
     this.rebuildQueue.delete(entry.key);
     const pool = this.pools[entry.lod];
     if (pool.length >= BALANCE.world.maxPooledPerLod) {
-      // 쉬는 메쉬가 너무 많으면 GPU 버퍼까지 해제 (순간이동 등으로 한꺼번에 밀려날 때)
       this.scene.remove(entry.mesh);
       entry.mesh.geometry.dispose();
       return;
@@ -142,60 +335,55 @@ export class SnowChunkStreamer {
     pool.push(entry.mesh);
   }
 
-  /** 다음 프레임 전에 보이는 청크를 모두 다시 만듦 (세이브 불러오기·리셋) */
-  markAllDirty() {
-    for (const key of this.active.keys()) this.rebuildQueue.add(key);
-  }
-
-  _desiredLod(entry, dist) {
-    const { nearLodRadiusM, lodHysteresisM } = BALANCE.world;
-    if (!entry) return dist < nearLodRadiusM ? NEAR : MID;
-    if (entry.lod === NEAR) return dist < nearLodRadiusM + lodHysteresisM ? NEAR : MID;
-    return dist < nearLodRadiusM - lodHysteresisM ? NEAR : MID;
-  }
-
   _evaluate(vx, vz) {
-    const { viewRadiusM } = BALANCE.world;
-    const { field, chunkSize } = this;
-    const span = Math.ceil(viewRadiusM / chunkSize) + 1;
-    const pcx = Math.floor(vx / chunkSize);
-    const pcz = Math.floor(vz / chunkSize);
-    const keep = new Set();
-    for (let cz = Math.max(field.chunkMin, pcz - span); cz <= Math.min(field.chunkMax, pcz + span); cz++) {
-      for (let cx = Math.max(field.chunkMin, pcx - span); cx <= Math.min(field.chunkMax, pcx + span); cx++) {
-        const x0 = cx * chunkSize;
-        const z0 = cz * chunkSize;
-        const dist = Math.hypot(vx - Math.max(x0, Math.min(vx, x0 + chunkSize)), vz - Math.max(z0, Math.min(vz, z0 + chunkSize)));
-        if (dist > viewRadiusM) continue;
-        const key = field.key(cx, cz);
-        keep.add(key);
-        let entry = this.active.get(key);
-        const lod = this._desiredLod(entry, dist);
-        if (entry && entry.lod !== lod) {
-          this._release(entry);
-          entry = null;
-        }
-        if (!entry) {
-          entry = { key, cx, cz, lod, mesh: this._acquire(lod) };
-          entry.mesh.position.set(x0, 0, z0);
-          entry.mesh.updateMatrix();
-          this.active.set(key, entry);
-          this._build(entry);
-        }
+    const { chunkSize, active, rebuildQueue } = this;
+    const w = BALANCE.world;
+    const nearR = w.nearLodRadiusM;
+    const viewR = w.viewRadiusM;
+    const span = Math.ceil((viewR + chunkSize) / chunkSize);
+    const vcx = Math.floor(vx / chunkSize);
+    const vcz = Math.floor(vz / chunkSize);
+    const halfWorld = this.field.worldSize / 2;
+    const minC = Math.floor(-halfWorld / chunkSize);
+    const maxC = Math.floor((halfWorld - 0.001) / chunkSize);
+    const wanted = new Map();
+
+    for (let dz = -span; dz <= span; dz++) {
+      const cz = vcz + dz;
+      if (cz < minC || cz > maxC) continue;
+      for (let dx = -span; dx <= span; dx++) {
+        const cx = vcx + dx;
+        if (cx < minC || cx > maxC) continue;
+        const dist = Math.hypot((cx + 0.5) * chunkSize - vx, (cz + 0.5) * chunkSize - vz);
+        if (dist > viewR + chunkSize * 0.72) continue;
+        const lod = dist <= nearR ? NEAR : MID;
+        wanted.set(this.field.key(cx, cz), { cx, cz, lod });
       }
     }
-    for (const [key, entry] of this.active) {
-      if (keep.has(key)) continue;
-      this._release(entry);
-      this.active.delete(key);
+
+    for (const [key, entry] of active) {
+      const want = wanted.get(key);
+      if (!want || want.lod !== entry.lod) {
+        this._release(entry);
+        active.delete(key);
+      }
+    }
+    for (const [key, spec] of wanted) {
+      if (active.has(key)) continue;
+      const mesh = this._acquire(spec.lod);
+      mesh.position.set(spec.cx * chunkSize, 0, spec.cz * chunkSize);
+      mesh.updateMatrix();
+      const entry = { key, cx: spec.cx, cz: spec.cz, lod: spec.lod, mesh, builtAt: -Infinity };
+      active.set(key, entry);
+      rebuildQueue.add(key);
     }
   }
 
   update(vx, vz, budgetOverride) {
-    const { field } = this;
+    const field = this.field;
     if (field.revision !== this.revision) {
       this.revision = field.revision;
-      this.markAllDirty();
+      for (const key of this.active.keys()) this.rebuildQueue.add(key);
     }
     if (Math.hypot(vx - this.lastEval.x, vz - this.lastEval.z) > 2) {
       this.lastEval = { x: vx, z: vz };
@@ -206,7 +394,6 @@ export class SnowChunkStreamer {
     }
     field.dirtyChunks.clear();
 
-    // 녹고 있는 청크는 매 프레임 더러워지므로, 청크마다 chunkRebuildMinSec에 한 번만 다시 만듦
     let budget = budgetOverride ?? BALANCE.world.chunkRebuildsPerFrame;
     const now = performance.now();
     const minMs = budgetOverride === undefined ? BALANCE.world.chunkRebuildMinSec * 1000 : 0;
@@ -223,52 +410,50 @@ export class SnowChunkStreamer {
     this.stats.pooled = this.pools[NEAR].length + this.pools[MID].length;
   }
 
-  /** 공통 지면 해빙 비주얼: 축축한 흙 -> 이끼 -> 생기 있는 초록 패치로 자연스럽게 드러남 */
-  _soilColor(x, z, dSmooth = 0) {
-    const n1 = 0.5 + 0.5 * Math.sin(x * 0.42 + z * 0.36) * Math.cos(x * 0.28 - z * 0.48);
-    const n2 = 0.5 + 0.5 * Math.sin(x * 0.17 - z * 0.21 + 1.3);
-    this._soil.copy(this.colors.soilDark).lerp(this.colors.soilMid, n1);
-    // 눈 경계 바로 안쪽은 축축한 흙, 완전히 녹아 햇볕을 받은 중심부는 선명한 이끼·풀밭 패치
-    const dryFactor = 1 - smoothstep(0.0, 0.12, dSmooth);
-    const mossMask = smoothstep(0.32, 0.72, n2 * 0.65 + n1 * 0.35) * dryFactor;
-    if (mossMask > 0.01) {
-      this._moss.copy(this.colors.mossDark).lerp(this.colors.mossBright, n1);
-      this._soil.lerp(this._moss, mossMask * 0.85);
-    }
-    return this._soil;
+  markAllDirty() {
+    this.revision = -1;
   }
 
-  /** 깊이 -> 보이는 높이·색 (고채도 시안-화이트 툰 설원 & 흙->이끼 해빙) */
-  _shade(dRaw, dSmooth, x, z) {
-    const c = this.colors;
-    if (dRaw <= 0.01 && dSmooth <= 0.025) return { lift: 0, color: this._soilColor(x, z, dSmooth) };
-    const wallScale = 1.0 + 0.42 * smoothstep(0.45, 1.05, dSmooth);
-    const edgeDip = dSmooth < 0.16 ? (1 - dSmooth / 0.16) * -0.07 : 0;
-    const lift = dSmooth * wallScale + edgeDip;
-    const deepTintStart = BALANCE.zones[0].snowDepth * 1.15;
-    let color;
-    if (dSmooth < 0.22) color = this._tmp.copy(this._soilColor(x, z, dSmooth)).lerp(c.wet, smoothstep(0, 0.07, dSmooth)).lerp(c.sun, Math.min(1, dSmooth / 0.22));
-    else if (dSmooth < deepTintStart) color = this._tmp.copy(c.sun);
-    else color = this._tmp.copy(c.wall).lerp(c.shadow, Math.min(1, (dSmooth - deepTintStart) / 3.8) * 0.42);
-    return { lift, color };
+  /**
+   * 눈 깊이 -> 해빙 진행도(meltFactor: 0.0~1.0) 및 입체적 음각 높이 변위
+   * - meltFactor > 0.40 영역은 주변 눈보다 0.14~0.18m 낮게 파여 "눈을 깎아 길을 판" 입체감을 제공
+   */
+  _computeHeightAndMelt(dRaw, dSmooth, x, z) {
+    const initD = Math.max(0.85, getInitialSnowDepthAt(x, z));
+    let meltFactor;
+    if (dRaw <= 0.01 && dSmooth <= 0.025) {
+      meltFactor = 1.0;
+    } else {
+      meltFactor = Math.max(0, Math.min(1, 1.0 - dSmooth / (initD * 0.94)));
+      if (dRaw <= 0.02) meltFactor = Math.max(meltFactor, 0.86);
+    }
+
+    const wallScale = 1.0 + 0.36 * smoothstep(0.45, 1.1, dSmooth);
+    // 녹은 영역(meltFactor > 0.4)은 0.16m 살짝 낮게 파여 보이도록 음각 변위 + 눈벽 림 볼륨
+    const carveDip = -0.16 * smoothstep(0.40, 0.88, meltFactor);
+    const rimLip = 0.055 * smoothstep(0.14, 0.32, meltFactor) * (1.0 - smoothstep(0.32, 0.56, meltFactor));
+    const lift = dSmooth * wallScale + carveDip + rimLip;
+
+    return { lift, meltFactor };
   }
 
   _build(entry) {
     const { field, chunkSize } = this;
     const geom = entry.mesh.geometry;
     const { segs, side, gridCount, edges } = geom.userData;
-    const stepS = field.n / segs;           // 표본 간격 (1 또는 4)
+    const stepS = field.n / segs;
     const stepM = chunkSize / segs;
     const ix0 = entry.cx * field.n;
     const iz0 = entry.cz * field.n;
     const x0 = entry.cx * chunkSize;
     const z0 = entry.cz * chunkSize;
     const smoothOn = stepS === 1;
-    const pad = smoothOn ? 2 : 1;           // 스무딩 1칸 + 법선 1칸
+    const pad = smoothOn ? 2 : 1;
     const w = side + pad * 2;
     const raw = this._raw;
     const sm = this._smooth;
     const h = this._height;
+    const mArr = this._melt;
 
     for (let j = 0; j < w; j++) {
       for (let i = 0; i < w; i++) {
@@ -290,28 +475,27 @@ export class SnowChunkStreamer {
     }
 
     const pos = geom.attributes.position.array;
-    const col = geom.attributes.color.array;
+    const meltAttr = geom.attributes.aMelt.array;
     const nor = geom.attributes.normal.array;
     let minY = Infinity;
     let maxY = -Infinity;
 
-    // 높이: 격자 + 법선용 한 칸 둘레
     for (let j = inner; j < w - inner; j++) {
       for (let i = inner; i < w - inner; i++) {
         const k = j * w + i;
         const x = x0 + (i - pad) * stepM;
         const z = z0 + (j - pad) * stepM;
         const ground = getGroundElevation(x, z);
-        const { lift, color } = this._shade(raw[k], sm[k], x, z);
+        const { lift, meltFactor } = this._computeHeightAndMelt(raw[k], sm[k], x, z);
         h[k] = ground + lift;
+        mArr[k] = meltFactor;
+
         const gi = i - pad;
         const gj = j - pad;
         if (gi < 0 || gj < 0 || gi >= side || gj >= side) continue;
         const v = gj * side + gi;
         pos[v * 3 + 1] = h[k];
-        col[v * 3] = color.r;
-        col[v * 3 + 1] = color.g;
-        col[v * 3 + 2] = color.b;
+        meltAttr[v] = meltFactor;
         if (h[k] < minY) minY = h[k];
         if (h[k] > maxY) maxY = h[k];
       }
@@ -331,16 +515,15 @@ export class SnowChunkStreamer {
       }
     }
 
-    // 치마: 가장자리 정점을 아래로 내려 LOD 이음매 틈을 가림
     const skirt = BALANCE.world.skirtDepthM;
     edges.forEach((at, e) => {
       for (let k = 0; k < side; k++) {
-        const s = at(k) * 3;
-        const d = (gridCount + e * side + k) * 3;
+        const sIdx = at(k);
+        const dIdx = gridCount + e * side + k;
+        const s = sIdx * 3;
+        const d = dIdx * 3;
         pos[d + 1] = pos[s + 1] - skirt;
-        col[d] = col[s];
-        col[d + 1] = col[s + 1];
-        col[d + 2] = col[s + 2];
+        meltAttr[dIdx] = meltAttr[sIdx];
         nor[d] = nor[s];
         nor[d + 1] = nor[s + 1];
         nor[d + 2] = nor[s + 2];
@@ -348,7 +531,7 @@ export class SnowChunkStreamer {
     });
 
     geom.attributes.position.needsUpdate = true;
-    geom.attributes.color.needsUpdate = true;
+    geom.attributes.aMelt.needsUpdate = true;
     geom.attributes.normal.needsUpdate = true;
     const half = chunkSize * 0.5;
     const lowY = minY - skirt;

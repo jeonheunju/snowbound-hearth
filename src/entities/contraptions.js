@@ -32,10 +32,14 @@ import {
   getSnowballMaxRadius,
   isContraptionUnlocked,
   getMaxDispenserCount,
-} from '../data/balance.js?v=54';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=54';
-import { SNOWBALL_STATES } from './snowball.js?v=54';
-import { createToonMaterial, applyInkOutlines } from '../art/toonStyle.js?v=54';
+} from '../data/balance.js?v=55';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=55';
+import { SNOWBALL_STATES } from './snowball.js?v=55';
+import {
+  getSteampunkMaterials,
+  buildPressureGauge,
+  buildSnowDriftCap,
+} from '../art/steampunkMaterials.js?v=55';
 
 /**
  * 코스 장치 4종 시뮬레이션 관리자 (Node.js Headless QA / 브라우저 공용)
@@ -601,43 +605,22 @@ export class ContraptionManager {
   }
 }
 
-// ── 브라우저 Three.js 4종 코스 장치 프로시저럴 3D 메시 팩토리 & 뷰 ────────────
-
-const _sharedMats = new WeakMap();
-function getSharedContraptionMats(THREE) {
-  let m = _sharedMats.get(THREE);
-  if (m) return m;
-  const mk = (color) => {
-    const mat = createToonMaterial(THREE, color);
-    mat.userData.shared = true;
-    return mat;
-  };
-  m = {
-    ironMat: mk(0x304254),
-    darkIronMat: mk(0x1f2b38),
-    stoneMat: mk(PALETTE.hearthStone),
-    brassMat: mk(0xefb43a),
-    brassDoubleMat: (() => {
-      const mat = createToonMaterial(THREE, 0xefb43a, { side: THREE.DoubleSide });
-      mat.userData.shared = true;
-      return mat;
-    })(),
-    snowCapMat: mk(PALETTE.snowSun),
-  };
-  _sharedMats.set(THREE, m);
-  return m;
-}
+// ── 브라우저 Three.js 4종 코스 장치 손그림 스팀펑크 3D 메시 팩토리 & 뷰 ────
 
 /**
- * 로컬 +Z = 정면(진행/발사/배출 방향) 기준으로 4종 코스 장치의 3D 메시 생성.
- * 실제 배치 모델과 배치 모드 홀로그램 프리뷰가 동일한 실루엣을 공유한다.
+ * 로컬 +Z = 정면(진행/발사/배출 방향) 기준으로 4종 코스 장치의 스팀펑크 3D 메시 생성.
+ * 돌(Stone) + 주철(Cast Iron) + 낡은 황동(Brass) + 구리 파이프 + 압력 게이지 + 상단 적설 + 따뜻한 발광 통일.
  */
 export function buildContraptionModel(THREE, type, isPreview = false) {
   const group = new THREE.Group();
   const animRefs = { glowMats: [], barrel: null, wheel: null, ringMat: null };
 
-  const std = (color, opts = {}) =>
-    createToonMaterial(THREE, color, {
+  const pbr = isPreview ? null : getSteampunkMaterials(THREE);
+  const mkPrev = (color, opts = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: opts.roughness ?? 0.5,
+      metalness: opts.metalness ?? 0.35,
       emissive: opts.emissive ?? 0x000000,
       emissiveIntensity: opts.emissiveIntensity ?? 0,
       transparent: isPreview || Boolean(opts.transparent),
@@ -645,177 +628,257 @@ export function buildContraptionModel(THREE, type, isPreview = false) {
       side: opts.side ?? THREE.FrontSide,
     });
 
-  const shared = isPreview ? null : getSharedContraptionMats(THREE);
-  const ironMat = shared ? shared.ironMat : std(0x304254);
-  const darkIronMat = shared ? shared.darkIronMat : std(0x1f2b38);
-  const stoneMat = shared ? shared.stoneMat : std(PALETTE.hearthStone);
-  const brassMat = shared ? shared.brassMat : std(0xefb43a);
-  const markDetail = (...meshes) => {
-    for (const m of meshes) {
-      m.userData.noOutline = true;
-      m.userData.noShadow = true;
-    }
+  const ironMat = pbr ? pbr.castIron : mkPrev(0x2f3338);
+  const darkIronMat = pbr ? pbr.darkIron : mkPrev(0x22262b);
+  const stoneMat = pbr ? pbr.stone : mkPrev(0x5e666e);
+  const brassMat = pbr ? pbr.agedBrass : mkPrev(0xb88944);
+  const brassDoubleMat = pbr ? pbr.agedBrassDouble : mkPrev(0xb88944, { side: THREE.DoubleSide });
+  const copperMat = pbr ? pbr.copper : mkPrev(0xc46c3b);
+  const snowCapMat = pbr ? pbr.snowCap : mkPrev(0xdce8f4);
+
+  const markNoShadow = (...meshes) => {
+    for (const m of meshes) m.userData.noShadow = true;
   };
 
   if (type === 'split_gate') {
     const gDef = BALANCE.contraptions.split_gate;
-    const halfW = gDef.passWidthM * 0.5 + 0.18; // 기둥 중심 간격 = 3.56m (내경 3.2m)
+    const halfW = gDef.passWidthM * 0.5 + 0.22;
 
-    const wireMat = std(0xff3814, {
-      roughness: 0.25,
+    const wireMat = mkPrev(0xffa428, {
+      roughness: 0.2,
       metalness: 0.1,
-      emissive: 0xff2a08,
-      emissiveIntensity: 2.6,
+      emissive: 0xff6208,
+      emissiveIntensity: 2.9,
     });
     animRefs.glowMats.push(wireMat);
 
-    // 좌/우 석재 기단 + 주철 기둥 + 황동 캡
+    // 1) 두꺼운 석조 받침대 + 양쪽 주철 기둥 + 황동 플랜지 + 아날로그 압력 게이지
     for (const side of [-1, 1]) {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.82), stoneMat);
-      base.position.set(side * halfW, 0.18, 0);
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.36, 3.05, 0.44), ironMat);
-      pillar.position.set(side * halfW, 1.75, 0);
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.5), brassMat);
-      band.position.set(side * halfW, 1.5, 0);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.28, 8), brassMat);
-      cap.position.set(side * halfW, 3.34, 0);
-      markDetail(base, band, cap);
-      group.add(base, pillar, band, cap);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.46, 0.94), stoneMat);
+      base.position.set(side * halfW, 0.23, 0);
+      const baseStep = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.20, 0.78), stoneMat);
+      baseStep.position.set(side * halfW, 0.55, 0);
+
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.24, 2.35, 10), ironMat);
+      pillar.position.set(side * halfW, 1.82, 0);
+      const midBand = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.045, 6, 12), brassMat);
+      midBand.rotation.x = Math.PI * 0.5;
+      midBand.position.set(side * halfW, 1.65, 0);
+      const topFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.16, 10), brassMat);
+      topFlange.position.set(side * halfW, 2.98, 0);
+
+      // 구리 압력 도관 + 황동 압력 게이지
+      const cPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.45, 8), copperMat);
+      cPipe.position.set(side * (halfW + 0.22), 1.48, 0.12);
+      markNoShadow(baseStep, midBand, topFlange, cPipe);
+      group.add(base, baseStep, pillar, midBand, topFlange, cPipe);
+
+      if (!isPreview) {
+        const gauge = buildPressureGauge(THREE, 0.17);
+        gauge.position.set(side * (halfW + 0.14), 2.15, 0.28);
+        gauge.rotation.y = side * 0.25;
+        markNoShadow(gauge);
+        group.add(gauge);
+      }
     }
 
-    // 상단 아치 들보
-    const topBeam = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2 + 0.48, 0.32, 0.48), ironMat);
-    topBeam.position.set(0, 3.26, 0);
-    const crest = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.22, 0.54), brassMat);
-    crest.position.set(0, 3.46, 0);
-    markDetail(crest);
-    group.add(topBeam, crest);
+    // 2) 아치형 주철 파이프 문 (TubeGeometry 아치) + 황동 키스톤 리브
+    const archCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-halfW, 2.98, 0),
+      new THREE.Vector3(-halfW * 0.72, 3.64, 0),
+      new THREE.Vector3(0, 3.92, 0),
+      new THREE.Vector3(halfW * 0.72, 3.64, 0),
+      new THREE.Vector3(halfW, 2.98, 0),
+    ]);
+    const archPipe = new THREE.Mesh(new THREE.TubeGeometry(archCurve, 18, 0.19, 10, false), ironMat);
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.48), brassMat);
+    crest.position.set(0, 3.94, 0);
+    markNoShadow(crest);
+    group.add(archPipe, crest);
 
-    // 붉은 열선 (수직 중앙 분할선 + 3단 수평 열선)
-    const centerWire = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 2.95, 8), wireMat);
-    centerWire.position.set(0, 1.62, 0);
+    // 아치 상단 눈 쌓임
+    if (!isPreview) {
+      const snow1 = buildSnowDriftCap(THREE, 2.35, 0.34, 0.46, 31);
+      snow1.position.set(-0.35, 4.02, -0.02);
+      snow1.rotation.z = 0.09;
+      const snow2 = buildSnowDriftCap(THREE, 1.15, 0.24, 0.42, 37);
+      snow2.position.set(1.15, 3.68, 0.02);
+      snow2.rotation.z = -0.34;
+      group.add(snow1, snow2);
+    }
+
+    // 3) 중앙에서 지글거리는 황금-주황 열선 (Bloom 발광)
+    const centerWire = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 3.65, 8), wireMat);
+    centerWire.position.set(0, 1.92, 0);
     group.add(centerWire);
 
-    for (const h of [0.72, 1.55, 2.38]) {
-      const hWire = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, gDef.passWidthM, 6), wireMat);
+    for (const h of [0.78, 1.62, 2.48]) {
+      const hWire = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, gDef.passWidthM, 6), wireMat);
       hWire.rotation.z = Math.PI * 0.5;
       hWire.position.set(0, h, 0);
       group.add(hWire);
     }
 
-    // 바닥 문턱 레일
-    const threshold = new THREE.Mesh(new THREE.BoxGeometry(gDef.passWidthM, 0.06, 0.36), darkIronMat);
-    threshold.position.set(0, 0.03, 0);
-    markDetail(threshold);
+    const threshold = new THREE.Mesh(new THREE.BoxGeometry(gDef.passWidthM, 0.08, 0.42), darkIronMat);
+    threshold.position.set(0, 0.04, 0);
+    markNoShadow(threshold);
     group.add(threshold);
   } else if (type === 'launch_ramp') {
     const rDef = BALANCE.contraptions.launch_ramp;
     const slopeRad = (rDef.slopeDeg * Math.PI) / 180;
-    const glowMat = std(0xff8418, {
-      roughness: 0.35,
-      metalness: 0.2,
-      emissive: 0xff5a10,
-      emissiveIntensity: 1.9,
+    const glowMat = mkPrev(0xffa024, {
+      roughness: 0.24,
+      metalness: 0.15,
+      emissive: 0xff6208,
+      emissiveIntensity: 2.5,
     });
     animRefs.glowMats.push(glowMat);
 
-    // 바닥 기초 프레임
-    const basePlate = new THREE.Mesh(new THREE.BoxGeometry(rDef.widthM, 0.12, rDef.lengthM), darkIronMat);
-    basePlate.position.set(0, 0.06, 0);
-    markDetail(basePlate);
+    // 1) 석조·주철 바닥 기초 프레임
+    const basePlate = new THREE.Mesh(new THREE.BoxGeometry(rDef.widthM + 0.16, 0.18, rDef.lengthM + 0.12), stoneMat);
+    basePlate.position.set(0, 0.09, 0);
+    markNoShadow(basePlate);
     group.add(basePlate);
 
-    // 30도 경사 가열 철제 도약대 (+Z 방향으로 올라감 -> rotation.x = -slopeRad)
+    // 2) 30도 리벳 박힌 경사 주철판 + 측면 발광 가열 코일 레일 + 화살표형 열선
     const deckLen = rDef.lengthM / Math.cos(slopeRad);
     const deckGroup = new THREE.Group();
-    deckGroup.position.set(0, 0.08, -rDef.lengthM * 0.5);
+    deckGroup.position.set(0, 0.14, -rDef.lengthM * 0.5);
     deckGroup.rotation.x = -slopeRad;
 
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(rDef.widthM - 0.14, 0.14, deckLen), ironMat);
-    deck.position.set(0, 0.07, deckLen * 0.5);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(rDef.widthM - 0.16, 0.16, deckLen), ironMat);
+    deck.position.set(0, 0.08, deckLen * 0.5);
     deckGroup.add(deck);
 
-    // 좌/우 황동 가이드 가드레일
+    const rivetG = new THREE.SphereGeometry(0.036, 6, 5);
     for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, deckLen), brassMat);
-      rail.position.set(side * (rDef.widthM * 0.5 - 0.07), 0.18, deckLen * 0.5);
-      deckGroup.add(rail);
+      // 황동 사이드 레일
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.30, deckLen), brassMat);
+      rail.position.set(side * (rDef.widthM * 0.5 - 0.08), 0.19, deckLen * 0.5);
+      // 측면 발광 가열 코일 파이프 (Bloom)
+      const coilRail = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, deckLen * 0.92, 8), glowMat);
+      coilRail.rotation.x = Math.PI * 0.5;
+      coilRail.position.set(side * (rDef.widthM * 0.5 - 0.18), 0.24, deckLen * 0.5);
+      deckGroup.add(rail, coilRail);
+
+      // 경사 철판 리벳 열
+      for (let ri = 0; ri < 5; ri++) {
+        const rv = new THREE.Mesh(rivetG, brassMat);
+        rv.position.set(side * (rDef.widthM * 0.5 - 0.26), 0.17, 0.45 + ri * ((deckLen - 0.9) / 4));
+        markNoShadow(rv);
+        deckGroup.add(rv);
+      }
     }
 
-    // 가열 도약 셰브론 열선 3개
+    // 빛나는 화살표형(셰브론) 가열 코일 3줄
     for (let i = 0; i < 3; i++) {
-      const zOff = 0.72 + i * 0.92;
+      const zOff = 0.78 + i * 0.92;
       for (const side of [-1, 1]) {
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.05, 0.11), glowMat);
-        bar.position.set(side * 0.34, 0.16, zOff);
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.055, 0.11), glowMat);
+        bar.position.set(side * 0.34, 0.18, zOff);
         bar.rotation.y = side * -0.45;
         deckGroup.add(bar);
       }
     }
     group.add(deckGroup);
 
-    // 전면(+Z) 지지 유압 기둥 2개
+    // 3) 전면 유압 주철 기둥 + 구리 증기 공급관
     const frontH = Math.tan(slopeRad) * rDef.lengthM;
     for (const side of [-1, 1]) {
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, frontH, 8), darkIronMat);
-      strut.position.set(side * (rDef.widthM * 0.38), frontH * 0.5, rDef.lengthM * 0.44);
-      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.14, 8), brassMat);
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, frontH, 10), darkIronMat);
+      strut.position.set(side * (rDef.widthM * 0.38), frontH * 0.5 + 0.08, rDef.lengthM * 0.44);
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.16, 10), brassMat);
       collar.position.set(side * (rDef.widthM * 0.38), frontH * 0.65, rDef.lengthM * 0.44);
-      markDetail(strut, collar);
-      group.add(strut, collar);
+      const feedPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, frontH * 0.85, 8), copperMat);
+      feedPipe.position.set(side * (rDef.widthM * 0.22), frontH * 0.45, rDef.lengthM * 0.35);
+      markNoShadow(strut, collar, feedPipe);
+      group.add(strut, collar, feedPipe);
     }
   } else if (type === 'collector_hearth') {
-    const coreMat = std(0xffa430, {
-      roughness: 0.3,
-      metalness: 0.12,
-      emissive: 0xff5208,
-      emissiveIntensity: 2.1,
+    const coreMat = mkPrev(0xffa430, {
+      roughness: 0.25,
+      metalness: 0.1,
+      emissive: 0xff5a08,
+      emissiveIntensity: 2.7,
     });
     animRefs.glowMats.push(coreMat);
 
-    // 기단 & 소형 용광로 본체
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 1.48, 0.26, 8), stoneMat);
-    plinth.position.y = 0.13;
-    const furnace = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.08, 1.25, 8), ironMat);
-    furnace.position.y = 0.88;
-    const topBand = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.075, 6, 16), brassMat);
+    // 1) 석조 기단 + 리벳 박힌 주철 보일러 용광로 본체 + 황동 압력 밴드
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.36, 1.54, 0.32, 12), stoneMat);
+    plinth.position.y = 0.16;
+    const furnace = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 1.10, 1.28, 14), ironMat);
+    furnace.position.y = 0.94;
+    const midBand = new THREE.Mesh(new THREE.TorusGeometry(1.04, 0.06, 6, 18), brassMat);
+    midBand.rotation.x = Math.PI * 0.5;
+    midBand.position.y = 0.72;
+    const topBand = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.08, 8, 18), brassMat);
     topBand.rotation.x = Math.PI * 0.5;
-    topBand.position.y = 1.46;
-    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.34, 0.95, 8), darkIronMat);
-    chimney.position.set(0, 1.92, -0.18);
-    const coreGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.74, 0.46, 8), coreMat);
-    coreGlow.position.set(0, 0.96, 0);
-    markDetail(plinth, topBand, chimney);
-    group.add(plinth, furnace, topBand, chimney, coreGlow);
+    topBand.position.y = 1.54;
+    const domeTop = new THREE.Mesh(
+      new THREE.SphereGeometry(0.96, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      darkIronMat
+    );
+    domeTop.scale.y = 0.55;
+    domeTop.position.y = 1.54;
+    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.96, 10), ironMat);
+    chimney.position.set(-0.22, 2.22, -0.18);
+    const coreGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 0.42, 12), coreMat);
+    coreGlow.position.set(0, 1.04, 0);
 
-    // 후방(-Z) 넓은 깔때기형 흡입구
-    const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.52, 0.92, 6, 1, true), shared ? shared.brassDoubleMat : std(0xefb43a, { side: THREE.DoubleSide }));
+    // 구리 측면 파이프 + 압력 게이지
+    const pipeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.95, 0.52, -0.25),
+      new THREE.Vector3(1.26, 0.88, 0.0),
+      new THREE.Vector3(1.18, 1.38, 0.32),
+      new THREE.Vector3(0.76, 1.52, 0.42),
+    ]);
+    const cPipe = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve, 12, 0.052, 8, false), copperMat);
+    markNoShadow(plinth, midBand, topBand, chimney, cPipe);
+    group.add(plinth, furnace, midBand, topBand, domeTop, chimney, coreGlow, cPipe);
+
+    if (!isPreview) {
+      const gauge = buildPressureGauge(THREE, 0.16);
+      gauge.position.set(0.98, 1.18, 0.56);
+      gauge.rotation.y = 0.88;
+      markNoShadow(gauge);
+      const snowCap = buildSnowDriftCap(THREE, 1.25, 0.32, 1.05, 43);
+      snowCap.position.set(0.18, 2.02, 0.08);
+      group.add(gauge, snowCap);
+    }
+
+    // 2) 후방(-Z) 넓은 황동 깔때기 흡입구
+    const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 0.52, 0.94, 10, 1, true), brassDoubleMat);
     funnel.rotation.x = Math.PI * 0.5;
-    funnel.position.set(0, 0.72, -1.18);
-    markDetail(funnel);
+    funnel.position.set(0, 0.76, -1.22);
+    markNoShadow(funnel);
     group.add(funnel);
 
-    // 전방(+Z) 고속 재발사 배출구 노즐
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.54, 0.88, 8), darkIronMat);
+    // 3) 전방(+Z) 황동/주철 고속 재발사 배출 노즐 + 발광 링
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.56, 0.92, 12), darkIronMat);
     nozzle.rotation.x = Math.PI * 0.5;
-    nozzle.position.set(0, 0.72, 1.15);
-    const nozzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.065, 6, 14), coreMat);
-    nozzleRing.position.set(0, 0.72, 1.56);
-    markDetail(nozzle);
-    group.add(nozzle, nozzleRing);
+    nozzle.position.set(0, 0.76, 1.18);
+    const nozzleBrass = new THREE.Mesh(new THREE.TorusGeometry(0.50, 0.065, 6, 16), brassMat);
+    nozzleBrass.position.set(0, 0.76, 1.38);
+    const nozzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.055, 6, 16), coreMat);
+    nozzleRing.position.set(0, 0.76, 1.62);
+    markNoShadow(nozzle, nozzleBrass);
+    group.add(nozzle, nozzleBrass, nozzleRing);
     animRefs.barrel = nozzle;
 
-    // 흡입 반경 바닥 표시 링 (미세 발광)
     if (!isPreview) {
       const rMat = new THREE.MeshBasicMaterial({
         color: 0xff8c30,
         transparent: true,
-        opacity: 0.16,
+        opacity: 0.15,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const rMesh = new THREE.Mesh(
-        new THREE.RingGeometry(BALANCE.contraptions.collector_hearth.baseCollectRadiusM - 0.12, BALANCE.contraptions.collector_hearth.baseCollectRadiusM, 48),
+        new THREE.RingGeometry(
+          BALANCE.contraptions.collector_hearth.baseCollectRadiusM - 0.12,
+          BALANCE.contraptions.collector_hearth.baseCollectRadiusM,
+          48
+        ),
         rMat
       );
       rMesh.rotation.x = -Math.PI * 0.5;
@@ -824,47 +887,69 @@ export function buildContraptionModel(THREE, type, isPreview = false) {
       animRefs.ringMat = rMat;
     }
   } else if (type === 'dispenser') {
-    const chargeMat = std(0xffb83c, {
-      roughness: 0.35,
-      metalness: 0.2,
-      emissive: 0xff6e18,
-      emissiveIntensity: 1.5,
+    const chargeMat = mkPrev(0xffb83c, {
+      roughness: 0.25,
+      metalness: 0.15,
+      emissive: 0xff6e14,
+      emissiveIntensity: 2.5,
     });
     animRefs.glowMats.push(chargeMat);
 
-    // 프레임 + 상단 눈 압축 호퍼
-    const base = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.34, 1.75), stoneMat);
-    base.position.y = 0.17;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.96, 1.42), ironMat);
-    body.position.y = 0.82;
-    const hopper = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.44, 0.62, 8), brassMat);
-    hopper.position.set(0, 1.56, -0.1);
-    const snowCap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.62, 10, 8),
-      shared ? shared.snowCapMat : std(PALETTE.snowSun)
-    );
-    snowCap.scale.set(1, 0.55, 1);
-    snowCap.position.set(0, 1.82, -0.1);
-    markDetail(base);
-    group.add(base, body, hopper, snowCap);
+    // 1) 석조 받침 + 주철 압력 탱크 주조기 본체 + 황동 눈 압축 호퍼 + 구리 파이프 + 압력 게이지
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.36, 1.84), stoneMat);
+    base.position.y = 0.18;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.98, 1.46), ironMat);
+    body.position.y = 0.85;
+    const bodyBand = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.14, 1.52), brassMat);
+    bodyBand.position.y = 1.28;
+    const hopper = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.44, 0.64, 12), brassMat);
+    hopper.position.set(0, 1.62, -0.1);
+    const snowCap = new THREE.Mesh(new THREE.SphereGeometry(0.66, 12, 8), snowCapMat);
+    snowCap.scale.set(1, 0.52, 1);
+    snowCap.position.set(0, 1.88, -0.1);
 
-    // 전방(+Z) 사출 포신 & 열기 링
+    const pipeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.66, 0.65, -0.45),
+      new THREE.Vector3(-0.88, 0.98, 0.0),
+      new THREE.Vector3(-0.78, 1.25, 0.55),
+      new THREE.Vector3(-0.42, 0.96, 0.72),
+    ]);
+    const cPipe = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve, 12, 0.048, 8, false), copperMat);
+    markNoShadow(base, bodyBand, snowCap, cPipe);
+    group.add(base, body, bodyBand, hopper, snowCap, cPipe);
+
+    if (!isPreview) {
+      const gauge = buildPressureGauge(THREE, 0.15);
+      gauge.position.set(-0.66, 1.05, 0.35);
+      gauge.rotation.y = -Math.PI * 0.5;
+      markNoShadow(gauge);
+      group.add(gauge);
+    }
+
+    // 2) 전방(+Z) 황동/주철 사출 포신 + 발광 코일 링
     const barrelGroup = new THREE.Group();
-    barrelGroup.position.set(0, 0.82, 0.92);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.96, 10), darkIronMat);
+    barrelGroup.position.set(0, 0.84, 0.94);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.98, 12), darkIronMat);
     barrel.rotation.x = Math.PI * 0.5;
-    const muzzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.06, 6, 14), chargeMat);
-    muzzleRing.position.z = 0.46;
-    markDetail(barrel);
-    barrelGroup.add(barrel, muzzleRing);
+    const barrelBrass = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.055, 6, 14), brassMat);
+    barrelBrass.position.z = 0.24;
+    const muzzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.055, 6, 16), chargeMat);
+    muzzleRing.position.z = 0.48;
+    markNoShadow(barrel, barrelBrass);
+    barrelGroup.add(barrel, barrelBrass, muzzleRing);
     group.add(barrelGroup);
     animRefs.barrel = barrelGroup;
 
-    // 측면 황동 플라이휠
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.065, 6, 12), brassMat);
-    wheel.rotation.y = Math.PI * 0.5;
-    wheel.position.set(0.68, 0.84, -0.15);
-    markDetail(wheel);
+    // 3) 측면 회전 황동 플라이휠 (살대 2개 포함)
+    const wheel = new THREE.Group();
+    wheel.position.set(0.70, 0.86, -0.12);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.06, 6, 14), brassMat);
+    rim.rotation.y = Math.PI * 0.5;
+    const spoke1 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.70, 6), brassMat);
+    const spoke2 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.70, 6), brassMat);
+    spoke2.rotation.x = Math.PI * 0.5;
+    markNoShadow(rim, spoke1, spoke2);
+    wheel.add(rim, spoke1, spoke2);
     group.add(wheel);
     animRefs.wheel = wheel;
   }
@@ -877,7 +962,6 @@ export function buildContraptionModel(THREE, type, isPreview = false) {
         obj.receiveShadow = !isGlowWire;
       }
     });
-    applyInkOutlines(THREE, group, 1.058);
   }
 
   group.userData.animRefs = animRefs;

@@ -14,10 +14,10 @@ import {
   getZoneAtPosition,
   getCoreCrystalReward,
   getPermanentMeltMultiplier,
-} from '../data/balance.js?v=54';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=54';
-import { SNOWBALL_STATES } from './snowball.js?v=54';
-import { createToonMaterial, applyInkOutlines } from '../art/toonStyle.js?v=54';
+} from '../data/balance.js?v=55';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=55';
+import { SNOWBALL_STATES } from './snowball.js?v=55';
+import { getSteampunkMaterials, buildPressureGauge } from '../art/steampunkMaterials.js?v=55';
 
 /** 결정론적 18개 매립 보물 좌표 (고대 코어 10 + 지열 간헐천 5 + Roll-Bot 3 = 18) */
 export const TREASURE_LAYOUT = Object.freeze([
@@ -414,71 +414,80 @@ function createShimmerTexture(THREE) {
   return tex;
 }
 
-/** 신규 1륜 바퀴형 증기 오토마톤 (Thermal Roll-Bot) 프로시저럴 메시 */
+/** 손그림 스팀펑크 1륜 바퀴형 증기 오토마톤 (Thermal Roll-Bot) 프로시저럴 PBR 메시 */
 function createRollBotMesh(THREE) {
   const root = new THREE.Group();
+  const mats = getSteampunkMaterials(THREE);
 
-  const std = (color, opts = {}) => createToonMaterial(THREE, color, opts);
+  const eyeMat = new THREE.MeshStandardMaterial({
+    color: 0xffe084,
+    emissive: new THREE.Color(0xff9824),
+    emissiveIntensity: 3.0,
+    roughness: 0.2,
+  });
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: 0xffaa24,
+    emissive: new THREE.Color(0xff5a08),
+    emissiveIntensity: 2.6,
+    roughness: 0.25,
+  });
 
-  const copperMat = std(0xf28c38);
-  const brassMat = std(0xffc947);
-  const ironMat = std(0x2d3b4a);
-  const tireMat = std(0x1a2029);
-  const visorMat = std(0x132638);
-  const eyeMat = std(0x7ef7ff, { emissive: 0x52ebff, emissiveIntensity: 2.4 });
-  const glowMat = std(0xffaa24, { emissive: 0xff6210, emissiveIntensity: 2.0 });
-
-  // 1륜 자이로 바퀴 (회전축 X)
+  // 1륜 자이로 주철/황동 바퀴
   const wheelGroup = new THREE.Group();
-  wheelGroup.position.set(0, 0.32, 0);
-  const tire = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.095, 8, 16), tireMat);
+  wheelGroup.position.set(0, 0.34, 0);
+  const tire = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.095, 10, 18), mats.darkIron);
   tire.rotation.y = Math.PI * 0.5;
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.22, 8), brassMat);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.24, 10), mats.agedBrass);
   hub.rotation.z = Math.PI * 0.5;
-  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.34, 6), ironMat);
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.36, 8), mats.castIron);
   axle.rotation.z = Math.PI * 0.5;
   wheelGroup.add(tire, hub, axle);
   root.add(wheelGroup);
 
-  // 둥글고 귀여운 구리 증기 보일러 몸통
+  // 둥글고 귀여운 리벳 구리 증기 보일러 몸통
   const bodyGroup = new THREE.Group();
-  bodyGroup.position.set(0, 0.86, 0);
+  bodyGroup.position.set(0, 0.88, 0);
 
-  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 10), copperMat);
+  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 12), mats.copper);
   torso.scale.set(1.0, 0.96, 0.96);
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.055, 6, 16), brassMat);
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.055, 8, 18), mats.agedBrass);
   belt.rotation.x = Math.PI * 0.5;
   belt.position.y = -0.04;
-  const bellyWindow = new THREE.Mesh(new THREE.CircleGeometry(0.17, 10), glowMat);
+  const bellyWindow = new THREE.Mesh(new THREE.CircleGeometry(0.16, 12), glowMat);
   bellyWindow.position.set(0, -0.06, 0.44);
+  const bellyRim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.028, 6, 14), mats.agedBrass);
+  bellyRim.position.set(0, -0.06, 0.43);
 
-  // 앞 얼굴 바이저 & 반짝이는 두 눈
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.18, 0.12), visorMat);
+  // 앞 얼굴 주철 바이저 & 따뜻한 황금 발광 두 눈
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.19, 0.14), mats.darkIron);
   visor.position.set(0, 0.16, 0.38);
-  const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), eyeMat);
-  leftEye.position.set(-0.11, 0.16, 0.44);
-  const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), eyeMat);
-  rightEye.position.set(0.11, 0.16, 0.44);
+  const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), eyeMat);
+  leftEye.position.set(-0.11, 0.16, 0.45);
+  const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), eyeMat);
+  rightEye.position.set(0.11, 0.16, 0.45);
 
-  // 머리 위 미니 황동 굴뚝 (눈 위로 삐져나오는 포인트!)
-  const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 0.46, 8), brassMat);
+  // 머리 위 황동 굴뚝 + 미니 압력 게이지
+  const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 0.48, 10), mats.agedBrass);
   chimney.position.set(0, 0.56, -0.06);
-  const chimneyRim = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.03, 6, 10), ironMat);
+  const chimneyRim = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.032, 6, 12), mats.castIron);
   chimneyRim.rotation.x = Math.PI * 0.5;
-  chimneyRim.position.set(0, 0.78, -0.06);
+  chimneyRim.position.set(0, 0.80, -0.06);
+  const backGauge = buildPressureGauge(THREE, 0.11);
+  backGauge.position.set(0, 0.12, -0.46);
+  backGauge.rotation.y = Math.PI;
 
-  // 눈덩이를 밀어주는 앞쪽 범퍼 팔 2개
+  // 눈덩이를 밀어주는 앞쪽 주철/황동 범퍼 팔 2개
   const arms = new THREE.Group();
   for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.34), ironMat);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.34), mats.castIron);
     arm.position.set(side * 0.46, -0.08, 0.22);
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 8), brassMat);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10), mats.agedBrass);
     pad.rotation.x = Math.PI * 0.5;
     pad.position.set(side * 0.44, -0.08, 0.41);
     arms.add(arm, pad);
   }
 
-  bodyGroup.add(torso, belt, bellyWindow, visor, leftEye, rightEye, chimney, chimneyRim, arms);
+  bodyGroup.add(torso, belt, bellyWindow, bellyRim, visor, leftEye, rightEye, chimney, chimneyRim, backGauge, arms);
   root.add(bodyGroup);
 
   root.traverse((o) => {
@@ -487,57 +496,63 @@ function createRollBotMesh(THREE) {
       o.receiveShadow = true;
     }
   });
-  applyInkOutlines(THREE, root, 1.07);
 
   return { root, wheelGroup, bodyGroup, arms, totalHeight: 1.72 };
 }
 
 function createAncientCoreMesh(THREE) {
   const root = new THREE.Group();
-  const stoneMat = createToonMaterial(THREE, 0x4b5c6e);
-  const brassMat = createToonMaterial(THREE, 0xf2b942);
-  const crystalMat = createToonMaterial(THREE, 0xffe054, {
-    emissive: 0xff8414,
-    emissiveIntensity: 2.5,
+  const mats = getSteampunkMaterials(THREE);
+  const crystalMat = new THREE.MeshStandardMaterial({
+    color: 0xffd966,
+    emissive: new THREE.Color(0xff7a12),
+    emissiveIntensity: 3.1,
+    roughness: 0.22,
+    metalness: 0.15,
   });
 
-  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.85, 0.45, 6), stoneMat);
-  ped.position.y = 0.225;
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.90, 0.48, 8), mats.stone);
+  ped.position.y = 0.24;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.06, 6, 16), mats.castIron);
+  collar.rotation.x = Math.PI * 0.5;
+  collar.position.y = 0.48;
   const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.54, 0), crystalMat);
-  crystal.position.y = 1.25;
-  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.055, 6, 18), brassMat);
-  ring1.position.y = 1.25;
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.045, 6, 16), brassMat);
-  ring2.position.y = 1.25;
+  crystal.position.y = 1.28;
+  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.055, 8, 22), mats.agedBrass);
+  ring1.position.y = 1.28;
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.048, 8, 18), mats.copper);
+  ring2.position.y = 1.28;
   ring2.rotation.x = Math.PI * 0.5;
 
-  root.add(ped, crystal, ring1, ring2);
+  root.add(ped, collar, crystal, ring1, ring2);
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  applyInkOutlines(THREE, root, 1.06);
-  return { root, crystal, ring1, ring2, crystalMat, totalHeight: 1.92 };
+  return { root, crystal, ring1, ring2, crystalMat, totalHeight: 1.94 };
 }
 
 function createGeyserMesh(THREE) {
   const root = new THREE.Group();
-  const rockMat = createToonMaterial(THREE, 0x3e5266);
-  const ventMat = createToonMaterial(THREE, 0x62f2ff, {
-    emissive: 0xff9224,
-    emissiveIntensity: 1.9,
+  const mats = getSteampunkMaterials(THREE);
+  const ventMat = new THREE.MeshStandardMaterial({
+    color: 0xffcc70,
+    emissive: new THREE.Color(0xff7e18),
+    emissiveIntensity: 2.6,
+    roughness: 0.3,
   });
 
-  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 1.38, 1.05, 8), rockMat);
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 1.44, 1.05, 10), mats.stone);
   cone.position.y = 0.52;
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.16, 6, 10), rockMat);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.15, 8, 16), mats.castIron);
   rim.rotation.x = Math.PI * 0.5;
   rim.position.y = 1.02;
-  const throat = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.46, 0.22, 8), ventMat);
+  const brassBand = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.06, 6, 16), mats.agedBrass);
+  brassBand.rotation.x = Math.PI * 0.5;
+  brassBand.position.y = 0.72;
+  const throat = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.46, 0.22, 10), ventMat);
   throat.position.y = 0.96;
-  throat.userData.noOutline = true;
 
-  root.add(cone, rim, throat);
+  root.add(cone, rim, brassBand, throat);
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  applyInkOutlines(THREE, root, 1.06);
-  return { root, ventMat, totalHeight: 1.22 };
+  return { root, ventMat, totalHeight: 1.24 };
 }
 
 export class BuriedTreasureView {

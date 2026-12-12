@@ -49,24 +49,24 @@ import {
   getCollectorMinRadius,
   getDispenserIntervalSec,
   getOverchargeDurationSec,
-} from '../src/data/balance.js?v=54';
-import { VERSION, getGroundElevation } from '../src/config.js?v=54';
-import { SparseSnowField } from '../src/snowField.js?v=54';
+} from '../src/data/balance.js?v=55';
+import { VERSION, getGroundElevation } from '../src/config.js?v=55';
+import { SparseSnowField } from '../src/snowField.js?v=55';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=54';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=54';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=54';
+} from '../src/entities/snowball.js?v=55';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=55';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=55';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=54';
-import { GameSimulation } from '../src/game.js?v=54';
+} from '../src/ui/menu.js?v=55';
+import { GameSimulation } from '../src/game.js?v=55';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -103,10 +103,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=54 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules & ESM ?v=54 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=55 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules & ESM ?v=55 Consistency');
 {
-  assert(VERSION === '54', `config VERSION === '54' (actual=${VERSION})`);
+  assert(VERSION === '55', `config VERSION === '55' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -114,7 +114,9 @@ section('1. Structure, Preserved Modules & ESM ?v=54 Consistency');
     'assets/ui/ui_top_center_hud.png',
     'src/ui/frameImage.js',
     'src/ui/topHud.js',
-    'src/art/toonStyle.js',
+    'src/art/steampunkMaterials.js',
+    'src/core/renderer.js',
+    'src/entities/environment.js',
     'src/audio/sfx.js',
     'src/entities/contraptions.js',
     'src/entities/buriedTreasures.js',
@@ -128,6 +130,7 @@ section('1. Structure, Preserved Modules & ESM ?v=54 Consistency');
     assert(fs.existsSync(path.join(ROOT, rel)), `필수 모듈 존재: ${rel}`);
   }
   assert(!fs.existsSync(path.join(ROOT, 'src/core/audio.js')), '구버전 src/core/audio.js 정리 완료');
+  assert(!fs.existsSync(path.join(ROOT, 'src/art/toonStyle.js')), '구 스타일 src/art/toonStyle.js 정리 완료');
 
   const codeFiles = [
     path.join(ROOT, 'index.html'),
@@ -144,21 +147,26 @@ section('1. Structure, Preserved Modules & ESM ?v=54 Consistency');
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 55 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=54 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=55 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const snowChunksSrc = fs.readFileSync(path.join(ROOT, 'src/snowChunks.js'), 'utf8');
+  assert(
+    snowChunksSrc.includes('this.field.key(cx, cz)'),
+    'SnowChunkStreamer 청크 키가 SparseSnowField.key(cx, cz) 정수 키와 일치'
+  );
   assert(
     html.includes('ui_top_center_hud.png') && html.includes('roller-drum') && html.includes('brass-plaque') && !html.includes('top-thaw-track'),
     '상단 기계식 롤러 카운터 유지 & 하단 게이지 바 0%'
   );
   assert(
-    html.includes('upgrade-shop-modal') && html.includes('milestone-toast') && html.includes('contraption-hotbar'),
-    '강화소 모달(Tab), 마일스톤 토스트, 4슬롯 핫바 HTML 존재'
+    html.includes('three/addons/') && html.includes('upgrade-shop-modal') && html.includes('milestone-toast') && html.includes('contraption-hotbar'),
+    'three/addons importmap, 강화소 모달(Tab), 마일스톤 토스트, 4슬롯 핫바 HTML 존재'
   );
   assert(
     html.includes('comic-speedlines') && html.includes('onboarding-hints') &&
     html.includes('opt-sens') && html.includes('opt-master') && html.includes('opt-sfx') && html.includes('opt-quality'),
-    'Phase 4 집중선 오버레이, 온보딩 힌트 바, ESC 설정 컨트롤 HTML 존재'
+    '집중선 오버레이, 미니 온보딩 힌트 바, ESC 설정 컨트롤 HTML 존재'
   );
 }
 
@@ -446,13 +454,13 @@ section('8. Phase 4 Juice, Audio, Onboarding, Settings & 30+ Ball Stress Test');
   }
   assert(audioOk, 'ProceduralSfxEngine(src/audio/sfx.js) 모든 API 무오류 실행');
 
-  // (3) 클린 온보딩 6단계 자동 접힘 & ESC 사용자 설정 라운드트립
+  // (3) 클린 미니 온보딩 4단계 자동 접힘 & ESC 사용자 설정 라운드트립
   const tracker = new OnboardingTracker();
   tracker.reset();
-  assert(ONBOARDING_STEPS.length === 6 && !tracker.isAllDone(), '클린 온보딩 6단계 초기 미완료 상태');
+  assert(ONBOARDING_STEPS.length === 4 && !tracker.isAllDone(), '미니 온보딩 4단계 초기 미완료 상태');
   for (const s of ONBOARDING_STEPS) tracker.markDone(s.id);
   const tracker2 = new OnboardingTracker();
-  assert(tracker.isAllDone() && tracker2.isAllDone(), '6개 동작 1회 수행 후 전체 완료 및 영속화 확인');
+  assert(tracker.isAllDone() && tracker2.isAllDone(), '4개 동작 1회 수행 후 전체 완료 및 영속화 확인');
   tracker.reset();
   assert(!tracker.isDone('summon'), '온보딩 초기화 확인');
 

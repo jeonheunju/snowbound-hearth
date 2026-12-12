@@ -15,8 +15,8 @@ import {
   getSnowballMaxActive,
   getZoneDef,
   isContraptionUnlocked,
-} from '../data/balance.js?v=54';
-import { loadUiFrames } from './frameImage.js?v=54';
+} from '../data/balance.js?v=55';
+import { loadUiFrames } from './frameImage.js?v=55';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -326,7 +326,7 @@ export class TopHud {
         const unlocked = isContraptionUnlocked(type, upgrades);
         const cost = contraptions.getBuildCost(type);
         const costEl = this.slotCostEls[type];
-        const costText = unlocked ? INT_FMT.format(cost) : '잠김';
+        const costText = INT_FMT.format(cost);
         if (costEl && costEl.textContent !== costText) costEl.textContent = costText;
         const slotEl = this.hotbarSlots[i];
         if (slotEl) {
