@@ -32,22 +32,40 @@ import {
   getSnowballMaxRadius,
   isContraptionUnlocked,
   getMaxDispenserCount,
-} from '../data/balance.js?v=56';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=56';
-import { SNOWBALL_STATES } from './snowball.js?v=56';
+  getInitialSnowDepthAt,
+  getTerrainSurfaceOffset,
+} from '../data/balance.js?v=57';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=57';
+import { SNOWBALL_STATES } from './snowball.js?v=57';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=56';
+} from '../art/steampunkMaterials.js?v=57';
 
 /**
  * 코스 장치 4종 시뮬레이션 관리자 (Node.js Headless QA / 브라우저 공용)
  */
 export class ContraptionManager {
-  constructor() {
+  constructor(snowGrid = null) {
+    this.snowGrid = snowGrid;
     this.items = [];
     this.nextId = 1;
+  }
+
+  /** 장치 배치/안착용 표면 높이 (눈 표면 위 안착, 해빙 음각 하한 보장) */
+  _getPlacementSurfaceY(x, z, sim = null) {
+    const gy = getGroundElevation(x, z);
+    const minY = gy - BALANCE.snowVisual.carveDipMaxM;
+    if (sim && typeof sim.getSnowSurfaceY === 'function') {
+      return Math.max(minY, sim.getSnowSurfaceY(x, z));
+    }
+    if (this.snowGrid) {
+      const d = Math.max(0, this.snowGrid.getDepthAtWorld(x, z));
+      const initD = getInitialSnowDepthAt(x, z);
+      return Math.max(minY, gy + getTerrainSurfaceOffset(d, initD).lift);
+    }
+    return gy;
   }
 
   clear() {
@@ -128,7 +146,7 @@ export class ContraptionManager {
     if (!def) return null;
     const id = extra.id ?? this.nextId++;
     if (id >= this.nextId) this.nextId = id + 1;
-    const y = getGroundElevation(x, z);
+    const y = Number.isFinite(extra.y) ? extra.y : this._getPlacementSurfaceY(x, z, extra.sim || null);
 
     const item = {
       id,
@@ -204,12 +222,15 @@ export class ContraptionManager {
     const collectorLvl = Math.max(1, up.unlockCollector || 0);
     const dispenserLvl = Math.max(1, up.unlockDispenser || 0);
 
-    // 재점화 중인 구슬 카운트 초기화
+    // 재점화 중인 구슬 카운트 초기화 + 장치 아래 눈이 녹을 때 부드럽게 표면으로 내려앉도록 보간
+    const settleAlpha = Math.min(1, dt * 8);
     for (let i = 0; i < this.items.length; i++) {
       const c = this.items[i];
       c.reheatingCount = 0;
       if (c.flashTimer > 0) c.flashTimer = Math.max(0, c.flashTimer - dt);
       if (c.recoilTimer > 0) c.recoilTimer = Math.max(0, c.recoilTimer - dt);
+      const targetY = this._getPlacementSurfaceY(c.x, c.z, sim);
+      c.y += (targetY - c.y) * settleAlpha;
     }
 
     // 1) 재점화 회수 화로 내부에서 0.8초 재가열 중인 구슬 처리
@@ -368,11 +389,11 @@ export class ContraptionManager {
           const localLat = rx * latX + rz * latZ;
           const localY = ball.position.y - c.y;
 
-          // 고속 이동 터널링 방지를 위해 속도 기반 통과 두께 보정
+          // 고속 이동 터널링 방지를 위해 속도 기반 통과 두께 보정 + 눈 표면 추종 여유 높이 검사
           const halfDepth = Math.max(gDef.triggerHalfDepthM, hSpd * dt * 1.15);
           if (Math.abs(localFwd) > halfDepth) continue;
           if (Math.abs(localLat) > gDef.passWidthM * 0.5) continue;
-          if (localY < -0.5 || localY > gDef.archHeightM) continue;
+          if (localY < -0.65 || localY > Math.max(gDef.archHeightM, ball.radius * 1.15 + 0.85)) continue;
 
           const isOver = ball.isOvercharged();
           const splitCount = getSplitGateCount(splitLvl, isOver);
@@ -478,7 +499,7 @@ export class ContraptionManager {
 
           if (Math.abs(localLat) > rDef.widthM * 0.55) continue;
           if (localFwd < -rDef.lengthM * 0.62 || localFwd > rDef.lengthM * 0.62) continue;
-          if (localY < -0.5 || localY > 2.15) continue;
+          if (localY < -0.65 || localY > Math.max(2.35, ball.radius * 1.45 + 0.65)) continue;
 
           const curSpd = Math.hypot(ball.velocity.x, ball.velocity.z);
           const launchHoriz = getRampLaunchHorizSpeed(curSpd, rampLvl);
@@ -652,10 +673,10 @@ export function buildContraptionModel(THREE, type, isPreview = false) {
     });
     animRefs.glowMats.push(wireMat);
 
-    // 1) 두꺼운 석조 받침대 + 양쪽 주철 기둥 + 황동 플랜지 + 아날로그 압력 게이지
+    // 1) 두꺼운 석조 받침대(y=-0.55 기초 파운데이션 연장) + 양쪽 주철 기둥 + 황동 플랜지 + 아날로그 압력 게이지
     for (const side of [-1, 1]) {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.46, 0.94), stoneMat);
-      base.position.set(side * halfW, 0.23, 0);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.01, 0.94), stoneMat);
+      base.position.set(side * halfW, -0.045, 0);
       const baseStep = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.20, 0.78), stoneMat);
       baseStep.position.set(side * halfW, 0.55, 0);
 
@@ -721,8 +742,10 @@ export function buildContraptionModel(THREE, type, isPreview = false) {
 
     const threshold = new THREE.Mesh(new THREE.BoxGeometry(gDef.passWidthM, 0.08, 0.42), darkIronMat);
     threshold.position.set(0, 0.04, 0);
-    markNoShadow(threshold);
-    group.add(threshold);
+    const thresholdFooting = new THREE.Mesh(new THREE.BoxGeometry(gDef.passWidthM, 0.55, 0.46), stoneMat);
+    thresholdFooting.position.set(0, -0.275, 0);
+    markNoShadow(threshold, thresholdFooting);
+    group.add(threshold, thresholdFooting);
   } else if (type === 'launch_ramp') {
     const rDef = BALANCE.contraptions.launch_ramp;
     const slopeRad = (rDef.slopeDeg * Math.PI) / 180;
@@ -734,9 +757,9 @@ export function buildContraptionModel(THREE, type, isPreview = false) {
     });
     animRefs.glowMats.push(glowMat);
 
-    // 1) 석조·주철 바닥 기초 프레임
-    const basePlate = new THREE.Mesh(new THREE.BoxGeometry(rDef.widthM + 0.16, 0.18, rDef.lengthM + 0.12), stoneMat);
-    basePlate.position.set(0, 0.09, 0);
+    // 1) 석조·주철 바닥 기초 프레임 (y=-0.55까지 기초 파운데이션 연장 -> 경사/눈 가장자리 공중 부양 차단)
+    const basePlate = new THREE.Mesh(new THREE.BoxGeometry(rDef.widthM + 0.16, 0.73, rDef.lengthM + 0.12), stoneMat);
+    basePlate.position.set(0, -0.185, 0);
     markNoShadow(basePlate);
     group.add(basePlate);
 
@@ -803,9 +826,9 @@ export function buildContraptionModel(THREE, type, isPreview = false) {
     });
     animRefs.glowMats.push(coreMat);
 
-    // 1) 석조 기단 + 리벳 박힌 주철 보일러 용광로 본체 + 황동 압력 밴드
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.36, 1.54, 0.32, 12), stoneMat);
-    plinth.position.y = 0.16;
+    // 1) 석조 기단(y=-0.55 기초 파운데이션 연장) + 리벳 박힌 주철 보일러 용광로 본체 + 황동 압력 밴드
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.36, 1.64, 0.87, 12), stoneMat);
+    plinth.position.y = -0.115;
     const furnace = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 1.10, 1.28, 14), ironMat);
     furnace.position.y = 0.94;
     const midBand = new THREE.Mesh(new THREE.TorusGeometry(1.04, 0.06, 6, 18), brassMat);
@@ -895,9 +918,9 @@ export function buildContraptionModel(THREE, type, isPreview = false) {
     });
     animRefs.glowMats.push(chargeMat);
 
-    // 1) 석조 받침 + 주철 압력 탱크 주조기 본체 + 황동 눈 압축 호퍼 + 구리 파이프 + 압력 게이지
-    const base = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.36, 1.84), stoneMat);
-    base.position.y = 0.18;
+    // 1) 석조 받침(y=-0.55 기초 파운데이션 연장) + 주철 압력 탱크 주조기 본체 + 황동 눈 압축 호퍼 + 구리 파이프 + 압력 게이지
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.91, 1.84), stoneMat);
+    base.position.y = -0.095;
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.98, 1.46), ironMat);
     body.position.y = 0.85;
     const bodyBand = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.14, 1.52), brassMat);
@@ -1013,6 +1036,9 @@ export class ContraptionView {
         mesh.rotation.y = c.yaw;
         this.scene.add(mesh);
         this.meshes.set(c.id, mesh);
+      } else {
+        // 장치 아래 눈이 녹을 때 시뮬레이션 높이와 실시간 동기화
+        mesh.position.y = c.y;
       }
 
       const refs = mesh.userData.animRefs;

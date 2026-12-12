@@ -9,8 +9,9 @@ import {
   getSprintMultiplier,
   getSnowSpeedMultiplier,
   getSkiDashTrailParams,
-} from '../data/balance.js?v=56';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=56';
+  getPlayerFloorOffset,
+} from '../data/balance.js?v=57';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=57';
 
 export function createPlayerState() {
   return {
@@ -169,7 +170,7 @@ export class PlayerController {
     }
 
     const snowAfter = snowGrid.getDepthAtWorld(p.x, p.z);
-    const floorY = getGroundElevation(p.x, p.z) + Math.min(snowAfter, 0.36);
+    const floorY = getGroundElevation(p.x, p.z) + getPlayerFloorOffset(snowAfter);
 
     if (inp.jump && p.onGround) {
       if (p.y < floorY) p.y = floorY;

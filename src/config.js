@@ -5,9 +5,9 @@
  * - Phase 1~3 신규 3구역 동심원 설원 지형(앞마당 분지 / 빙하 경사로 & 얼음 도랑 / 고대 열기 유적 평원) 100% 유지
  */
 
-import { BALANCE, getWorldSize } from './data/balance.js?v=56';
+import { BALANCE, getWorldSize } from './data/balance.js?v=57';
 
-export const VERSION = '56';
+export const VERSION = '57';
 
 export const PALETTE = Object.freeze({
   // Restored c2b325c Snow & Thawed Soil Palette

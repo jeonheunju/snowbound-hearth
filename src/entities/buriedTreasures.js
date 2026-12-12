@@ -14,10 +14,12 @@ import {
   getZoneAtPosition,
   getCoreCrystalReward,
   getPermanentMeltMultiplier,
-} from '../data/balance.js?v=56';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=56';
-import { SNOWBALL_STATES } from './snowball.js?v=56';
-import { getSteampunkMaterials, buildPressureGauge } from '../art/steampunkMaterials.js?v=56';
+  getInitialSnowDepthAt,
+  getTerrainSurfaceOffset,
+} from '../data/balance.js?v=57';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=57';
+import { SNOWBALL_STATES } from './snowball.js?v=57';
+import { getSteampunkMaterials, buildPressureGauge } from '../art/steampunkMaterials.js?v=57';
 
 /** 결정론적 18개 매립 보물 좌표 (고대 코어 10 + 지열 간헐천 5 + Roll-Bot 3 = 18) */
 export const TREASURE_LAYOUT = Object.freeze([
@@ -114,6 +116,18 @@ export class BuriedTreasureManager {
     if (t.unlocked) return;
     t.unlocked = true;
     t.thawProgress = 1;
+
+    // 70% 해빙 봉인 해제 순간 남은 30% 눈 밑으로 파묻히지 않도록 반경 2.8m 완전 해빙 & 통계 반영
+    const clearedArea = sim.snowGrid.clearRadius(t.homeX, t.homeZ, 2.8);
+    if (clearedArea > 0) sim._syncSnowStats();
+
+    const initD = getInitialSnowDepthAt(t.homeX, t.homeZ);
+    const thawedY = getGroundElevation(t.homeX, t.homeZ) + getTerrainSurfaceOffset(0, initD).lift;
+    if (t.type === 'ancient_core' || t.type === 'geothermal_geyser') {
+      t.y = thawedY;
+    } else if (t.type === 'roll_bot') {
+      t.y = sim.getSnowSurfaceY(t.x, t.z);
+    }
 
     if (t.type === 'ancient_core') {
       const unlockedCores = this.getUnlockedCoreCount();
@@ -626,9 +640,11 @@ export class BuriedTreasureView {
 
       if (!item.unlocked) {
         // 눈 표면 위로 정확히 15~25%(평균 21%)만 삐져나오도록 위치 계산
+        const initD = getInitialSnowDepthAt(item.homeX, item.homeZ);
+        const thawedBaseY = getGroundElevation(item.homeX, item.homeZ) + getTerrainSurfaceOffset(0, initD).lift;
         const snowY = this.sim.getSnowSurfaceY(item.homeX, item.homeZ);
         const visibleFrac = 0.21 + item.thawProgress * 0.45;
-        const baseY = Math.max(item.y, snowY - parts.totalHeight * (1 - visibleFrac));
+        const baseY = Math.max(thawedBaseY, snowY - parts.totalHeight * (1 - visibleFrac));
         holder.position.set(item.homeX, baseY, item.homeZ);
         holder.rotation.y = item.yaw;
 
@@ -643,11 +659,13 @@ export class BuriedTreasureView {
         continue;
       }
 
-      // 해동 완료!
+      // 해동 완료! (지면 음각 오프셋에 정확히 안착)
       iceShell.visible = false;
 
       if (item.type === 'ancient_core') {
-        holder.position.set(item.homeX, item.y, item.homeZ);
+        const initD = getInitialSnowDepthAt(item.homeX, item.homeZ);
+        const thawedY = getGroundElevation(item.homeX, item.homeZ) + getTerrainSurfaceOffset(0, initD).lift;
+        holder.position.set(item.homeX, thawedY, item.homeZ);
         parts.crystal.rotation.y = elapsedSec * 1.8 + item.index;
         parts.crystal.position.y = 1.28 + Math.sin(elapsedSec * 2.8 + item.index) * 0.1;
         parts.ring1.rotation.x = elapsedSec * 1.3;
@@ -658,7 +676,9 @@ export class BuriedTreasureView {
         shimmerMat.opacity = 0.35;
         shimmer.scale.setScalar(1.6);
       } else if (item.type === 'geothermal_geyser') {
-        holder.position.set(item.homeX, item.y, item.homeZ);
+        const initD = getInitialSnowDepthAt(item.homeX, item.homeZ);
+        const thawedY = getGroundElevation(item.homeX, item.homeZ) + getTerrainSurfaceOffset(0, initD).lift;
+        holder.position.set(item.homeX, thawedY, item.homeZ);
         parts.ventMat.emissiveIntensity = 2.0 + 0.8 * Math.sin(elapsedSec * 6.5 + item.index);
         shimmer.visible = false;
       } else if (item.type === 'roll_bot') {

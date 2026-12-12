@@ -13,9 +13,9 @@ import {
   getCollectorRadius,
   getSplitGateFanAnglesRad,
   isContraptionUnlocked,
-} from '../data/balance.js?v=56';
-import { PLAYER, getGroundElevation } from '../config.js?v=56';
-import { buildContraptionModel } from '../entities/contraptions.js?v=56';
+} from '../data/balance.js?v=57';
+import { PLAYER, getGroundElevation } from '../config.js?v=57';
+import { buildContraptionModel } from '../entities/contraptions.js?v=57';
 
 const STEP_RAD = (BALANCE.contraptions.rotateStepDeg * Math.PI) / 180; // 15도
 
@@ -115,8 +115,8 @@ export class BuildModeController {
 
     let targetDist = 6.5;
     if (dy < -0.06) {
-      const groundApprox = getGroundElevation(p.x, p.z);
-      const t = (groundApprox - eyeY) / dy;
+      const surfaceApprox = sim.getSnowSurfaceY(p.x, p.z);
+      const t = (surfaceApprox - eyeY) / dy;
       if (Number.isFinite(t) && t > 0) {
         targetDist = Math.max(minR, Math.min(maxR, t));
       }
@@ -127,10 +127,13 @@ export class BuildModeController {
     const horizLen = Math.hypot(dx, dz) || 1;
     const hx = (dx / horizLen) * targetDist;
     const hz = (dz / horizLen) * targetDist;
-    // 0.25m 미세 스냅으로 코스 정렬 용이성 향상
+    // 0.25m 미세 스냅으로 코스 정렬 용이성 향상 + 눈 표면 높이 안착
     const px = Math.round((p.x + hx) * 4) / 4;
     const pz = Math.round((p.z + hz) * 4) / 4;
-    const py = getGroundElevation(px, pz);
+    const py = Math.max(
+      getGroundElevation(px, pz) - BALANCE.snowVisual.carveDipMaxM,
+      sim.getSnowSurfaceY(px, pz)
+    );
     const yaw = this.getYawRad();
 
     const check = sim.contraptions.validatePlacement(
@@ -167,7 +170,7 @@ export class BuildModeController {
 
     const paidCost = pv.cost;
     sim.state.resources.steamCrystal = Math.max(0, sim.state.resources.steamCrystal - paidCost);
-    const item = sim.contraptions.place(this.selectedType, pv.x, pv.z, pv.yaw, paidCost);
+    const item = sim.contraptions.place(this.selectedType, pv.x, pv.z, pv.yaw, paidCost, { y: pv.y, sim });
     sim.state.stats.totalPlaced = (sim.state.stats.totalPlaced || 0) + 1;
     sim.events.push({
       type: 'contraption_placed',

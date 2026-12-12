@@ -6,8 +6,8 @@
  * - InstancedMesh 3드로우콜로 50FPS+ 유지
  */
 
-import { getInitialSnowDepthAt } from '../data/balance.js?v=56';
-import { getGroundElevation } from '../config.js?v=56';
+import { getInitialSnowDepthAt, getTerrainSurfaceOffset } from '../data/balance.js?v=57';
+import { getGroundElevation } from '../config.js?v=57';
 
 function hash2D(ix, iz, salt = 0) {
   let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(salt, 1442695041);
@@ -182,8 +182,8 @@ export class ThawFoliageView {
         if (ix * ix + iz * iz < 4) continue; // 중앙 화로 내부 제외
 
         const snowD = grid.getDepthAtWorld(ix, iz);
-        const initD = Math.max(0.85, getInitialSnowDepthAt(ix, iz));
-        const meltFactor = 1.0 - snowD / (initD * 0.94);
+        const initD = getInitialSnowDepthAt(ix, iz);
+        const { meltFactor } = getTerrainSurfaceOffset(snowD, initD);
         if (meltFactor < 0.68) continue;
 
         const r0 = hash2D(ix, iz, 1);
@@ -191,7 +191,9 @@ export class ThawFoliageView {
         const oz = (hash2D(ix, iz, 3) - 0.5) * 0.82;
         const wx = ix + ox;
         const wz = iz + oz;
-        const wy = getGroundElevation(wx, wz) - 0.16 * Math.min(1, Math.max(0, (meltFactor - 0.4) / 0.48));
+        const wSnow = grid.getDepthAtWorld(wx, wz);
+        const wInit = getInitialSnowDepthAt(wx, wz);
+        const wy = getGroundElevation(wx, wz) + getTerrainSurfaceOffset(wSnow, wInit).lift;
 
         const key = `${ix},${iz}`;
         let birth = this._cellBirth.get(key);

@@ -34,20 +34,23 @@ import {
   getMeteorImpactRadius,
   getMeteorImpactMeltDepth,
   getPermanentMeltMultiplier,
-} from './data/balance.js?v=56';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=56';
-import { SparseSnowField } from './snowField.js?v=56';
-import { PlayerController, createPlayerState } from './core/player.js?v=56';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=56';
+  getInitialSnowDepthAt,
+  getTerrainSurfaceOffset,
+  getPlayerFloorOffset,
+} from './data/balance.js?v=57';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=57';
+import { SparseSnowField } from './snowField.js?v=57';
+import { PlayerController, createPlayerState } from './core/player.js?v=57';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=57';
 import {
   SnowballPool,
   SnowballView,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=56';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=56';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=56';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=56';
+} from './entities/snowball.js?v=57';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=57';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=57';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=57';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -129,13 +132,13 @@ export class GameSimulation {
     this.playerCtrl = new PlayerController(this.state.player);
     this.snowGrid = new SparseSnowField();
     this.snowballPool = new SnowballPool();
-    this.contraptions = new ContraptionManager();
+    this.contraptions = new ContraptionManager(this.snowGrid);
     this.treasures = new BuriedTreasureManager();
     this.buildMode = new BuildModeController();
     this.events = [];
     this._trailAccum = 0;
     const initSnow = this.snowGrid.getDepthAtWorld(this.state.player.x, this.state.player.z);
-    this.state.player.y = getGroundElevation(this.state.player.x, this.state.player.z) + Math.min(initSnow, 0.36);
+    this.state.player.y = getGroundElevation(this.state.player.x, this.state.player.z) + getPlayerFloorOffset(initSnow);
     this._syncSnowStats();
   }
 
@@ -297,14 +300,12 @@ export class GameSimulation {
     return this.playerCtrl.getLookDirection();
   }
 
-  /** SnowChunkStreamer._shade와 일치하는 적설 표면 높이 */
+  /** SnowChunkStreamer._computeHeightAndMelt와 100% 일치하는 단일 원본 적설 표면 높이 */
   getSnowSurfaceY(x, z) {
     const gy = getGroundElevation(x, z);
     const d = Math.max(0, this.snowGrid.getDepthAtWorld(x, z));
-    if (d <= 0.01) return gy;
-    const t = Math.max(0, Math.min(1, (d - 0.45) / (1.05 - 0.45)));
-    const smooth = t * t * (3 - 2 * t);
-    return gy + d * (1.0 + 0.42 * smooth);
+    const initD = getInitialSnowDepthAt(x, z);
+    return gy + getTerrainSurfaceOffset(d, initD).lift;
   }
 
   _pushBallOutOfHearthAndBounds(ball, reflect = false) {
@@ -1218,7 +1219,7 @@ export class GameSimulation {
     this.treasures.reset();
     this.buildMode.cancel();
     const resetSnow = this.snowGrid.getDepthAtWorld(this.state.player.x, this.state.player.z);
-    this.state.player.y = getGroundElevation(this.state.player.x, this.state.player.z) + Math.min(resetSnow, 0.36);
+    this.state.player.y = getGroundElevation(this.state.player.x, this.state.player.z) + getPlayerFloorOffset(resetSnow);
     this._syncSnowStats();
     this.events.length = 0;
     this.events.push({ type: 'game_reset' });
@@ -1244,15 +1245,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=56'),
-    import('./snowChunks.js?v=56'),
-    import('./entities/environment.js?v=56'),
-    import('./entities/hammer.js?v=56'),
-    import('./entities/thawFoliage.js?v=56'),
-    import('./ui/topHud.js?v=56'),
-    import('./ui/upgradeShop.js?v=56'),
-    import('./ui/menu.js?v=56'),
-    import('./audio/sfx.js?v=56'),
+    import('./core/renderer.js?v=57'),
+    import('./snowChunks.js?v=57'),
+    import('./entities/environment.js?v=57'),
+    import('./entities/hammer.js?v=57'),
+    import('./entities/thawFoliage.js?v=57'),
+    import('./ui/topHud.js?v=57'),
+    import('./ui/upgradeShop.js?v=57'),
+    import('./ui/menu.js?v=57'),
+    import('./audio/sfx.js?v=57'),
   ]);
 
   const sim = new GameSimulation();

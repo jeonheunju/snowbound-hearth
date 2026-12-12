@@ -49,24 +49,27 @@ import {
   getCollectorMinRadius,
   getDispenserIntervalSec,
   getOverchargeDurationSec,
-} from '../src/data/balance.js?v=56';
-import { PALETTE, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=56';
-import { SparseSnowField } from '../src/snowField.js?v=56';
+  getVisualSnowHeight,
+  getTerrainSurfaceOffset,
+  getPlayerFloorOffset,
+} from '../src/data/balance.js?v=57';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=57';
+import { SparseSnowField } from '../src/snowField.js?v=57';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=56';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=56';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=56';
+} from '../src/entities/snowball.js?v=57';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=57';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=57';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=56';
-import { GameSimulation } from '../src/game.js?v=56';
+} from '../src/ui/menu.js?v=57';
+import { GameSimulation } from '../src/game.js?v=57';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -103,10 +106,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=56 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=56 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=57 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=57 Consistency');
 {
-  assert(VERSION === '56', `config VERSION === '56' (actual=${VERSION})`);
+  assert(VERSION === '57', `config VERSION === '57' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -158,13 +161,13 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=5
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=56 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=57 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const snowChunksSrc = fs.readFileSync(path.join(ROOT, 'src/snowChunks.js'), 'utf8');
   assert(
-    snowChunksSrc.includes('this.field.key(cx, cz)'),
-    'SnowChunkStreamer 청크 키가 SparseSnowField.key(cx, cz) 정수 키와 일치'
+    snowChunksSrc.includes('this.field.key(cx, cz)') && snowChunksSrc.includes('getTerrainSurfaceOffset(') && !snowChunksSrc.includes('wallScale'),
+    'SnowChunkStreamer 정수 청크 키 일치 및 단일 원본 getTerrainSurfaceOffset 호출'
   );
   assert(
     html.includes('ui_top_center_hud.png') && html.includes('roller-drum') && html.includes('brass-plaque') && !html.includes('top-thaw-track'),
@@ -545,6 +548,140 @@ section('8. Phase 4 Juice, Audio, Onboarding, Settings & 30+ Ball Stress Test');
   assert(
     peakActive >= 30 && peakActive <= 40 && splits >= 4 && ramps >= 4 && !nanFound && avgFrameMs < 12,
     `30+구슬 동시 분열/점프 스트레스 통과 (peak=${peakActive}/40, splits=${splits}, ramps=${ramps}, meteors=${meteors}, avgSim=${avgFrameMs.toFixed(2)}ms/f)`
+  );
+}
+
+// ── 9. v57 시각 적설 높이 단일화 & Zone 1~3 진행 불능 버그 회귀 검증 ─────────
+section('9. v57 Unified Visual Snow Height, Zone 1~3 Camera Clearance & Contraption/Treasure Parity');
+{
+  // (1) 원본 수식 포화 곡선 검증 (depth 0.5 -> ~0.37, 1.0 -> ~0.62, 2.2 -> ~0.94, 4.5 -> ~1.12, max <= 1.15)
+  const h0 = getVisualSnowHeight(0);
+  const h05 = getVisualSnowHeight(0.5);
+  const h10 = getVisualSnowHeight(1.0);
+  const h22 = getVisualSnowHeight(2.2);
+  const h45 = getVisualSnowHeight(4.5);
+  assert(
+    h0 === 0 && h05 > 0.34 && h05 < 0.40 && h10 > 0.59 && h10 < 0.66 && h22 > 0.91 && h22 < 0.98 && h45 > 1.08 && h45 <= BALANCE.snowVisual.visualMaxHeightM,
+    `getVisualSnowHeight 지수 포화 정확 (0.5m=${h05.toFixed(2)}, 1.0m=${h10.toFixed(2)}, 2.2m=${h22.toFixed(2)}, 4.5m=${h45.toFixed(2)} <= 1.15m)`
+  );
+
+  // (2) 회귀 테스트 1: Zone 1(r=20m), Zone 2(r=140m), Zone 3(r=300m)에서 플레이어 카메라 Y가 항상 getSnowSurfaceY + 1.2m 이상
+  const sim = new GameSimulation();
+  const zoneProbes = [
+    { label: 'Zone 1 (r=20m)', x: 20, z: 0 },
+    { label: 'Zone 2 (r=140m)', x: 140, z: 0 },
+    { label: 'Zone 3 (r=300m)', x: 300, z: 0 },
+  ];
+  for (const probe of zoneProbes) {
+    const p = sim.state.player;
+    p.x = probe.x;
+    p.z = probe.z;
+    p.y = getGroundElevation(probe.x, probe.z) + getPlayerFloorOffset(sim.snowGrid.getDepthAtWorld(probe.x, probe.z));
+    p.onGround = true;
+    for (let f = 0; f < 30; f++) sim.update(1 / 60, {});
+    const surfaceY = sim.getSnowSurfaceY(p.x, p.z);
+    const camY = p.y + PLAYER.eyeHeight;
+    const clearance = camY - surfaceY;
+    assert(
+      clearance >= 1.2,
+      `${probe.label} 플레이어 카메라 눈 표면 시야 확보 (camY=${camY.toFixed(2)}, snowY=${surfaceY.toFixed(2)}, +${clearance.toFixed(2)}m >= 1.2m)`
+    );
+  }
+
+  // (3) 회귀 테스트 2: Zone 2(r=140m)와 Zone 3(r=300m) 미해빙 눈 위 split_gate & launch_ramp 정상 작동 + 해빙 시 부드러운 하강
+  for (const zTest of [
+    { label: 'Zone 2 (r=140m)', x: 0, z: -140 },
+    { label: 'Zone 3 (r=300m)', x: 0, z: -300 },
+  ]) {
+    const zSim = new GameSimulation();
+    zSim.state.upgrades.unlockSplitGate = 2;
+    zSim.state.upgrades.unlockLaunchRamp = 2;
+    zSim.state.upgrades.maxActiveBalls = 2;
+
+    const gate = zSim.contraptions.place('split_gate', zTest.x, zTest.z, Math.PI, 40);
+    const ramp = zSim.contraptions.place('launch_ramp', zTest.x, zTest.z - 6.0, Math.PI, 55);
+    const gateSnowY = zSim.getSnowSurfaceY(gate.x, gate.z);
+    assert(
+      Math.abs(gate.y - gateSnowY) < 0.05,
+      `${zTest.label} 미해빙 눈 위 분열 게이트 표면 안착 (gateY=${gate.y.toFixed(2)}, snowY=${gateSnowY.toFixed(2)})`
+    );
+
+    const startZ = zTest.z + 3.2;
+    zSim.snowballPool.acquire({
+      x: zTest.x,
+      y: zSim.getSnowSurfaceY(zTest.x, startZ) + 0.85 * 0.88,
+      z: startZ,
+      vx: 0,
+      vy: 0,
+      vz: -13.5,
+      radius: 0.85,
+      heat: 85,
+      state: SNOWBALL_STATES.FREE_ROLLING,
+    }, 2);
+
+    for (let f = 0; f < 140; f++) zSim.update(1 / 60, {});
+    const splits = zSim.state.stats.totalSplits || 0;
+    const launches = zSim.state.stats.totalRampLaunches || 0;
+    assert(
+      splits > 0 && launches > 0,
+      `${zTest.label} 미해빙 눈 위 분열 게이트(splits=${splits}) & 점프 램프(launches=${launches}) 정상 트리거`
+    );
+
+    // 장치 아래 눈이 완전히 녹았을 때 공중에 뜨지 않고 내려앉는지 검증
+    const prevGateY = gate.y;
+    zSim.snowGrid.clearRadius(gate.x, gate.z, 3.0);
+    for (let f = 0; f < 60; f++) zSim.update(1 / 60, {});
+    const settledTarget = Math.max(
+      getGroundElevation(gate.x, gate.z) - BALANCE.snowVisual.carveDipMaxM,
+      zSim.getSnowSurfaceY(gate.x, gate.z)
+    );
+    assert(
+      gate.y < prevGateY - 0.5 && Math.abs(gate.y - settledTarget) < 0.05,
+      `${zTest.label} 눈 해빙 후 장치 부드러운 하강 안착 (prev=${prevGateY.toFixed(2)} -> cur=${gate.y.toFixed(2)}, target=${settledTarget.toFixed(2)})`
+    );
+  }
+
+  // (4) 회귀 테스트 3: snowChunks 정점 높이(9점 스무딩 + getTerrainSurfaceOffset)와 sim.getSnowSurfaceY 오차가 0.05m 이내
+  const chunkSim = new GameSimulation();
+  chunkSim.snowGrid.meltCircle(12, 0, 5.5, 1.2); // 부분 해빙 영역 포함
+  const samplePoints = [
+    { label: 'Zone 1 unmelted (20, 0)', x: 20, z: 0 },
+    { label: 'Zone 1 melted center (12, 0)', x: 12, z: 0 },
+    { label: 'Zone 1 hearth bare (0, 0)', x: 0, z: 0 },
+    { label: 'Zone 2 unmelted (140, 0)', x: 140, z: 0 },
+    { label: 'Zone 3 unmelted (300, 0)', x: 300, z: 0 },
+  ];
+  let maxErr = 0;
+  for (const pt of samplePoints) {
+    const ix = Math.round(pt.x);
+    const iz = Math.round(pt.z);
+    const f = chunkSim.snowGrid;
+    const dRaw = f.depthAt(ix, iz);
+    const dSmooth =
+      dRaw * 0.44 +
+      (f.depthAt(ix, iz - 1) + f.depthAt(ix, iz + 1) + f.depthAt(ix - 1, iz) + f.depthAt(ix + 1, iz)) * 0.1 +
+      (f.depthAt(ix - 1, iz - 1) + f.depthAt(ix + 1, iz - 1) + f.depthAt(ix - 1, iz + 1) + f.depthAt(ix + 1, iz + 1)) * 0.04;
+    const initD = getInitialSnowDepthAt(ix, iz);
+    const chunkVertexY = getGroundElevation(ix, iz) + getTerrainSurfaceOffset(dSmooth, initD, dRaw).lift;
+    const surfaceY = chunkSim.getSnowSurfaceY(ix, iz);
+    const err = Math.abs(chunkVertexY - surfaceY);
+    if (err > maxErr) maxErr = err;
+    assert(
+      err <= 0.05,
+      `snowChunks 정점 vs getSnowSurfaceY 일치 [${pt.label}] (chunkY=${chunkVertexY.toFixed(3)}, surfY=${surfaceY.toFixed(3)}, err=${err.toFixed(4)}m <= 0.05m)`
+    );
+  }
+
+  // (5) 매립 보물 70% 해빙 해제 시 반경 2.8m 완전 해빙 및 음각 안착 검증
+  const trSim = new GameSimulation();
+  const z2Core = trSim.treasures.items.find((t) => t.id === 'core_z2_1');
+  trSim.snowGrid.meltCircle(z2Core.homeX, z2Core.homeZ, 4.0, 20.0);
+  trSim.treasures.update(0.2, trSim);
+  const depthAtCore = trSim.snowGrid.getDepthAtWorld(z2Core.homeX, z2Core.homeZ);
+  const expectedCoreY = getGroundElevation(z2Core.homeX, z2Core.homeZ) + getTerrainSurfaceOffset(0, getInitialSnowDepthAt(z2Core.homeX, z2Core.homeZ)).lift;
+  assert(
+    z2Core.unlocked && depthAtCore === 0 && approx(z2Core.y, expectedCoreY, 0.01),
+    `Zone 2 매립 보물 해동 시 반경 2.8m 완전 해빙(depth=${depthAtCore}) 및 음각 지면 안착(y=${z2Core.y.toFixed(2)})`
   );
 }
 

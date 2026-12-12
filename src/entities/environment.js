@@ -12,9 +12,9 @@
  * - Top-Snow 알프스 화강암 바위/절벽 능선 + 플레이어 주변 느리게 흩날리는 공기 중 눈가루 파티클
  */
 
-import { PALETTE, WORLD, getGroundElevation } from '../config.js?v=56';
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=56';
-import { TREASURE_LAYOUT } from './buriedTreasures.js?v=56';
+import { PALETTE, WORLD, getGroundElevation } from '../config.js?v=57';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=57';
+import { TREASURE_LAYOUT } from './buriedTreasures.js?v=57';
 
 function mulberry32(seed) {
   let a = seed >>> 0;

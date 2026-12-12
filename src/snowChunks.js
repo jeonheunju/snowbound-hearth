@@ -11,16 +11,11 @@
  */
 
 import * as THREE from 'three';
-import { BALANCE, getInitialSnowDepthAt } from './data/balance.js?v=56';
-import { getGroundElevation } from './config.js?v=56';
+import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=57';
+import { getGroundElevation } from './config.js?v=57';
 
 const NEAR = 0;
 const MID = 1;
-
-function smoothstep(e0, e1, x) {
-  const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-6, e1 - e0)));
-  return t * t * (3 - 2 * t);
-}
 
 /**
  * 4단계 해빙 설원 지면 커스텀 PBR 머티리얼 생성 (MeshStandardMaterial + onBeforeCompile)
@@ -414,25 +409,11 @@ export class SnowChunkStreamer {
   }
 
   /**
-   * 눈 깊이 -> 해빙 진행도(meltFactor: 0.0~1.0) 및 입체적 음각 높이 변위
-   * - meltFactor > 0.40 영역은 주변 눈보다 0.14~0.18m 낮게 파여 "눈을 깎아 길을 판" 입체감을 제공
+   * 눈 깊이 -> 해빙 진행도(meltFactor: 0.0~1.0) 및 단일 원본 시각 적설 높이/음각 변위 (balance.js getTerrainSurfaceOffset)
    */
   _computeHeightAndMelt(dRaw, dSmooth, x, z) {
-    const initD = Math.max(0.85, getInitialSnowDepthAt(x, z));
-    let meltFactor;
-    if (dRaw <= 0.01 && dSmooth <= 0.025) {
-      meltFactor = 1.0;
-    } else {
-      meltFactor = Math.max(0, Math.min(1, 1.0 - dSmooth / (initD * 0.94)));
-      if (dRaw <= 0.02) meltFactor = Math.max(meltFactor, 0.86);
-    }
-
-    const wallScale = 1.0 + 0.36 * smoothstep(0.45, 1.1, dSmooth);
-    // 녹은 영역(meltFactor > 0.4)은 0.16m 살짝 낮게 파여 보이도록 음각 변위 + 눈벽 림 볼륨
-    const carveDip = -0.16 * smoothstep(0.40, 0.88, meltFactor);
-    const rimLip = 0.055 * smoothstep(0.14, 0.32, meltFactor) * (1.0 - smoothstep(0.32, 0.56, meltFactor));
-    const lift = dSmooth * wallScale + carveDip + rimLip;
-
+    const initD = getInitialSnowDepthAt(x, z);
+    const { lift, meltFactor } = getTerrainSurfaceOffset(dSmooth, initD, dRaw);
     return { lift, meltFactor };
   }
 

@@ -24,6 +24,16 @@ export const BALANCE = Object.freeze({
     farSnow: { fromM: 420, growthPerM: 0.015, maxDepthM: 10.5 },
   },
 
+  // v57: 시각 적설 높이 단일 원본 상수 (논리적 눈 두께 1.0/2.2/4.5m는 해빙 내구도에만 사용하고 3D 시각 높이는 완만 포화)
+  snowVisual: {
+    visualMaxHeightM: 1.15,  // 최대 시각 적설 높이
+    visualHeightCurve: 0.78, // 지수 포화 곡률
+    carveDipMaxM: 0.16,      // 완전 해빙 지면 음각 깊이
+    rimLipMaxM: 0.055,       // 녹는 경계 눈둑 볼륨
+    playerSinkRatio: 0.35,   // 눈 위 보행 시 발 잠김 비율
+    playerSinkMaxM: 0.22,    // 눈 위 보행 시 최대 발 잠김 깊이 (발목~정강이)
+  },
+
   // Phase 3: 3구역 동심원 설원 맵 (투명 벽/강제 잠금 없음 — 눈 두께·열저항·보상 배율로 자연 개척)
   zones: [
     {
@@ -440,6 +450,63 @@ export function getInitialSnowDepthAt(x, z, hearthX = 0, hearthZ = 0) {
   }
 
   return Math.max(0.22, baseDepth + ridgeNoise);
+}
+
+// ── v57 시각 적설 높이 단일 원본 수식 (청크·플레이어·눈덩이·장치·보물 공용) ──
+
+function _smoothstep(e0, e1, x) {
+  const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-6, e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * 논리적 적설 두께(snowDepth) -> 3D 시각 적설 높이(m) 지수 포화 원본 수식:
+ * depth 0.5m -> ~0.37m, 1.0m -> ~0.62m, 2.2m -> ~0.94m, 4.5m -> ~1.12m (최대 1.15m 포화)
+ */
+export function getVisualSnowHeight(snowDepth) {
+  if (snowDepth <= 0.005) return 0;
+  const sv = BALANCE.snowVisual;
+  return sv.visualMaxHeightM * (1 - Math.exp(-snowDepth * sv.visualHeightCurve));
+}
+
+/**
+ * 청크 정점 및 월드 표면 높이 단일 원본 수식:
+ * visualSnowHeight + 해빙 음각 변위(carveDip) + 녹는 경계 눈둑(rimLip) -> { lift, meltFactor, visualHeight, carveDip, rimLip }
+ */
+export function getTerrainSurfaceOffset(snowDepth, initDepth, rawDepth = snowDepth) {
+  const sv = BALANCE.snowVisual;
+  const initD = Math.max(0.85, initDepth);
+  const dSmooth = Math.max(0, snowDepth);
+  const dRaw = Math.max(0, rawDepth);
+
+  let meltFactor;
+  if (dRaw <= 0.01 && dSmooth <= 0.025) {
+    meltFactor = 1.0;
+  } else {
+    meltFactor = Math.max(0, Math.min(1, 1.0 - dSmooth / (initD * 0.94)));
+    if (dRaw <= 0.02) meltFactor = Math.max(meltFactor, 0.86);
+  }
+
+  const visualHeight = getVisualSnowHeight(dSmooth);
+  const carveDip = -sv.carveDipMaxM * _smoothstep(0.40, 0.88, meltFactor);
+  const rimLip =
+    sv.rimLipMaxM *
+    _smoothstep(0.14, 0.32, meltFactor) *
+    (1.0 - _smoothstep(0.32, 0.56, meltFactor));
+  const lift = visualHeight + carveDip + rimLip;
+
+  return { lift, meltFactor, visualHeight, carveDip, rimLip };
+}
+
+/**
+ * 플레이어 발판 오프셋 원본 수식:
+ * 깊은 눈일수록 발목~정강이(최대 0.22m)만 자연스럽게 잠기며, Zone 1~3 어디서나 눈 표면 위 +1.46m 이상 시야 확보
+ */
+export function getPlayerFloorOffset(snowDepth) {
+  const sv = BALANCE.snowVisual;
+  const visualSnow = getVisualSnowHeight(snowDepth);
+  const sink = Math.min(visualSnow * sv.playerSinkRatio, sv.playerSinkMaxM);
+  return Math.max(0, visualSnow - sink);
 }
 
 // ── 매립 보물 원본 수식 ───────────────────────────────────────────────────
