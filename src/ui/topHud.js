@@ -15,8 +15,8 @@ import {
   getSnowballMaxActive,
   getZoneDef,
   isContraptionUnlocked,
-} from '../data/balance.js?v=57';
-import { loadUiFrames } from './frameImage.js?v=57';
+} from '../data/balance.js?v=58';
+import { loadUiFrames } from './frameImage.js?v=58';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });

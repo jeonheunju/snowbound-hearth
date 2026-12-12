@@ -37,20 +37,20 @@ import {
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from './data/balance.js?v=57';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=57';
-import { SparseSnowField } from './snowField.js?v=57';
-import { PlayerController, createPlayerState } from './core/player.js?v=57';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=57';
+} from './data/balance.js?v=58';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=58';
+import { SparseSnowField } from './snowField.js?v=58';
+import { PlayerController, createPlayerState } from './core/player.js?v=58';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=58';
 import {
   SnowballPool,
   SnowballView,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=57';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=57';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=57';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=57';
+} from './entities/snowball.js?v=58';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=58';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=58';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=58';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -1245,15 +1245,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=57'),
-    import('./snowChunks.js?v=57'),
-    import('./entities/environment.js?v=57'),
-    import('./entities/hammer.js?v=57'),
-    import('./entities/thawFoliage.js?v=57'),
-    import('./ui/topHud.js?v=57'),
-    import('./ui/upgradeShop.js?v=57'),
-    import('./ui/menu.js?v=57'),
-    import('./audio/sfx.js?v=57'),
+    import('./core/renderer.js?v=58'),
+    import('./snowChunks.js?v=58'),
+    import('./entities/environment.js?v=58'),
+    import('./entities/hammer.js?v=58'),
+    import('./entities/thawFoliage.js?v=58'),
+    import('./ui/topHud.js?v=58'),
+    import('./ui/upgradeShop.js?v=58'),
+    import('./ui/menu.js?v=58'),
+    import('./audio/sfx.js?v=58'),
   ]);
 
   const sim = new GameSimulation();

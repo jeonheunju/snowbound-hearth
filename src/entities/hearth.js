@@ -8,8 +8,8 @@
  * - 따뜻한 주황 웜라이트(PointLight #ff6b1a) + 화로 열기 충전 영역 링(4.0m)
  */
 
-import { BALANCE } from '../data/balance.js?v=57';
-import { PALETTE, VERSION, WORLD, getGroundElevation } from '../config.js?v=57';
+import { BALANCE } from '../data/balance.js?v=58';
+import { PALETTE, VERSION, WORLD, getGroundElevation } from '../config.js?v=58';
 
 export function isNearHearth(x, z, range = BALANCE.hearth.summonRangeM) {
   return Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) <= range;
@@ -275,8 +275,8 @@ export class HearthView {
           col = mix(col, banded, 0.34);
         }
 
-        // 원작의 선명한 백황->황금->주황->적색 불꽃 혀 결을 살리면서 Bloom에만 은은하게 반응
-        float lumBoost = uIsCore > 0.5 ? (1.08 + 0.24 * uIntensity) : (0.94 + 0.22 * uIntensity);
+        // HDR Bloom 임계값(1.15)에서도 중앙 화로 활활 화염이 따뜻한 후광을 띠도록 발광 부스트 보정
+        float lumBoost = uIsCore > 0.5 ? (1.65 + 0.35 * uIntensity) : (1.22 + 0.28 * uIntensity);
         gl_FragColor = vec4(col * lumBoost, alpha);
       }
     `;

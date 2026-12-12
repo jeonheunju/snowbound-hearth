@@ -52,24 +52,24 @@ import {
   getVisualSnowHeight,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from '../src/data/balance.js?v=57';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=57';
-import { SparseSnowField } from '../src/snowField.js?v=57';
+} from '../src/data/balance.js?v=58';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=58';
+import { SparseSnowField } from '../src/snowField.js?v=58';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=57';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=57';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=57';
+} from '../src/entities/snowball.js?v=58';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=58';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=58';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=57';
-import { GameSimulation } from '../src/game.js?v=57';
+} from '../src/ui/menu.js?v=58';
+import { GameSimulation } from '../src/game.js?v=58';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -106,10 +106,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=57 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=57 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=58 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=58 Consistency');
 {
-  assert(VERSION === '57', `config VERSION === '57' (actual=${VERSION})`);
+  assert(VERSION === '58', `config VERSION === '58' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -161,13 +161,18 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=5
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=57 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=58 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const snowChunksSrc = fs.readFileSync(path.join(ROOT, 'src/snowChunks.js'), 'utf8');
+  const rendererSrc = fs.readFileSync(path.join(ROOT, 'src/core/renderer.js'), 'utf8');
   assert(
     snowChunksSrc.includes('this.field.key(cx, cz)') && snowChunksSrc.includes('getTerrainSurfaceOffset(') && !snowChunksSrc.includes('wallScale'),
     'SnowChunkStreamer 정수 청크 키 일치 및 단일 원본 getTerrainSurfaceOffset 호출'
+  );
+  assert(
+    rendererSrc.includes('1.15') && rendererSrc.includes('toneMappingExposure = 1.08') && rendererSrc.includes('min(col * 0.96, vec3(1.08))'),
+    'HDR Bloom 임계값(1.15), 노출(1.08), 스카이돔 상한 클램핑(1.08) 적용 확인'
   );
   assert(
     html.includes('ui_top_center_hud.png') && html.includes('roller-drum') && html.includes('brass-plaque') && !html.includes('top-thaw-track'),

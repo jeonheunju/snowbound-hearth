@@ -12,9 +12,9 @@
  * - Top-Snow 알프스 화강암 바위/절벽 능선 + 플레이어 주변 느리게 흩날리는 공기 중 눈가루 파티클
  */
 
-import { PALETTE, WORLD, getGroundElevation } from '../config.js?v=57';
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=57';
-import { TREASURE_LAYOUT } from './buriedTreasures.js?v=57';
+import { PALETTE, WORLD, getGroundElevation } from '../config.js?v=58';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=58';
+import { TREASURE_LAYOUT } from './buriedTreasures.js?v=58';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -290,7 +290,7 @@ function createTopSnowRockMaterial(THREE) {
         vec3 rockTint = mix(vec3(0.17, 0.19, 0.22), vec3(0.30, 0.32, 0.35), rn);
         vec3 rockBase = diffuseColor.rgb * rockTint * 1.38;
         float snowMask = smoothstep(0.46, 0.72, vRockWorldNorm.y + (rn - 0.5) * 0.24);
-        vec3 snowTop = mix(vec3(0.20, 0.26, 0.34), vec3(0.30, 0.35, 0.41), rn);
+        vec3 snowTop = mix(vec3(0.42, 0.50, 0.60), vec3(0.64, 0.70, 0.78), rn);
         diffuseColor.rgb = mix(rockBase, snowTop, snowMask);
         `
       );
@@ -515,8 +515,8 @@ export class ValleyEnvironmentView {
     this.scene = scene;
     const rng = mulberry32(202612);
 
-    // Bloom 임계값(0.85) 아래로 보정된 원작 설원 적설 재질
-    const snowCapMat = makeMatteMat(THREE, 0xa8bcd0, { roughness: 0.88, metalness: 0.02 });
+    // HDR Bloom 임계값(1.15) 하에서 설원과 자연스럽게 어우러지는 밝은 적설 재질
+    const snowCapMat = makeMatteMat(THREE, 0xdce8f4, { roughness: 0.88, metalness: 0.02 });
 
     // 1) c2b325c 6대 설산 랜드마크 복원 (중앙 18m 외곽 배치)
     this.landmarks = buildRestoredLandmarks(THREE, scene, snowCapMat);

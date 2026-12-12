@@ -12,7 +12,7 @@ import {
   getSnowballMaxActive,
   getSnowballMaxHeat,
   getSnowballMaxRadius,
-} from '../data/balance.js?v=57';
+} from '../data/balance.js?v=58';
 
 export const SNOWBALL_STATES = Object.freeze({
   HELD_ROLLING: 'HELD_ROLLING',
@@ -497,10 +497,10 @@ function createThermalSnowballTextures(THREE) {
 
       const idx = (py * W + px) * 4;
 
-      // 1) 눈 껍질 (주광 2.1 + 반구광 0.85 + IBL 0.65 하에서도 Bloom 0.85 이하 유지 -> 오직 용암 균열만 발광!)
-      const snowR = 136 + lump * 26;
-      const snowG = 148 + lump * 24;
-      const snowB = 162 + lump * 20;
+      // 1) 눈 껍질: HDR Bloom(1.15) 하에서 번짐 0%를 유지하는 깨끗하고 화사한 흰 눈 덩어리
+      const snowR = 208 + lump * 32;
+      const snowG = 218 + lump * 28;
+      const snowB = 230 + lump * 22;
 
       // 2) 중간층: 어둡고 거친 화산암/숯 껍질 (#2A1E1B)
       const charR = 42 + lump * 20;
@@ -876,27 +876,27 @@ export class SnowballView {
         const swell = ball.radius * (1 + prog * 1.45);
         view.mesh.scale.setScalar(swell);
         view.mat.emissive.copy(this.colWhiteHot);
-        view.mat.emissiveIntensity = 4.6 * (1 - prog * 0.35);
+        view.mat.emissiveIntensity = 5.0 * (1 - prog * 0.35);
         continue;
       }
 
       view.mesh.scale.setScalar(ball.radius);
 
-      // 균열 용암 발광 (Bloom 강도 2.2 ~ 4.0): #FF4500 -> #FFB800 -> 오버차지 #FFF2A6
+      // 균열 용암 발광 (HDR Bloom threshold 1.15 대응: 2.6 ~ 4.4 강도): #FF4500 -> #FFB800 -> 오버차지 #FFF2A6
       if (isOvercharged) {
         this._tmpCol.copy(this.colWhiteHot).lerp(this.colGold, 0.2 + 0.15 * Math.sin(elapsedSec * 14 + i));
         view.mat.emissive.copy(this._tmpCol);
-        view.mat.emissiveIntensity = 4.0 * pulse;
+        view.mat.emissiveIntensity = 4.4 * pulse;
       } else if (glow < 0.5) {
         const t = glow / 0.5;
         this._tmpCol.copy(this.colOrange).lerp(this.colGold, t);
         view.mat.emissive.copy(this._tmpCol);
-        view.mat.emissiveIntensity = (2.15 + t * 0.85) * pulse;
+        view.mat.emissiveIntensity = (2.6 + t * 0.85) * pulse;
       } else {
         const t = Math.min(1, (glow - 0.5) / 0.65);
         this._tmpCol.copy(this.colGold).lerp(this.colWhiteHot, t * 0.72);
         view.mat.emissive.copy(this._tmpCol);
-        view.mat.emissiveIntensity = (3.0 + t * 0.95) * pulse;
+        view.mat.emissiveIntensity = (3.45 + t * 0.95) * pulse;
       }
 
       // 구르는 동안 바닥에서 피어오르는 하얀 수증기 빌보드 & 주황 불티 파티클

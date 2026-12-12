@@ -10,8 +10,8 @@ import {
   getSnowSpeedMultiplier,
   getSkiDashTrailParams,
   getPlayerFloorOffset,
-} from '../data/balance.js?v=57';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=57';
+} from '../data/balance.js?v=58';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=58';
 
 export function createPlayerState() {
   return {

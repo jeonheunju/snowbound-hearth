@@ -3,7 +3,7 @@
  * 배경이 투명하지 않은 그림은 바깥 배경만 지우고, 불러오지 못하면 대체 그림 없이 오류 문구를 띄움
  */
 
-import { VERSION } from '../config.js?v=57';
+import { VERSION } from '../config.js?v=58';
 
 /** 네 모서리가 모두 흰색이거나 모두 검정이면 바깥에서 이어진 같은 색만 지움 (테두리 안쪽의 눈은 그대로) */
 export function clearOuterBackground(px, width, height, extraSeeds = []) {

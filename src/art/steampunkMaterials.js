@@ -387,16 +387,16 @@ export function getSteampunkMaterials(THREE) {
       roughness: 0.65,
     }),
     woolFur: mkShared({
-      color: 0xa49c90,
+      color: 0xeae3d6,
       map: woolTex.map,
       bumpMap: woolTex.bumpMap,
       bumpScale: 0.04,
       metalness: 0.0,
       roughness: 0.94,
     }),
-    // Bloom 임계값(0.85) 아래로 유지되도록 물리 보정된 상단 적설 머티리얼 (주광 2.1 + IBL 0.65 하에서도 백화 0%)
+    // HDR Bloom 임계값(1.15) 하에서 번짐 0%로 깨끗하게 빛나는 상단 적설 머티리얼
     snowCap: mkShared({
-      color: 0x9aaec4,
+      color: 0xdce8f4,
       map: snowTex.map,
       bumpMap: snowTex.bumpMap,
       bumpScale: 0.032,

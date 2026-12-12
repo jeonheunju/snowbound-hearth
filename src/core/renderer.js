@@ -15,8 +15,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-import { BALANCE } from '../data/balance.js?v=57';
-import { PALETTE, PLAYER } from '../config.js?v=57';
+import { BALANCE } from '../data/balance.js?v=58';
+import { PALETTE, PLAYER } from '../config.js?v=58';
 
 /** c2b325c 원작 스카이돔 색감(#dfcab4 -> #5f768f, pow(yRatio, 0.72)) + 은은한 겨울 황혼 구름 */
 function createRestoredSkyDome(THREE, sunDirNormalized) {
@@ -83,7 +83,7 @@ function createRestoredSkyDome(THREE, sunDirNormalized) {
         float yRatio = clamp((dir.y + 0.06) / 0.58, 0.0, 1.0);
         vec3 col = mix(uHorizon, uZenith, pow(yRatio, 0.72));
 
-        // 부드러운 황혼 구름 결 (하늘 밝기를 Bloom 0.85 이하로 유지)
+        // 부드러운 황혼 구름 결 (맑은 겨울 하늘 톤 복원 + HDR Bloom 1.15 이하 상한 클램프)
         if (dir.y > 0.02) {
           vec2 cloudUv = dir.xz / (dir.y + 0.28) * 1.05 + vec2(uTime * 0.005, -uTime * 0.003);
           float c1 = fbm(cloudUv);
@@ -91,17 +91,17 @@ function createRestoredSkyDome(THREE, sunDirNormalized) {
           float cloudMask = smoothstep(0.54, 0.82, c1 * 0.72 + c2 * 0.28)
             * smoothstep(0.03, 0.20, dir.y)
             * (1.0 - smoothstep(0.62, 0.96, dir.y));
-          vec3 cloudTint = mix(vec3(0.70, 0.72, 0.76), vec3(0.86, 0.78, 0.70), smoothstep(-0.1, 0.75, dot(dir, uSunDir)));
+          vec3 cloudTint = mix(vec3(0.84, 0.87, 0.92), vec3(0.98, 0.90, 0.80), smoothstep(-0.1, 0.75, dot(dir, uSunDir)));
           col = mix(col, cloudTint, cloudMask * 0.36);
         }
 
-        // 따뜻한 겨울 석양 산란광 (Bloom 임계값 이하)
+        // 따뜻한 겨울 석양 산란광
         float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
         col += uSunColor * pow(sunDot, 9.0) * 0.16;
         col += uSunColor * pow(sunDot, 120.0) * 0.28;
 
-        // 선형 휘도를 Bloom 임계값(0.85) 아래로 제어해 깔끔한 황혼 그라데이션 유지
-        gl_FragColor = vec4(col * 0.74, 1.0);
+        // 살구빛 석양 지평선(#dfcab4)과 겨울 슬레이트 하늘(#5f768f) 대비를 살리되 HDR Bloom(1.15)은 절대 넘지 않게 상한 클램핑
+        gl_FragColor = vec4(min(col * 0.96, vec3(1.08)), 1.0);
       }
     `,
   });
@@ -129,7 +129,7 @@ export function createSteampunkRenderer(THREE, canvas) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(w, h);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.16;
+  renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -202,9 +202,9 @@ export function createSteampunkRenderer(THREE, canvas) {
   const renderPass = new RenderPass(scene, camera);
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-    0.48, // strength: 화로 불꽃·용암 눈덩이·망치 슬릿만 고급스럽게 발광
-    0.42, // radius
-    0.85  // threshold: 하얀 설원과 스카이돔은 Bloom 번짐 0%
+    0.44, // strength: HDR 발광체(용암 균열·화로 불꽃·망치 슬릿·분열 열선)만 선명하게 발광
+    0.40, // radius
+    1.15  // threshold: HDR 영역(>=1.15)만 Bloom -> 밝은 설원·하늘·양털 번짐 0% 보장
   );
   const outputPass = new OutputPass();
 
