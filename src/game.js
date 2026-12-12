@@ -16,6 +16,7 @@ import {
   getSnowballMaxRadius,
   getSnowballMaxHeat,
   getSnowballHeatCoolPerSec,
+  getHeldRollGrowthDistance,
   getSnowballRadiusDelta,
   getSnowballHeatDelta,
   getSnowballMeltRadius,
@@ -39,21 +40,21 @@ import {
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from './data/balance.js?v=60';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=60';
-import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=60';
-import { SparseSnowField } from './snowField.js?v=60';
-import { PlayerController, createPlayerState } from './core/player.js?v=60';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=60';
+} from './data/balance.js?v=61';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=61';
+import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=61';
+import { SparseSnowField } from './snowField.js?v=61';
+import { PlayerController, createPlayerState } from './core/player.js?v=61';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=61';
 import {
   SnowballPool,
   SnowballView,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=60';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=60';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=60';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=60';
+} from './entities/snowball.js?v=61';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=61';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=61';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=61';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -506,6 +507,19 @@ export class GameSimulation {
     return best;
   }
 
+  /** v61: 3.2m 이내에 잡아서 굴릴 저속 지상 구체(리바운드 강타 대상 아님) 조준 여부 */
+  canGrabSlowSnowball() {
+    const hit = this.findTargetSnowball(BALANCE.snowball.grabRangeM, false);
+    if (!hit) return false;
+    const { ball } = hit;
+    return (
+      ball.state === SNOWBALL_STATES.FREE_ROLLING &&
+      !ball.launchedByHammer &&
+      ball.velocity.length() < BALANCE.hammer.reboundMinSpeed &&
+      ball.generation === 0
+    );
+  }
+
   /** 구체 3.2m 이내 HELD_ROLLING 진입 ([좌클릭 홀드] / [E 토글]) */
   tryGrabSnowball(mode = 'toggle') {
     const p = this.state.player;
@@ -794,7 +808,7 @@ export class GameSimulation {
     return amount;
   }
 
-  _applyRollGrowthAndMelt(ball, ds, dt) {
+  _applyRollGrowthAndMelt(ball, ds, dt, growthDs = ds) {
     if (ds <= 1e-4) return 0;
     const up = this.state.upgrades;
     const unlockedCores = this.treasures.getUnlockedCoreCount();
@@ -807,9 +821,9 @@ export class GameSimulation {
     const meltD = getSnowballRollMeltDepth(ds, ball.radius, ball.heat, ball.maxHeat, ball.hitCount, unlockedCores);
     const deltaAreaM2 = this.snowGrid.meltCircle(ball.position.x, ball.position.z, meltR, meltD);
 
-    if (snowBefore > 0.02 || deltaAreaM2 > 0) {
-      ball.radius = Math.min(maxR, ball.radius + getSnowballRadiusDelta(ds, ball.radius, up.snowAbsorption || 0));
-      ball.heat = Math.min(ball.maxHeat, ball.heat + getSnowballHeatDelta(ds, ball.hitCount, up.lavaCoreHeat || 0));
+    if ((snowBefore > 0.02 || deltaAreaM2 > 0) && growthDs > 1e-5) {
+      ball.radius = Math.min(maxR, ball.radius + getSnowballRadiusDelta(growthDs, ball.radius, up.snowAbsorption || 0));
+      ball.heat = Math.min(ball.maxHeat, ball.heat + getSnowballHeatDelta(growthDs, ball.hitCount, up.lavaCoreHeat || 0));
     }
 
     if (deltaAreaM2 > 0) {
@@ -885,11 +899,13 @@ export class GameSimulation {
           const dx = ball.position.x - prevX;
           const dz = ball.position.z - prevZ;
           const ds = Math.hypot(dx, dz);
+          const playerMoveDs = Math.hypot(p.vx * dt, p.vz * dt);
+          const growthDs = getHeldRollGrowthDistance(ds, playerMoveDs, dt);
           ball.velocity.set(dx / dt, 0, dz / dt);
           ball.idleSec = 0;
 
           applyRollingQuaternion(ball, dx, dz, 1.0);
-          this._applyRollGrowthAndMelt(ball, ds, dt);
+          this._applyRollGrowthAndMelt(ball, ds, dt, growthDs);
           ball.position.y = this.getSnowSurfaceY(ball.position.x, ball.position.z) + ball.radius * 0.88;
         }
       } else {
@@ -1150,7 +1166,7 @@ export class GameSimulation {
       const reboundReady = (ball.state === SNOWBALL_STATES.AIRBORNE || ball.state === SNOWBALL_STATES.FREE_ROLLING)
         && (ball.launchedByHammer || ball.velocity.length() >= BALANCE.hammer.reboundMinSpeed || ball.generation > 0);
       const cmds = [];
-      if (dist <= BALANCE.snowball.grabRangeM) cmds.push('[E/좌홀드] 굴리기');
+      if (dist <= BALANCE.snowball.grabRangeM) cmds.push(reboundReady ? '[E] 굴리기' : '[E/좌홀드] 굴리기');
       cmds.push(reboundReady ? '[좌클릭] 리바운드(오버차지!)' : '[좌클릭] 날리기');
       if (dist <= BALANCE.hammer.slamRangeM) cmds.push('[우클릭] 압력 폭발');
       p.targetInfo = {
@@ -1287,15 +1303,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=60'),
-    import('./snowChunks.js?v=60'),
-    import('./entities/environment.js?v=60'),
-    import('./entities/hammer.js?v=60'),
-    import('./entities/thawFoliage.js?v=60'),
-    import('./ui/topHud.js?v=60'),
-    import('./ui/upgradeShop.js?v=60'),
-    import('./ui/menu.js?v=60'),
-    import('./audio/sfx.js?v=60'),
+    import('./core/renderer.js?v=61'),
+    import('./snowChunks.js?v=61'),
+    import('./entities/environment.js?v=61'),
+    import('./entities/hammer.js?v=61'),
+    import('./entities/thawFoliage.js?v=61'),
+    import('./ui/topHud.js?v=61'),
+    import('./ui/upgradeShop.js?v=61'),
+    import('./ui/menu.js?v=61'),
+    import('./audio/sfx.js?v=61'),
   ]);
 
   const sim = new GameSimulation();
@@ -1446,6 +1462,7 @@ export async function bootGame(canvas) {
     onBuildDemolish: () => sim.buildMode.tryDemolish(sim),
     onSummonField: () => sim.summonSnowball('field'),
     onInteract: () => sim.performInteract(),
+    canGrabSlowSnowball: () => sim.canGrabSlowSnowball(),
     onGrabHold: () => sim.tryGrabSnowball('hold'),
     onReleaseHold: () => sim.releaseHeldSnowball(true),
     onHammerSwing: () => sim.performHammerSwing(),
@@ -1752,7 +1769,7 @@ export async function bootGame(canvas) {
   }
 
   let hitstopSec = 0;
-  let lastNow = performance.now();
+  let lastNow = null;
   let saveAccum = 0;
   let fpsSmooth = 60;
 
@@ -1859,21 +1876,21 @@ export async function bootGame(canvas) {
   }
 
   function animate(now) {
-    const dt = Math.min(0.1, (now - lastNow) / 1000);
+    const dt = lastNow === null ? 1 / 60 : Math.max(0, Math.min(0.1, (now - lastNow) / 1000));
     lastNow = now;
     if (dt > 0.0005) fpsSmooth = fpsSmooth * 0.9 + Math.min(240, 1 / dt) * 0.1;
 
     if (!paused) {
       if (!upgradeShop.isOpen) {
-        sim.playerCtrl.pollHoldInput(now, paused, {
+        sim.playerCtrl.pollHoldInput(performance.now(), paused, {
           onGrabHold: () => sim.tryGrabSnowball('hold'),
           onHammerSwing: () => sim.performHammerSwing(),
         });
       }
 
-      const frozen = Math.min(hitstopSec, dt);
-      hitstopSec -= frozen;
-      const worldDt = dt - frozen;
+      const frozen = Math.max(0, Math.min(hitstopSec, dt));
+      hitstopSec = Math.max(0, hitstopSec - frozen);
+      const worldDt = Math.max(0, dt - frozen);
 
       sim.update(worldDt);
       const evs = sim.consumeEvents();

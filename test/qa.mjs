@@ -26,6 +26,7 @@ import {
   getSnowballMaxRadius,
   getSnowballAbsorptionRate,
   getSnowballHeatGainPerMeter,
+  getHeldRollGrowthDistance,
   getSnowballRadiusDelta,
   getSnowballHeatDelta,
   getSnowballMeltRadius,
@@ -54,26 +55,26 @@ import {
   getVisualSnowHeight,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from '../src/data/balance.js?v=60';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=60';
-import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=60';
-import { SparseSnowField } from '../src/snowField.js?v=60';
+} from '../src/data/balance.js?v=61';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=61';
+import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=61';
+import { SparseSnowField } from '../src/snowField.js?v=61';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=60';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=60';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=60';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=60';
+} from '../src/entities/snowball.js?v=61';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=61';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=61';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=61';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=60';
-import { GameSimulation } from '../src/game.js?v=60';
+} from '../src/ui/menu.js?v=61';
+import { GameSimulation } from '../src/game.js?v=61';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -110,10 +111,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=60 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=60 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=61 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=61 Consistency');
 {
-  assert(VERSION === '60', `config VERSION === '60' (actual=${VERSION})`);
+  assert(VERSION === '61', `config VERSION === '61' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -166,7 +167,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=6
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=60 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=61 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -840,6 +841,102 @@ section('10. v60 Landmark/Rock Colliders, Snowball Ricochet, Bridge/Mine Clearan
   assert(
     approx(r1, 7.0) && approx(r5, 14.0) && approx(s1, 1.0) && approx(s5, 2.0),
     `재점화 화로 Lv1->Lv5 흡입 반경(${r1}m->${r5}m) 및 링 스케일(${s1.toFixed(2)}×->${s5.toFixed(2)}×) 동기화 정확`
+  );
+}
+
+// ── 11. v61 망치 즉시 반응 입력, 마우스 흔들기 꼼수 차단 & 열저항/초반 해금 검증 ──
+section('11. v61 Instant Hammer Input, Anti-Wiggle Roll Cap & MeltResistance/Early Hook');
+{
+  assert(approx(BALANCE.hammer.holdThresholdSec, 0.14), `holdThresholdSec 0.14s 단축 확인 (${BALANCE.hammer.holdThresholdSec}s)`);
+
+  const playerSrc = fs.readFileSync(path.join(ROOT, 'src/core/player.js'), 'utf8');
+  assert(
+    playerSrc.includes('!handlers.canGrabSlowSnowball?.()') && playerSrc.includes('handlers.onHammerSwing?.()'),
+    'player.js mousedown 비저속 대상 즉시 망치 스윙 분기 확인'
+  );
+
+  // (1) 이동 중인 리바운드 대상 / 공중 구체 / 빈 공간 조준 시 canGrabSlowSnowball() === false, 저속 지상 구체 조준 시 true
+  const aimSim = new GameSimulation();
+  const p = aimSim.state.player;
+  p.x = 0; p.z = 8; p.yaw = 0; p.pitch = -0.18;
+  assert(aimSim.canGrabSlowSnowball() === false, '빈 설원 조준 시 canGrabSlowSnowball() === false (즉시 스윙)');
+
+  const slowBall = aimSim.snowballPool.acquire({
+    x: 0,
+    y: aimSim.getSnowSurfaceY(0, 10.2) + R_MIN * 0.88,
+    z: 10.2,
+    vx: 0,
+    vy: 0,
+    vz: 0.1,
+    radius: R_MIN,
+    heat: 10,
+    generation: 0,
+    state: SNOWBALL_STATES.FREE_ROLLING,
+    launchedByHammer: false,
+  });
+  assert(aimSim.canGrabSlowSnowball() === true, '3.2m 이내 저속 지상 구체 조준 시 canGrabSlowSnowball() === true (홀드/단타 판별)');
+
+  slowBall.velocity.set(0, 0, -4.5); // 이동 중인 리바운드 대상
+  assert(aimSim.canGrabSlowSnowball() === false, '이동 중인 리바운드 대상 조준 시 canGrabSlowSnowball() === false (mousedown 즉시 스윙)');
+
+  slowBall.velocity.set(0, 0, 0);
+  slowBall.launchedByHammer = true;
+  assert(aimSim.canGrabSlowSnowball() === false, '망치 타격 직후 구체(launchedByHammer) 조준 시 canGrabSlowSnowball() === false');
+
+  slowBall.launchedByHammer = false;
+  slowBall.state = SNOWBALL_STATES.AIRBORNE;
+  assert(aimSim.canGrabSlowSnowball() === false, '공중(AIRBORNE) 리바운드 대상 조준 시 canGrabSlowSnowball() === false');
+
+  // (2) HELD_ROLLING 중 플레이어 정지(vx=0, vz=0) 상태에서 시점만 180도 왕복 회전 시 반지름 증가 < 0.05m 억제 검증
+  const wiggleSim = new GameSimulation();
+  const wp = wiggleSim.state.player;
+  wp.x = 12; wp.z = 12; wp.yaw = 0; wp.pitch = -0.15;
+  const wBall = wiggleSim.summonSnowball('field');
+  const grabbed = wiggleSim.tryGrabSnowball('toggle');
+  assert(Boolean(grabbed) && wBall.state === SNOWBALL_STATES.HELD_ROLLING, 'HELD_ROLLING 테스트 구체 진입 성공');
+
+  // 안정 위치 정착 1스텝 후 초기 반지름·열기 기록
+  wiggleSim.update(1 / 60, {});
+  const startR = wBall.radius;
+  const startHeat = wBall.heat;
+  let sweptDist = 0;
+  for (let f = 0; f < 120; f++) {
+    const prevBx = wBall.position.x;
+    const prevBz = wBall.position.z;
+    // 매 프레임 시점을 180도(π) 왕복 흔들기 (플레이어는 제자리 정지)
+    wp.yaw = Math.sin((f / 120) * Math.PI * 16) * (Math.PI * 0.5);
+    wiggleSim.update(1 / 60, {});
+    sweptDist += Math.hypot(wBall.position.x - prevBx, wBall.position.z - prevBz);
+  }
+  const wiggleRadiusGain = wBall.radius - startR;
+  const wiggleHeatGain = wBall.heat - startHeat;
+  assert(
+    sweptDist > 12.0 && wiggleRadiusGain < 0.05 && wiggleHeatGain < 1.0,
+    `제자리 180° 마우스 흔들기 꼼수 차단 확인 (swept=${sweptDist.toFixed(1)}m, dR=${wiggleRadiusGain.toFixed(4)}m < 0.05m, dHeat=${wiggleHeatGain.toFixed(2)})`
+  );
+
+  // 정상적으로 걸으며 굴릴 때는 정상 성장 확인
+  wp.yaw = 0;
+  const walkStartR = wBall.radius;
+  for (let f = 0; f < 120; f++) {
+    wiggleSim.update(1 / 60, { forward: true });
+  }
+  const walkRadiusGain = wBall.radius - walkStartR;
+  assert(
+    walkRadiusGain >= 0.15 && approx(getHeldRollGrowthDistance(0.1, 0, 1 / 60), 0.03 / 60, 1e-6),
+    `정상 보행 굴리기 시 100% 정상 성장 유지 (walk dR=+${walkRadiusGain.toFixed(3)}m >= 0.15m)`
+  );
+
+  // (3) Zone 1~3 열저항(1.0 / 2.0 / 3.6) & 초반 장치 해금 baseCost 확인
+  assert(
+    approx(getZoneDef(1).meltResistance, 1.0) &&
+    approx(getZoneDef(2).meltResistance, 2.0) &&
+    approx(getZoneDef(3).meltResistance, 3.6) &&
+    getUpgradeCostById('unlockSplitGate', 0) === 220 &&
+    getUpgradeCostById('unlockLaunchRamp', 0) === 1400 &&
+    getUpgradeCostById('unlockCollector', 0) === 5200 &&
+    getUpgradeCostById('unlockDispenser', 0) === 18000,
+    'Zone 열저항(1.0/2.0/3.6) 및 코스 장치 해금 비용(220/1400/5200/18000) 정상 반영 확인'
   );
 }
 

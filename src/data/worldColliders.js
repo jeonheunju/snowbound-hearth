@@ -7,8 +7,8 @@
  *   계곡 목교 양쪽 난간 기둥(중앙 통행로는 개방!), 근거리 알프스 바위(반경 23~105m)를 포함한다.
  */
 
-import { WORLD } from '../config.js?v=60';
-import { TREASURE_LAYOUT } from '../entities/buriedTreasures.js?v=60';
+import { WORLD } from '../config.js?v=61';
+import { TREASURE_LAYOUT } from '../entities/buriedTreasures.js?v=61';
 
 function mulberry32(seed) {
   let a = seed >>> 0;

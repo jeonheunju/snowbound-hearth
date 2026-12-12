@@ -46,7 +46,7 @@ import {
   getDispenserIntervalSec,
   getSteamCrystalGain,
   getMagnetPullRange,
-} from '../src/data/balance.js?v=60';
+} from '../src/data/balance.js?v=61';
 
 // 매립 보물 18개(고대 코어 10, 간헐천 5, Roll-Bot 3)의 구역별 자연 발견 임계 해빙 면적
 const TREASURE_DISCOVERY_SCHEDULE = [
@@ -224,6 +224,7 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45 } = {}
 
   const milestoneTimes = {};
   const zoneTimes = { 1: 0 };
+  const unlockTimes = {};
   const minuteLog = [];
   const dt = 1.0;
   const maxSec = maxMinutes * 60;
@@ -338,6 +339,9 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45 } = {}
         const cost = getUpgradeCostById(bestId, simState.upgrades[bestId]);
         simState.crystals -= cost;
         simState.upgrades[bestId]++;
+        if (simState.upgrades[bestId] === 1 && !unlockTimes[bestId]) {
+          unlockTimes[bestId] = sec;
+        }
       }
     }
 
@@ -359,7 +363,7 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45 } = {}
     }
   }
 
-  return { simState, milestoneTimes, zoneTimes, minuteLog };
+  return { simState, milestoneTimes, zoneTimes, unlockTimes, minuteLog };
 }
 
 // ── CLI 실행 & 25~35분 안착 검증 ──────────────────────────────────────────────
@@ -386,6 +390,10 @@ if (isMain) {
     console.log(`  ${m.areaM2.toLocaleString('en-US').padStart(7)} m² | ${t ? `${t.toFixed(2)}분` : '미도달'} | ${m.title}`);
   }
   console.log(`\n구역 진입 시점: Zone 1 (0.0m) -> Zone 2 (${avg.zoneTimes[2]?.toFixed(2) ?? 'N/A'}m) -> Zone 3 (${avg.zoneTimes[3]?.toFixed(2) ?? 'N/A'}m)`);
+  const fmtUnlock = (id) => (avg.unlockTimes[id] != null ? `${(avg.unlockTimes[id] / 60).toFixed(2)}분(${avg.unlockTimes[id]}s)` : '미해금');
+  console.log(
+    `장치 해금 시점: 분열게이트=${fmtUnlock('unlockSplitGate')} | 점프램프=${fmtUnlock('unlockLaunchRamp')} | 재점화화로=${fmtUnlock('unlockCollector')} | 자동사출기=${fmtUnlock('unlockDispenser')} | 오버드라이브=${fmtUnlock('remoteOverdrive')}`
+  );
   console.log(`최종 원격 오버드라이브 해금: Lv ${avg.simState.upgrades.remoteOverdrive}, 총 업그레이드 구매: ${Object.values(avg.simState.upgrades).reduce((a, b) => a + b, 0)}`);
   console.log(`민감도 체크 (250,000 m²): 캐주얼(0.85×)=${casual.milestoneTimes.m_250k?.toFixed(2) ?? 'N/A'}분 | 평균(1.00×)=${avg.milestoneTimes.m_250k?.toFixed(2) ?? 'N/A'}분 | 숙련(1.15×)=${active.milestoneTimes.m_250k?.toFixed(2) ?? 'N/A'}분`);
 

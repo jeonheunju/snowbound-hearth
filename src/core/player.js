@@ -10,9 +10,9 @@ import {
   getSnowSpeedMultiplier,
   getSkiDashTrailParams,
   getPlayerFloorOffset,
-} from '../data/balance.js?v=60';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=60';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=60';
+} from '../data/balance.js?v=61';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=61';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=61';
 
 export function createPlayerState() {
   return {
@@ -142,6 +142,9 @@ export class PlayerController {
     p.vx = wx * speed;
     p.vz = wz * speed;
 
+    const prevPx = p.x;
+    const prevPz = p.z;
+
     const stepX = p.vx * dt;
     if (Math.abs(stepX) > 1e-5) {
       const nx = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, p.x + stepX));
@@ -174,6 +177,16 @@ export class PlayerController {
     if (lmRes.hits.length > 0) {
       p.x = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, lmRes.x));
       p.z = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, lmRes.z));
+    }
+
+    // 벽/장애물에 막혀 실제 이동이 차단된 경우 실제 변위로 수평 속도 보정 (벽 밀기 흔들기 꼼수 차단)
+    if (dt > 1e-5) {
+      const actualDx = p.x - prevPx;
+      const actualDz = p.z - prevPz;
+      if (Math.hypot(actualDx, actualDz) < Math.hypot(p.vx * dt, p.vz * dt) - 1e-4) {
+        p.vx = actualDx / dt;
+        p.vz = actualDz / dt;
+      }
     }
 
     const snowAfter = snowGrid.getDepthAtWorld(p.x, p.z);
@@ -272,7 +285,7 @@ export class PlayerController {
     return { bobX, bobY };
   }
 
-  /** 좌클릭 홀드 임계시간(0.18초) 체크 */
+  /** 좌클릭 홀드 임계시간(0.14초) 체크 — 저속 구체 조준 시에만 홀드 대기 */
   pollHoldInput(nowMs, isPaused, handlers) {
     if (!this._lmbDown || this._lmbResolvedHold || isPaused) return;
     if ((nowMs - this._lmbDownAt) / 1000 >= BALANCE.hammer.holdThresholdSec) {
@@ -324,6 +337,11 @@ export class PlayerController {
           return;
         }
         if (this.state.heldSnowballId) {
+          handlers.onHammerSwing?.();
+          return;
+        }
+        // v61: 잡아서 굴릴 저속 지상 구체(3.2m 이내)가 아니면 홀드 대기 없이 mousedown 즉시 망치 스윙!
+        if (!handlers.canGrabSlowSnowball?.()) {
           handlers.onHammerSwing?.();
           return;
         }

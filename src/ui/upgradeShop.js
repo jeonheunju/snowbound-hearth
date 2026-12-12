@@ -28,7 +28,7 @@ import {
   getSprintMultiplier,
   getCrystalUpgradeMultiplier,
   R_MIN,
-} from '../data/balance.js?v=60';
+} from '../data/balance.js?v=61';
 
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 

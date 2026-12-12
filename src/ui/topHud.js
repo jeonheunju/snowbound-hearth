@@ -18,8 +18,8 @@ import {
   getOverchargeDurationSec,
   getOverchargeMeltMultiplier,
   getOverchargeCrystalMultiplier,
-} from '../data/balance.js?v=60';
-import { loadUiFrames } from './frameImage.js?v=60';
+} from '../data/balance.js?v=61';
+import { loadUiFrames } from './frameImage.js?v=61';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });

@@ -58,7 +58,7 @@ export const BALANCE = Object.freeze({
       innerRadiusM: 80.0,
       radiusBound: 220.0,
       snowDepth: 2.2,
-      meltResistance: 4.0,
+      meltResistance: 2.0,
       zoneMultiplier: 2.8,
     },
     {
@@ -68,7 +68,7 @@ export const BALANCE = Object.freeze({
       innerRadiusM: 220.0,
       radiusBound: 420.0,
       snowDepth: 4.5,
-      meltResistance: 9.2,
+      meltResistance: 3.6,
       zoneMultiplier: 7.5,
     },
   ],
@@ -115,6 +115,8 @@ export const BALANCE = Object.freeze({
     grabRangeM: 3.2,
     holdBaseDistM: 1.6,
     holdSpringRate: 13.0,
+    heldGrowthPlayerMoveRatio: 1.35,
+    heldGrowthBasePerSec: 0.03,
     snowAbsorptionBase: 0.12,
     snowAbsorptionPerLevel: 0.032,
     radiusGrowthDrag: 1.4,
@@ -161,7 +163,7 @@ export const BALANCE = Object.freeze({
     launchPitchBonusDeg: 8.0,
     swingRangeM: 4.5,
     slamRangeM: 4.2,
-    holdThresholdSec: 0.18,
+    holdThresholdSec: 0.14,
     reboundSpeedMult: 1.25,
     reboundMultPerPowerLevel: 0.035,
     reboundHeatGainRatio: 0.35,
@@ -310,9 +312,9 @@ export const BALANCE = Object.freeze({
 
   // 단일 주재화: 증기 결정 (Steam Crystal)
   crystal: {
-    baseCrystalPerM2: 0.85,
+    baseCrystalPerM2: 0.46,
     hitCountBonusPerHit: 0.25,
-    magnetBonusPerLevel: 0.22,
+    magnetBonusPerLevel: 0.15,
   },
 
   // Phase 3: 30분 데모 마일스톤 5단계 (상단 비차단 토스트)
@@ -335,28 +337,28 @@ export const UPGRADE_TABS = Object.freeze([
 
 export const UPGRADE_DEFS = Object.freeze([
   // [탭 A. 열기 망치]
-  { id: 'hammerPower', tab: 'hammer', name: '망치 충격력', icon: 'hammer_power', maxLevel: 10, baseCost: 160, growthRate: 3.15 },
-  { id: 'pressureBlast', tab: 'hammer', name: '압력 폭발', icon: 'pressure_blast', maxLevel: 10, baseCost: 220, growthRate: 3.25 },
-  { id: 'overchargeChain', tab: 'hammer', name: '오버차지 연쇄', icon: 'overcharge', maxLevel: 5, baseCost: 2200, growthRate: 4.8 },
-  { id: 'magnetPull', tab: 'hammer', name: '자기장 끌어당김', icon: 'magnet', maxLevel: 5, baseCost: 850, growthRate: 3.9 },
+  { id: 'hammerPower', tab: 'hammer', name: '망치 충격력', icon: 'hammer_power', maxLevel: 10, baseCost: 160, growthRate: 4.35 },
+  { id: 'pressureBlast', tab: 'hammer', name: '압력 폭발', icon: 'pressure_blast', maxLevel: 10, baseCost: 220, growthRate: 4.55 },
+  { id: 'overchargeChain', tab: 'hammer', name: '오버차지 연쇄', icon: 'overcharge', maxLevel: 5, baseCost: 2200, growthRate: 6.8 },
+  { id: 'magnetPull', tab: 'hammer', name: '자기장 끌어당김', icon: 'magnet', maxLevel: 5, baseCost: 850, growthRate: 5.2 },
 
   // [탭 B. 눈덩이 물리]
-  { id: 'maxSnowballSize', tab: 'snowball', name: '최대 눈덩이 크기', icon: 'size', maxLevel: 10, baseCost: 260, growthRate: 4.0 },
-  { id: 'snowAbsorption', tab: 'snowball', name: '눈 흡수율', icon: 'absorb', maxLevel: 8, baseCost: 200, growthRate: 3.35 },
-  { id: 'lavaCoreHeat', tab: 'snowball', name: '용암 코어 축열', icon: 'heat', maxLevel: 10, baseCost: 180, growthRate: 3.1 },
-  { id: 'maxActiveBalls', tab: 'snowball', name: '동시 구체 한도', icon: 'balls', maxLevel: 6, baseCost: 4800, growthRate: 5.4 },
+  { id: 'maxSnowballSize', tab: 'snowball', name: '최대 눈덩이 크기', icon: 'size', maxLevel: 10, baseCost: 260, growthRate: 6.8 },
+  { id: 'snowAbsorption', tab: 'snowball', name: '눈 흡수율', icon: 'absorb', maxLevel: 8, baseCost: 200, growthRate: 4.8 },
+  { id: 'lavaCoreHeat', tab: 'snowball', name: '용암 코어 축열', icon: 'heat', maxLevel: 10, baseCost: 180, growthRate: 4.4 },
+  { id: 'maxActiveBalls', tab: 'snowball', name: '동시 구체 한도', icon: 'balls', maxLevel: 6, baseCost: 4800, growthRate: 8.6 },
 
   // [탭 C. 코스 장치]
-  { id: 'unlockSplitGate', tab: 'contraption', name: '분열 게이트', icon: 'split_gate', maxLevel: 4, baseCost: 850, growthRate: 8.5 },
-  { id: 'unlockLaunchRamp', tab: 'contraption', name: '점프 램프', icon: 'launch_ramp', maxLevel: 5, baseCost: 3400, growthRate: 6.2 },
-  { id: 'unlockCollector', tab: 'contraption', name: '재점화 화로', icon: 'collector', maxLevel: 5, baseCost: 9800, growthRate: 5.8 },
-  { id: 'unlockDispenser', tab: 'contraption', name: '자동 사출기', icon: 'dispenser', maxLevel: 6, baseCost: 28000, growthRate: 5.2 },
+  { id: 'unlockSplitGate', tab: 'contraption', name: '분열 게이트', icon: 'split_gate', maxLevel: 4, baseCost: 220, growthRate: 9.5 },
+  { id: 'unlockLaunchRamp', tab: 'contraption', name: '점프 램프', icon: 'launch_ramp', maxLevel: 5, baseCost: 1400, growthRate: 9.0 },
+  { id: 'unlockCollector', tab: 'contraption', name: '재점화 화로', icon: 'collector', maxLevel: 5, baseCost: 5200, growthRate: 8.6 },
+  { id: 'unlockDispenser', tab: 'contraption', name: '자동 사출기', icon: 'dispenser', maxLevel: 6, baseCost: 18000, growthRate: 8.2 },
 
   // [탭 D. 이동 & 개척]
-  { id: 'snowBoots', tab: 'mobility', name: '설원 질주 부츠', icon: 'boots', maxLevel: 6, baseCost: 240, growthRate: 3.45 },
-  { id: 'thermalSkiDash', tab: 'mobility', name: '열기 스키 대시', icon: 'ski_dash', maxLevel: 4, baseCost: 1300, growthRate: 4.8 },
-  { id: 'crystalMagnet', tab: 'mobility', name: '결정 자석 & 배율', icon: 'crystal_mult', maxLevel: 8, baseCost: 600, growthRate: 3.9 },
-  { id: 'remoteOverdrive', tab: 'mobility', name: '원격 코스 오버드라이브', icon: 'overdrive', maxLevel: 1, baseCost: 380000, growthRate: 1.0 },
+  { id: 'snowBoots', tab: 'mobility', name: '설원 질주 부츠', icon: 'boots', maxLevel: 6, baseCost: 240, growthRate: 4.6 },
+  { id: 'thermalSkiDash', tab: 'mobility', name: '열기 스키 대시', icon: 'ski_dash', maxLevel: 4, baseCost: 1300, growthRate: 6.4 },
+  { id: 'crystalMagnet', tab: 'mobility', name: '결정 자석 & 배율', icon: 'crystal_mult', maxLevel: 8, baseCost: 600, growthRate: 6.0 },
+  { id: 'remoteOverdrive', tab: 'mobility', name: '원격 코스 오버드라이브', icon: 'overdrive', maxLevel: 1, baseCost: 185000, growthRate: 1.0 },
 ]);
 
 export const UPGRADE_MAP = Object.freeze(Object.fromEntries(UPGRADE_DEFS.map((u) => [u.id, u])));
@@ -413,7 +415,7 @@ export function getZoneCrystalMultiplier(zone = 1) {
   return getZoneDef(zone).zoneMultiplier;
 }
 
-/** 거리별 열저항 (Zone 1: 1.0, Zone 2: 1.65, Zone 3: 2.75) */
+/** 거리별 열저항 (Zone 1: 1.0, Zone 2: 2.0, Zone 3: 3.6) */
 export function getMeltResistanceAt(x, z, hearthX = 0, hearthZ = 0) {
   const dist = Math.hypot(x - hearthX, z - hearthZ);
   const z1 = BALANCE.zones[0];
@@ -645,6 +647,13 @@ export function getSnowballAbsorptionRate(absorbLevel = 0) {
 export function getSnowballHeatGainPerMeter(heatLevel = 0) {
   const s = BALANCE.snowball;
   return s.heatGainPerMeterBase + s.heatGainPerLevel * Math.max(0, heatLevel);
+}
+
+/** HELD_ROLLING 중 제자리 시점 흔들기 꼼수 차단: 실제 플레이어 이동 거리 기반 유효 성장 거리 원본 수식 */
+export function getHeldRollGrowthDistance(ballDs, playerMoveDs, dt) {
+  if (ballDs <= 0) return 0;
+  const s = BALANCE.snowball;
+  return Math.min(ballDs, Math.max(0, playerMoveDs) * s.heldGrowthPlayerMoveRatio + s.heldGrowthBasePerSec * Math.max(0, dt));
 }
 
 /** dRadius = (ds * snowAbsorptionRate) / (1 + radius * 1.4) */
