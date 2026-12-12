@@ -54,24 +54,26 @@ import {
   getVisualSnowHeight,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from '../src/data/balance.js?v=59';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=59';
-import { SparseSnowField } from '../src/snowField.js?v=59';
+} from '../src/data/balance.js?v=60';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=60';
+import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=60';
+import { SparseSnowField } from '../src/snowField.js?v=60';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=59';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=59';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=59';
+} from '../src/entities/snowball.js?v=60';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=60';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=60';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=60';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=59';
-import { GameSimulation } from '../src/game.js?v=59';
+} from '../src/ui/menu.js?v=60';
+import { GameSimulation } from '../src/game.js?v=60';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -108,14 +110,15 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=59 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=59 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=60 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=60 Consistency');
 {
-  assert(VERSION === '59', `config VERSION === '59' (actual=${VERSION})`);
+  assert(VERSION === '60', `config VERSION === '60' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
     'src/snowChunks.js',
+    'src/data/worldColliders.js',
     'assets/ui/ui_top_center_hud.png',
     'assets/models/hearth_stage2.glb',
     'src/ui/frameImage.js',
@@ -163,7 +166,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=5
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=59 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=60 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -735,6 +738,108 @@ section('9. v57 Unified Visual Snow Height, Zone 1~3 Camera Clearance & Contrapt
     approx(rebEv.overchargeCrystalMult, expCrys, 0.01) &&
     expSec > 6.5,
     `overchargeChain Lv5 리바운드 동적 수치 발행 (${rebEv?.overchargeSec?.toFixed(1)}s, 해빙 ${rebEv?.overchargeMeltMult?.toFixed(2)}×, 결정 ${rebEv?.overchargeCrystalMult?.toFixed(2)}×)`
+  );
+}
+
+// ── 10. v60 랜드마크·바위 충돌, 탄성 반사, 목교/폐광 침수 보정 & 업그레이드 시각 동기화 ──
+section('10. v60 Landmark/Rock Colliders, Snowball Ricochet, Bridge/Mine Clearance & Upgrade Visual Sync');
+{
+  const cols = getLandmarkColliders();
+  assert(cols.length >= 25, `랜드마크 + 근거리 바위 공용 콜라이더 생성 (count=${cols.length})`);
+
+  // (1) 플레이어가 통나무 산장(cabinPos) 중심 좌표로 진입하지 못하고 정상 차단/슬라이딩되는지 검증
+  const sim = new GameSimulation();
+  const cab = WORLD.cabinPos;
+  const p = sim.state.player;
+  // 산장 앞(동쪽 5m)에서 산장 중심 방향으로 2초간 직진
+  p.x = cab.x + 5.2;
+  p.z = cab.z;
+  p.yaw = Math.atan2(cab.x - p.x, cab.z - p.z);
+  for (let f = 0; f < 120; f++) {
+    sim.update(1 / 60, { forward: true });
+  }
+  const playerDistToCabin = Math.hypot(p.x - cab.x, p.z - cab.z);
+  assert(
+    playerDistToCabin >= 2.0 && !findBlockingLandmark(p.x, p.z, PLAYER.radius - 0.05),
+    `플레이어 통나무 산장 진입 차단 & 벽면 슬라이딩 정상 (distToCenter=${playerDistToCabin.toFixed(2)}m)`
+  );
+
+  // (2) 눈덩이가 통나무 산장 벽에 고속 충돌 시 진입 차단 및 탄성 반사(snowball_bounce 이벤트) 검증
+  const ballSim = new GameSimulation();
+  const startX = cab.x + 5.5;
+  const startZ = cab.z;
+  const ball = ballSim.snowballPool.acquire({
+    x: startX,
+    y: ballSim.getSnowSurfaceY(startX, startZ) + 0.65,
+    z: startZ,
+    vx: -14.0,
+    vy: 0,
+    vz: 0,
+    radius: 0.72,
+    heat: 60,
+    state: SNOWBALL_STATES.FREE_ROLLING,
+  });
+  let bouncedCabin = false;
+  let bounceSpeed = 0;
+  let postBounceVx = 0;
+  let minBallCabinDist = Infinity;
+  ballSim.consumeEvents();
+  for (let f = 0; f < 90; f++) {
+    ballSim.update(1 / 60, {});
+    const d = Math.hypot(ball.position.x - cab.x, ball.position.z - cab.z);
+    if (d < minBallCabinDist) minBallCabinDist = d;
+    for (const ev of ballSim.consumeEvents()) {
+      if (ev.type === 'snowball_bounce' && ev.colliderId === 'cabin') {
+        bouncedCabin = true;
+        bounceSpeed = ev.speed || 0;
+        postBounceVx = ball.velocity.x;
+      }
+    }
+  }
+  assert(
+    bouncedCabin && bounceSpeed > 4.0 && postBounceVx > 0.5 && minBallCabinDist >= 2.1,
+    `눈덩이 통나무 산장 벽 탄성 반사(리코셰) 정상 (bounced=${bouncedCabin}, impactSpd=${bounceSpeed.toFixed(2)}, vxPostBounce=${postBounceVx.toFixed(2)}, minDist=${minBallCabinDist.toFixed(2)}m)`
+  );
+
+  // (3) 계곡 목교 중앙 통행로는 개방(통과 가능) & 양쪽 난간은 차단 확인
+  assert(
+    !findBlockingLandmark(WORLD.bridgePos.x, WORLD.bridgePos.z, PLAYER.radius) &&
+    Boolean(findBlockingLandmark(WORLD.bridgePos.x - 2.05, WORLD.bridgePos.z, PLAYER.radius)),
+    '계곡 목교 중앙 통행로 개방 & 양쪽 난간 기둥 차단 정상'
+  );
+
+  // (4) 통나무 산장 내부에 코스 장치 배치 시 blocked_landmark 거부 확인
+  const placeSim = new GameSimulation();
+  placeSim.state.resources.steamCrystal = 9999;
+  placeSim.state.upgrades.unlockSplitGate = 2;
+  const checkCab = placeSim.contraptions.validatePlacement(
+    'split_gate',
+    cab.x,
+    cab.z,
+    placeSim.state.resources.steamCrystal,
+    placeSim.state.upgrades
+  );
+  assert(
+    !checkCab.valid && checkCab.reason === 'blocked_landmark',
+    `산장 내부 장치 배치 차단 (valid=${checkCab.valid}, reason=${checkCab.reason})`
+  );
+
+  // (5) 목교 상판 & 옛 폐광 철길 입구 초기 적설 침수 보정 확인 (<= 0.12m)
+  const bridgeSnow = getInitialSnowDepthAt(WORLD.bridgePos.x, WORLD.bridgePos.z);
+  const mineSnow = getInitialSnowDepthAt(WORLD.minePos.x, WORLD.minePos.z);
+  assert(
+    bridgeSnow <= 0.12 && mineSnow <= 0.12,
+    `목교(${bridgeSnow.toFixed(3)}m) & 폐광 입구(${mineSnow.toFixed(3)}m) 적설 침수 보정 확인 (<= 0.12m)`
+  );
+
+  // (6) 재점화 화로 Lv1(7m)->Lv5(14m) 흡입 반경 확장 & 링 스케일(1.0x -> 2.0x) 동기화 검증
+  const r1 = getCollectorRadius(1);
+  const r5 = getCollectorRadius(5);
+  const s1 = getCollectorRingScale(1);
+  const s5 = getCollectorRingScale(5);
+  assert(
+    approx(r1, 7.0) && approx(r5, 14.0) && approx(s1, 1.0) && approx(s5, 2.0),
+    `재점화 화로 Lv1->Lv5 흡입 반경(${r1}m->${r5}m) 및 링 스케일(${s1.toFixed(2)}×->${s5.toFixed(2)}×) 동기화 정확`
   );
 }
 

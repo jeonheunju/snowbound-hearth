@@ -12,7 +12,7 @@
  * - 걷기 봅핑(Bobbing) + 시선 회전 무기 지연(Weapon Sway) + 선딜/후딜 타격 모션 + 주황 열기 스윙 궤적(Trail)
  */
 
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=59';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=60';
 
 const TRAIL_SEGMENTS = 14;
 

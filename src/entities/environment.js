@@ -12,9 +12,9 @@
  * - Top-Snow 알프스 화강암 바위/절벽 능선 + 플레이어 주변 느리게 흩날리는 공기 중 눈가루 파티클
  */
 
-import { PALETTE, WORLD, getGroundElevation } from '../config.js?v=59';
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=59';
-import { TREASURE_LAYOUT } from './buriedTreasures.js?v=59';
+import { PALETTE, WORLD, getGroundElevation } from '../config.js?v=60';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=60';
+import { getNearRockPlacements, isBlockedScenerySpot } from '../data/worldColliders.js?v=60';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -316,29 +316,6 @@ function createSnowflakeTexture(THREE) {
   return tex;
 }
 
-const LANDMARK_EXCLUSIONS = [
-  { pos: WORLD.cabinPos, r: 6.2 },
-  { pos: WORLD.woodshedPos, r: 4.5 },
-  { pos: WORLD.bridgePos, r: 5.5 },
-  { pos: WORLD.minePos, r: 6.5 },
-  { pos: WORLD.outpostPos, r: 5.5 },
-  { pos: WORLD.gatePos, r: 12.0 },
-];
-
-/** 중앙 18m 활동 공간(r < 19.5m) + 18개 매립 보물 + 6개 랜드마크 충돌 회피 */
-function isBlockedScenerySpot(x, z, minTreasureDist = 8.0) {
-  if (Math.hypot(x, z) < 19.5) return true;
-  // 북쪽 산문 협곡 & 목교 시야 중심선 통로(x = -6..+6, z = -54..+12)는 탁 트이게 보존
-  if (Math.abs(x) < 6.5 && z < 12 && z > -56) return true;
-  for (const lm of LANDMARK_EXCLUSIONS) {
-    if (Math.hypot(x - lm.pos.x, z - lm.pos.z) < lm.r) return true;
-  }
-  for (const t of TREASURE_LAYOUT) {
-    if (Math.hypot(x - t.x, z - t.z) < minTreasureDist) return true;
-  }
-  return false;
-}
-
 /**
  * c2b325c 초기 설산 6대 랜드마크 생성 (시각 배경 전용, 벌목/상호작용 로직 없음)
  */
@@ -405,22 +382,31 @@ function buildRestoredLandmarks(THREE, scene, roofSnowMat) {
   woodshed.add(shedRoof, shedSnow);
   group.add(woodshed);
 
-  // 3) 계곡 목교 (Timber Bridge — 북쪽 협곡 길목)
+  // 3) 계곡 목교 (Timber Bridge — 북쪽 협곡 길목, 상판 y=0.24 + 양끝 목재 경사로 발판으로 적설 침수 방지)
   const bridge = new THREE.Group();
   bridge.position.set(WORLD.bridgePos.x, getGroundElevation(WORLD.bridgePos.x, WORLD.bridgePos.z), WORLD.bridgePos.z);
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.18, 4.6), timberMat);
-  deck.position.y = 0.12;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.20, 4.6), timberMat);
+  deck.position.y = 0.24;
+  deck.castShadow = true;
   deck.receiveShadow = true;
   bridge.add(deck);
+  // 양끝 짧은 목재 경사로 발판 (눈길 -> 상판 자연스러운 진입)
+  for (const dirZ of [-1, 1]) {
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.14, 1.35), timberMat);
+    ramp.position.set(0, 0.12, dirZ * 2.82);
+    ramp.rotation.x = dirZ * 0.21;
+    ramp.receiveShadow = true;
+    bridge.add(ramp);
+  }
   for (const sx of [-1.95, 1.95]) {
     for (const sz of [-1.8, 0, 1.8]) {
-      const bp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.05, 0.16), timberMat);
-      bp.position.set(sx, 0.56, sz);
+      const bp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.15, 0.16), timberMat);
+      bp.position.set(sx, 0.68, sz);
       bp.castShadow = true;
       bridge.add(bp);
     }
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 4.0), timberMat);
-    rail.position.set(sx, 0.98, 0);
+    rail.position.set(sx, 1.14, 0);
     bridge.add(rail);
   }
   group.add(bridge);
@@ -659,23 +645,8 @@ export class ValleyEnvironmentView {
       scene.add(this.oakTrunks, this.oakFoliage, this.oakSnow);
     }
 
-    // 3) 알프스 설원 바위 & 계곡 절벽 능선 (Top-Snow 셰이더, 중앙 18m 완전 개방)
-    const rockPlacements = [];
-    for (let i = 0; i < 48; i++) {
-      const ang = (i / 48) * Math.PI * 2 + (rng() - 0.5) * 0.16;
-      const dist = 23 + rng() * 82;
-      const x = Math.cos(ang) * dist;
-      const z = Math.sin(ang) * dist;
-      if (isBlockedScenerySpot(x, z, 8.5)) continue;
-      rockPlacements.push({
-        x,
-        z,
-        sx: 1.7 + rng() * 3.0,
-        sy: 1.2 + rng() * 2.4,
-        sz: 1.6 + rng() * 2.8,
-        rotY: rng() * Math.PI * 2,
-      });
-    }
+    // 3) 알프스 설원 바위 & 계곡 절벽 능선 (근거리 바위는 worldColliders.js와 100% 좌표 공유 -> 시각-물리 일치)
+    const rockPlacements = [...getNearRockPlacements()];
     // 원경 알프스 계곡 절벽 능선 링 (반경 155 ~ 196m)
     for (let i = 0; i < 64; i++) {
       const ang = (i / 64) * Math.PI * 2 + (rng() - 0.5) * 0.08;

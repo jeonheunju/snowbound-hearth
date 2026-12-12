@@ -18,8 +18,8 @@ import {
   getOverchargeDurationSec,
   getOverchargeMeltMultiplier,
   getOverchargeCrystalMultiplier,
-} from '../data/balance.js?v=59';
-import { loadUiFrames } from './frameImage.js?v=59';
+} from '../data/balance.js?v=60';
+import { loadUiFrames } from './frameImage.js?v=60';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -239,7 +239,9 @@ export class TopHud {
               ? `증기 결정 부족 (필요 ${INT_FMT.format(ev.cost || 0)})`
               : ev.reason === 'limit_reached'
                 ? '최대 배치 한도 도달'
-                : '설치 불가 위치';
+                : ev.reason === 'blocked_landmark'
+                  ? '건물/장애물과 겹칩니다'
+                  : '설치 불가 위치';
       this.showFeedback(reasonText, 950);
     } else if (ev.type === 'contraption_placed') {
       const def = getContraptionDef(ev.item?.type);

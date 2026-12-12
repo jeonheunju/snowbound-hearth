@@ -15,8 +15,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-import { BALANCE } from '../data/balance.js?v=59';
-import { PALETTE, PLAYER } from '../config.js?v=59';
+import { BALANCE } from '../data/balance.js?v=60';
+import { PALETTE, PLAYER } from '../config.js?v=60';
 
 /** c2b325c 원작 스카이돔 색감(#dfcab4 -> #5f768f, pow(yRatio, 0.72)) + 은은한 겨울 황혼 구름 */
 function createRestoredSkyDome(THREE, sunDirNormalized) {

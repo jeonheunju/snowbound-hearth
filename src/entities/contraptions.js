@@ -34,14 +34,22 @@ import {
   getMaxDispenserCount,
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
-} from '../data/balance.js?v=59';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=59';
-import { SNOWBALL_STATES } from './snowball.js?v=59';
+} from '../data/balance.js?v=60';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=60';
+import { findBlockingLandmark } from '../data/worldColliders.js?v=60';
+import { SNOWBALL_STATES } from './snowball.js?v=60';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=59';
+} from '../art/steampunkMaterials.js?v=60';
+
+/** 재점화 화로 바닥 흡입 링 스케일 배율 (Lv 1: 7m -> 1.0×, Lv 5: 14m -> 2.0×) */
+export function getCollectorRingScale(unlockCollectorLevel = 1) {
+  const baseR = BALANCE.contraptions.collector_hearth.baseCollectRadiusM;
+  const targetR = getCollectorRadius(Math.max(1, unlockCollectorLevel || 1));
+  return targetR / Math.max(0.01, baseR);
+}
 
 /**
  * 코스 장치 4종 시뮬레이션 관리자 (Node.js Headless QA / 브라우저 공용)
@@ -121,6 +129,11 @@ export class ContraptionManager {
     const minHearthDist = BALANCE.hearth.colliderRadiusM + def.footprintRadiusM + 0.85;
     if (Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) < minHearthDist) {
       return { valid: false, reason: 'blocked_hearth', cost };
+    }
+
+    // 6대 랜드마크 건물/기둥/빙벽 및 근거리 바위 겹침 차단
+    if (findBlockingLandmark(x, z, def.footprintRadiusM * 0.85)) {
+      return { valid: false, reason: 'blocked_landmark', cost };
     }
 
     // 기존 배치 장치와 겹침 방지
@@ -908,6 +921,7 @@ export function buildContraptionModel(THREE, type, isPreview = false) {
       rMesh.position.y = 0.05;
       group.add(rMesh);
       animRefs.ringMat = rMat;
+      animRefs.ringMesh = rMesh;
     }
   } else if (type === 'dispenser') {
     const chargeMat = mkPrev(0xffb83c, {
@@ -1021,9 +1035,10 @@ export class ContraptionView {
     slot.peak = peak;
   }
 
-  update(dt, elapsedSec) {
+  update(dt, elapsedSec, upgrades = null) {
     const aliveIds = new Set();
     const list = this.manager.items;
+    const collectorRingScale = getCollectorRingScale(upgrades?.unlockCollector || 1);
 
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
@@ -1058,8 +1073,13 @@ export class ContraptionView {
           const kick = c.recoilTimer > 0 ? Math.sin((c.recoilTimer / 0.25) * Math.PI) * 0.24 : 0;
           refs.barrel.position.z = 0.92 - kick;
         }
-      } else if (c.type === 'collector_hearth' && refs.ringMat) {
-        refs.ringMat.opacity = c.reheatingCount > 0 ? 0.38 : (0.14 + 0.05 * Math.sin(elapsedSec * 3.5 + c.id));
+      } else if (c.type === 'collector_hearth') {
+        if (refs.ringMat) {
+          refs.ringMat.opacity = c.reheatingCount > 0 ? 0.38 : (0.14 + 0.05 * Math.sin(elapsedSec * 3.5 + c.id));
+        }
+        if (refs.ringMesh) {
+          refs.ringMesh.scale.setScalar(collectorRingScale);
+        }
       }
     }
 

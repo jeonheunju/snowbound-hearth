@@ -10,8 +10,9 @@ import {
   getSnowSpeedMultiplier,
   getSkiDashTrailParams,
   getPlayerFloorOffset,
-} from '../data/balance.js?v=59';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=59';
+} from '../data/balance.js?v=60';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=60';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=60';
 
 export function createPlayerState() {
   return {
@@ -144,7 +145,7 @@ export class PlayerController {
     const stepX = p.vx * dt;
     if (Math.abs(stepX) > 1e-5) {
       const nx = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, p.x + stepX));
-      if (!this._collidesHearth(nx, p.z, p.x, p.z)) {
+      if (!this._collidesHearth(nx, p.z, p.x, p.z) && !findBlockingLandmark(nx, p.z, PLAYER.radius)) {
         p.x = nx;
       }
     }
@@ -152,12 +153,12 @@ export class PlayerController {
     const stepZ = p.vz * dt;
     if (Math.abs(stepZ) > 1e-5) {
       const nz = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, p.z + stepZ));
-      if (!this._collidesHearth(p.x, nz, p.x, p.z)) {
+      if (!this._collidesHearth(p.x, nz, p.x, p.z) && !findBlockingLandmark(p.x, nz, PLAYER.radius)) {
         p.z = nz;
       }
     }
 
-    // 화로 반발 보정
+    // 화로 반발 보정 + 랜드마크·근거리 바위 부드러운 슬라이딩 분리
     const hdx = p.x - WORLD.hearthPos.x;
     const hdz = p.z - WORLD.hearthPos.z;
     const hDist = Math.hypot(hdx, hdz);
@@ -167,6 +168,12 @@ export class PlayerController {
       const uz = hDist > 1e-4 ? hdz / hDist : 1;
       p.x = WORLD.hearthPos.x + ux * minH;
       p.z = WORLD.hearthPos.z + uz * minH;
+    }
+
+    const lmRes = resolveCircleAgainstLandmarks(p.x, p.z, PLAYER.radius);
+    if (lmRes.hits.length > 0) {
+      p.x = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, lmRes.x));
+      p.z = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, lmRes.z));
     }
 
     const snowAfter = snowGrid.getDepthAtWorld(p.x, p.z);

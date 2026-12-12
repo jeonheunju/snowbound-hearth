@@ -39,20 +39,21 @@ import {
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from './data/balance.js?v=59';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=59';
-import { SparseSnowField } from './snowField.js?v=59';
-import { PlayerController, createPlayerState } from './core/player.js?v=59';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=59';
+} from './data/balance.js?v=60';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=60';
+import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=60';
+import { SparseSnowField } from './snowField.js?v=60';
+import { PlayerController, createPlayerState } from './core/player.js?v=60';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=60';
 import {
   SnowballPool,
   SnowballView,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=59';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=59';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=59';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=59';
+} from './entities/snowball.js?v=60';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=60';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=60';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=60';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -310,9 +311,10 @@ export class GameSimulation {
     return gy + getTerrainSurfaceOffset(d, initD).lift;
   }
 
-  _pushBallOutOfHearthAndBounds(ball, reflect = false) {
+  _resolveBallWorldCollisions(ball, reflect = false) {
     const r = ball.radius;
     const bounce = 0.55;
+    const landmarkBounce = 0.62;
     const minH = BALANCE.hearth.colliderRadiusM + r + 0.1;
     const dx = ball.position.x - WORLD.hearthPos.x;
     const dz = ball.position.z - WORLD.hearthPos.z;
@@ -327,6 +329,41 @@ export class GameSimulation {
         if (vn < 0) {
           ball.velocity.x -= (1 + bounce) * vn * nx;
           ball.velocity.z -= (1 + bounce) * vn * nz;
+        }
+      }
+    }
+
+    // 6대 랜드마크 벽/기둥/빙벽 & 근거리 알프스 바위 충돌 분리 및 탄성 반사(리코셰)
+    const lmRes = resolveCircleAgainstLandmarks(ball.position.x, ball.position.z, r);
+    if (lmRes.hits.length > 0) {
+      ball.position.x = lmRes.x;
+      ball.position.z = lmRes.z;
+      if (reflect) {
+        let maxImpact = 0;
+        let hitId = null;
+        for (let i = 0; i < lmRes.hits.length; i++) {
+          const hit = lmRes.hits[i];
+          const vn = ball.velocity.x * hit.nx + ball.velocity.z * hit.nz;
+          if (vn < 0) {
+            ball.velocity.x -= (1 + landmarkBounce) * vn * hit.nx;
+            ball.velocity.z -= (1 + landmarkBounce) * vn * hit.nz;
+            const imp = -vn;
+            if (imp > maxImpact) {
+              maxImpact = imp;
+              hitId = hit.collider.id;
+            }
+          }
+        }
+        if (maxImpact > 1.8) {
+          this.events.push({
+            type: 'snowball_bounce',
+            id: ball.id,
+            x: ball.position.x,
+            y: ball.position.y,
+            z: ball.position.z,
+            speed: maxImpact,
+            colliderId: hitId,
+          });
         }
       }
     }
@@ -407,7 +444,7 @@ export class GameSimulation {
     );
     if (!ball) return null;
 
-    this._pushBallOutOfHearthAndBounds(ball, false);
+    this._resolveBallWorldCollisions(ball, false);
     ball.position.y = this.getSnowSurfaceY(ball.position.x, ball.position.z) + ball.radius * 0.88;
 
     this.state.stats.totalSummons += 1;
@@ -843,7 +880,7 @@ export class GameSimulation {
           const follow = 1 - Math.exp(-s.holdSpringRate * dt);
           ball.position.x = prevX + (tx - prevX) * follow;
           ball.position.z = prevZ + (tz - prevZ) * follow;
-          this._pushBallOutOfHearthAndBounds(ball, false);
+          this._resolveBallWorldCollisions(ball, false);
 
           const dx = ball.position.x - prevX;
           const dz = ball.position.z - prevZ;
@@ -870,7 +907,7 @@ export class GameSimulation {
         ball.position.x += ball.velocity.x * dt;
         ball.position.y += ball.velocity.y * dt;
         ball.position.z += ball.velocity.z * dt;
-        this._pushBallOutOfHearthAndBounds(ball, true);
+        this._resolveBallWorldCollisions(ball, true);
 
         const floorY = this.getSnowSurfaceY(ball.position.x, ball.position.z) + ball.radius * 0.88;
         const dx = ball.position.x - prevX;
@@ -1250,15 +1287,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=59'),
-    import('./snowChunks.js?v=59'),
-    import('./entities/environment.js?v=59'),
-    import('./entities/hammer.js?v=59'),
-    import('./entities/thawFoliage.js?v=59'),
-    import('./ui/topHud.js?v=59'),
-    import('./ui/upgradeShop.js?v=59'),
-    import('./ui/menu.js?v=59'),
-    import('./audio/sfx.js?v=59'),
+    import('./core/renderer.js?v=60'),
+    import('./snowChunks.js?v=60'),
+    import('./entities/environment.js?v=60'),
+    import('./entities/hammer.js?v=60'),
+    import('./entities/thawFoliage.js?v=60'),
+    import('./ui/topHud.js?v=60'),
+    import('./ui/upgradeShop.js?v=60'),
+    import('./ui/menu.js?v=60'),
+    import('./audio/sfx.js?v=60'),
   ]);
 
   const sim = new GameSimulation();
@@ -1727,7 +1764,7 @@ export async function bootGame(canvas) {
     valleyEnv.update(Math.max(0, worldDt), sim.state.elapsedSec, p.x, p.y, p.z);
     hearthView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
     snowballView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
-    contraptionView.update(Math.max(0, worldDt), sim.state.elapsedSec);
+    contraptionView.update(Math.max(0, worldDt), sim.state.elapsedSec, sim.state.upgrades);
     treasureView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
     foliageView.update(Math.max(0, worldDt), sim.state.elapsedSec);
     buildModeView.update(sim.state.elapsedSec);

@@ -22,6 +22,11 @@ export const BALANCE = Object.freeze({
     chunkRebuildMinSec: 0.12,
     maxPooledPerLod: 48,
     farSnow: { fromM: 420, growthPerM: 0.015, maxDepthM: 10.5 },
+    // v60: 목교 상판 & 옛 폐광 철길 입구 적설 침수 방지 얕은 눈 구간
+    clearZones: {
+      bridge: { x: 0.0, z: -26.5, halfW: 2.2, halfL: 2.6, blendMarginM: 1.6, maxDepthM: 0.06 },
+      mine: { x: -30.5, z: -36.5, radiusM: 3.6, blendMarginM: 1.8, maxDepthM: 0.08 },
+    },
   },
 
   // v57: 시각 적설 높이 단일 원본 상수 (논리적 눈 두께 1.0/2.2/4.5m는 해빙 내구도에만 사용하고 3D 시각 높이는 완만 포화)
@@ -449,7 +454,29 @@ export function getInitialSnowDepthAt(x, z, hearthX = 0, hearthZ = 0) {
     baseDepth = Math.min(far.maxDepthM, z3.snowDepth + (dist - far.fromM) * far.growthPerM);
   }
 
-  return Math.max(0.22, baseDepth + ridgeNoise);
+  let depth = Math.max(0.22, baseDepth + ridgeNoise);
+
+  // v60: 계곡 목교 상판 & 옛 폐광 철길 입구 적설을 0~0.08m로 부드럽게 감쇠해 눈 밑 침수 방지
+  const cz = BALANCE.world.clearZones;
+  if (cz) {
+    const br = cz.bridge;
+    const bdx = Math.max(0, Math.abs(x - br.x) - br.halfW);
+    const bdz = Math.max(0, Math.abs(z - br.z) - br.halfL);
+    const bDist = Math.hypot(bdx, bdz);
+    if (bDist < br.blendMarginM) {
+      const bMask = _smoothstep(0, br.blendMarginM, bDist);
+      depth = br.maxDepthM + (depth - br.maxDepthM) * bMask;
+    }
+
+    const mn = cz.mine;
+    const mDist = Math.hypot(x - mn.x, z - mn.z);
+    if (mDist < mn.radiusM + mn.blendMarginM) {
+      const mMask = _smoothstep(mn.radiusM * 0.72, mn.radiusM + mn.blendMarginM, mDist);
+      depth = mn.maxDepthM + (depth - mn.maxDepthM) * mMask;
+    }
+  }
+
+  return Math.max(0, depth);
 }
 
 // ── v57 시각 적설 높이 단일 원본 수식 (청크·플레이어·눈덩이·장치·보물 공용) ──

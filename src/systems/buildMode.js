@@ -11,11 +11,12 @@ import {
   CONTRAPTION_ORDER,
   getContraptionDef,
   getCollectorRadius,
+  getSplitGateCount,
   getSplitGateFanAnglesRad,
   isContraptionUnlocked,
-} from '../data/balance.js?v=59';
-import { PLAYER, getGroundElevation } from '../config.js?v=59';
-import { buildContraptionModel } from '../entities/contraptions.js?v=59';
+} from '../data/balance.js?v=60';
+import { PLAYER, getGroundElevation } from '../config.js?v=60';
+import { buildContraptionModel, getCollectorRingScale } from '../entities/contraptions.js?v=60';
 
 const STEP_RAD = (BALANCE.contraptions.rotateStepDeg * Math.PI) / 180; // 15도
 
@@ -259,14 +260,21 @@ export class BuildModeView {
       const guides = new THREE.Group();
       guides.renderOrder = 6;
       if (type === 'split_gate') {
-        // 중앙 통과 화살표 + 부채꼴 분열 방향 화살표 (±18°)
+        // 중앙 진입 화살표 + 업그레이드 레벨(2/3/4분열)에 따라 실시간 전환되는 부채꼴 분열 화살표 세트
         guides.add(createGroundArrow(THREE, this.guideMat, 2.2, -2.5));
-        const fanAngles = getSplitGateFanAnglesRad(2);
-        for (const ang of fanAngles) {
-          const branch = new THREE.Group();
-          branch.rotation.y = ang;
-          branch.add(createGroundArrow(THREE, this.guideMat, 3.2, 0.85));
-          guides.add(branch);
+        this.splitFanGroups = new Map();
+        for (const count of [2, 3, 4]) {
+          const fanGroup = new THREE.Group();
+          const fanAngles = getSplitGateFanAnglesRad(count);
+          for (const ang of fanAngles) {
+            const branch = new THREE.Group();
+            branch.rotation.y = ang;
+            branch.add(createGroundArrow(THREE, this.guideMat, 3.2, 0.85));
+            fanGroup.add(branch);
+          }
+          fanGroup.visible = count === 2;
+          guides.add(fanGroup);
+          this.splitFanGroups.set(count, fanGroup);
         }
       } else if (type === 'launch_ramp') {
         // 30도 포물선 도약 방향 화살표 + 공중 궤적 가이드 점 4개
@@ -278,15 +286,16 @@ export class BuildModeView {
           guides.add(dot);
         }
       } else if (type === 'collector_hearth') {
-        // 후방 흡입 화살표 + 전방 고속 재발사 화살표 + 흡입 반경 링
+        // 후방 흡입 화살표 + 전방 고속 재발사 화살표 + 업그레이드 연동 흡입 반경 링
         guides.add(createGroundArrow(THREE, this.guideMat, 4.0, 1.65));
         const inArrow = createGroundArrow(THREE, this.guideMat, 2.2, -4.1);
         guides.add(inArrow);
-        const r = getCollectorRadius(0);
-        const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.16, r, 48), this.guideMat);
+        const baseR = BALANCE.contraptions.collector_hearth.baseCollectRadiusM;
+        const ring = new THREE.Mesh(new THREE.RingGeometry(baseR - 0.16, baseR, 48), this.guideMat);
         ring.rotation.x = -Math.PI * 0.5;
         ring.position.y = 0.08;
         guides.add(ring);
+        this.collectorRing = ring;
       } else if (type === 'dispenser') {
         // 자동 사출 정면 방향 화살표
         guides.add(createGroundArrow(THREE, this.guideMat, 4.0, 1.4));
@@ -324,6 +333,16 @@ export class BuildModeView {
       const snowLift = Math.max(0.08, this.sim.getSnowSurfaceY(pv.x, pv.z) - pv.y + 0.14);
       this.guideMat.color.copy(tint);
       this.guideMat.opacity = pv.valid ? 0.86 : 0.72;
+
+      const up = this.sim.state.upgrades;
+      if (bm.selectedType === 'collector_hearth' && this.collectorRing) {
+        this.collectorRing.scale.setScalar(getCollectorRingScale(up.unlockCollector || 1));
+      } else if (bm.selectedType === 'split_gate' && this.splitFanGroups) {
+        const activeSplitCount = Math.max(2, Math.min(4, getSplitGateCount(Math.max(1, up.unlockSplitGate || 1), false)));
+        for (const [count, grp] of this.splitFanGroups.entries()) {
+          grp.visible = count === activeSplitCount;
+        }
+      }
 
       for (const [type, entry] of this.previews.entries()) {
         const show = type === bm.selectedType;
