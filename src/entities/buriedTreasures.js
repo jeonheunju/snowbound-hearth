@@ -16,10 +16,10 @@ import {
   getPermanentMeltMultiplier,
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
-} from '../data/balance.js?v=58';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=58';
-import { SNOWBALL_STATES } from './snowball.js?v=58';
-import { getSteampunkMaterials, buildPressureGauge } from '../art/steampunkMaterials.js?v=58';
+} from '../data/balance.js?v=59';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=59';
+import { SNOWBALL_STATES } from './snowball.js?v=59';
+import { getSteampunkMaterials, buildPressureGauge } from '../art/steampunkMaterials.js?v=59';
 
 /** 결정론적 18개 매립 보물 좌표 (고대 코어 10 + 지열 간헐천 5 + Roll-Bot 3 = 18) */
 export const TREASURE_LAYOUT = Object.freeze([

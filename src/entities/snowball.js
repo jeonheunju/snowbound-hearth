@@ -12,7 +12,7 @@ import {
   getSnowballMaxActive,
   getSnowballMaxHeat,
   getSnowballMaxRadius,
-} from '../data/balance.js?v=58';
+} from '../data/balance.js?v=59';
 
 export const SNOWBALL_STATES = Object.freeze({
   HELD_ROLLING: 'HELD_ROLLING',

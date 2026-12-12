@@ -30,6 +30,8 @@ import {
   getSteamCrystalGain,
   getImpactHitstopSec,
   getOverchargeDurationSec,
+  getOverchargeMeltMultiplier,
+  getOverchargeCrystalMultiplier,
   getRemoteOverdriveParams,
   getMeteorImpactRadius,
   getMeteorImpactMeltDepth,
@@ -37,20 +39,20 @@ import {
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from './data/balance.js?v=58';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=58';
-import { SparseSnowField } from './snowField.js?v=58';
-import { PlayerController, createPlayerState } from './core/player.js?v=58';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=58';
+} from './data/balance.js?v=59';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=59';
+import { SparseSnowField } from './snowField.js?v=59';
+import { PlayerController, createPlayerState } from './core/player.js?v=59';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=59';
 import {
   SnowballPool,
   SnowballView,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=58';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=58';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=58';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=58';
+} from './entities/snowball.js?v=59';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=59';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=59';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=59';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -590,6 +592,7 @@ export class GameSimulation {
     this.events.push({ type: 'hammer_swing_start', hit: true, isRebound });
 
     if (isRebound) {
+      const ocLvl = this.state.upgrades.overchargeChain || 0;
       this.events.push({
         type: 'snowball_rebound',
         id: ball.id,
@@ -600,6 +603,8 @@ export class GameSimulation {
         maxHeat: ball.maxHeat,
         overcharged: true,
         overchargeSec: ball.overchargeTimer,
+        overchargeMeltMult: getOverchargeMeltMultiplier(true, ocLvl),
+        overchargeCrystalMult: getOverchargeCrystalMultiplier(true, ocLvl),
         x: ball.position.x,
         y: ball.position.y + ball.radius + 0.35,
         z: ball.position.z,
@@ -1245,15 +1250,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=58'),
-    import('./snowChunks.js?v=58'),
-    import('./entities/environment.js?v=58'),
-    import('./entities/hammer.js?v=58'),
-    import('./entities/thawFoliage.js?v=58'),
-    import('./ui/topHud.js?v=58'),
-    import('./ui/upgradeShop.js?v=58'),
-    import('./ui/menu.js?v=58'),
-    import('./audio/sfx.js?v=58'),
+    import('./core/renderer.js?v=59'),
+    import('./snowChunks.js?v=59'),
+    import('./entities/environment.js?v=59'),
+    import('./entities/hammer.js?v=59'),
+    import('./entities/thawFoliage.js?v=59'),
+    import('./ui/topHud.js?v=59'),
+    import('./ui/upgradeShop.js?v=59'),
+    import('./ui/menu.js?v=59'),
+    import('./audio/sfx.js?v=59'),
   ]);
 
   const sim = new GameSimulation();
@@ -1452,7 +1457,7 @@ export async function bootGame(canvas) {
       menu.completeOnboarding('strike');
       sim.playerCtrl.addTrauma(0.2);
       sim.playerCtrl.addKick(-0.036, -0.025, 4.0); // +4° FOV 펀치
-      hud.flashSpeedLines(false);
+      hud.flashHeatPulse(false);
       const n = scaledCount(18);
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2;
@@ -1470,7 +1475,7 @@ export async function bootGame(canvas) {
       menu.completeOnboarding('strike');
       sim.playerCtrl.addTrauma(0.36);
       sim.playerCtrl.addKick(-0.052, 0.032, 4.5); // +4.5° FOV 펀치
-      hud.flashSpeedLines(true); // 강렬한 만화 집중선 이펙트
+      hud.flashHeatPulse(true); // 따뜻한 열기 비네트 펄스
       spawnWorldFloat(ev.x, ev.y + 0.3, ev.z, ev.overcharged ? `+${ev.combo} OVERCHARGE!` : `+${ev.combo} COMBO!`, ev.overcharged ? 'is-overcharge' : '');
       const n = scaledCount(34);
       for (let i = 0; i < n; i++) {
@@ -1541,7 +1546,7 @@ export async function bootGame(canvas) {
       if (distP < 26) {
         const falloff = Math.max(0.18, 1 - distP / 26);
         sim.playerCtrl.addTrauma(Math.min(0.65, 0.38 * falloff));
-        if (distP < 16) hud.flashSpeedLines(false);
+        if (distP < 16) hud.flashHeatPulse(false);
       }
       const gy = getGroundElevation(ev.x, ev.z);
       // 확장 충격파 링 메시 + 솟구치는 증기 기둥
@@ -1588,7 +1593,7 @@ export async function bootGame(canvas) {
     } else if (ev.type === 'treasure_unlocked') {
       sfx.playTreasureUnlock(ev.treasureType);
       sim.playerCtrl.addTrauma(0.28);
-      hud.flashSpeedLines(false);
+      hud.flashHeatPulse(false);
       const n = scaledCount(30);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
@@ -1637,7 +1642,7 @@ export async function bootGame(canvas) {
       sfx.playRemoteOverdrive();
       sim.playerCtrl.addTrauma(0.45);
       sim.playerCtrl.addKick(-0.04, 0, 4.2);
-      hud.flashSpeedLines(true);
+      hud.flashHeatPulse(true);
     } else if (ev.type === 'milestone_reached') {
       sfx.playMilestone();
     } else if (ev.type === 'snowball_explode') {
@@ -1645,7 +1650,7 @@ export async function bootGame(canvas) {
       menu.completeOnboarding('slam');
       sim.playerCtrl.addTrauma(Math.min(0.75, 0.38 + (ev.explodeRadius || 2) * 0.05));
       sim.playerCtrl.addKick(-0.068, 0, 4.8); // +4.8° FOV 펀치
-      hud.flashSpeedLines(true);
+      hud.flashHeatPulse(true);
       const gy = getGroundElevation(ev.x, ev.z);
       snowballView.spawnBlastRing(ev.x, gy + 0.14, ev.z, ev.explodeRadius, false);
       snowballView.spawnBlastRing(ev.x, gy + 0.28, ev.z, ev.explodeRadius * 1.2, true);
@@ -1704,6 +1709,7 @@ export async function bootGame(canvas) {
     } else if (ev.type === 'game_reset') {
       foliageView.reset();
       snowChunks.markAllDirty();
+      hud.syncImmediate(sim);
     }
     hud.handleEvent(ev);
   }
@@ -1855,9 +1861,10 @@ export async function bootGame(canvas) {
     requestAnimationFrame(animate);
   }
 
-  // 초기 청크 빌드 + 셰이더 사전 컴파일(첫 타격/분열 히치 0)
+  // 초기 청크 빌드 + 셰이더 사전 컴파일(첫 타격/분열 히치 0) + 세이브 로드 즉시 카운터 동기화
   snowChunks.update(sim.state.player.x, sim.state.player.z, Infinity);
   renderer.compile(scene, camera);
+  hud.syncImmediate(sim);
   hud.update(sim, 1 / 60);
 
   const api = {

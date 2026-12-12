@@ -34,14 +34,14 @@ import {
   getMaxDispenserCount,
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
-} from '../data/balance.js?v=58';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=58';
-import { SNOWBALL_STATES } from './snowball.js?v=58';
+} from '../data/balance.js?v=59';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=59';
+import { SNOWBALL_STATES } from './snowball.js?v=59';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=58';
+} from '../art/steampunkMaterials.js?v=59';
 
 /**
  * 코스 장치 4종 시뮬레이션 관리자 (Node.js Headless QA / 브라우저 공용)

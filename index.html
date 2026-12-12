@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH — 열기 눈덩이 &amp; 열기 망치</title>
-  <link rel="stylesheet" href="./style.css?v=58" />
+  <link rel="stylesheet" href="./style.css?v=59" />
   <script type="importmap">
     {
       "imports": {
@@ -17,9 +17,8 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
-  <!-- 화면 가장자리 은은한 열기 글로우 & 스타일 3 만화적 타격 집중선 이펙트 -->
+  <!-- 화면 가장자리 따뜻한 열기 글로우 & 타격/폭발 열기 펄스 비네트 -->
   <div id="screen-heat-vignette" class="screen-heat-vignette" aria-hidden="true"></div>
-  <div id="comic-speedlines" class="comic-speedlines" aria-hidden="true"></div>
 
   <!-- 정중앙 1인칭 크로스헤어 & 1줄 컨텍스트 프롬프트 -->
   <div class="crosshair-wrap">
@@ -99,6 +98,11 @@
   <nav id="contraption-hotbar" class="contraption-hotbar" aria-label="코스 장치 핫바">
     <button type="button" class="hotbar-slot" data-slot="1" data-type="split_gate" title="분열 게이트 [1]">
       <kbd class="slot-key">1</kbd>
+      <svg class="slot-lock-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="#e4bc72" stroke-width="1.6" stroke-linecap="round" />
+        <rect x="3.5" y="6.8" width="9" height="6.8" rx="1.6" fill="#c79546" stroke="#231910" stroke-width="1.2" />
+        <circle cx="8" cy="10.1" r="1.1" fill="#231910" />
+      </svg>
       <svg class="slot-icon" viewBox="0 0 36 36" aria-hidden="true">
         <rect x="4" y="8" width="5" height="22" rx="1" fill="#8b9bb0" stroke="#181c22" stroke-width="1.5" />
         <rect x="27" y="8" width="5" height="22" rx="1" fill="#8b9bb0" stroke="#181c22" stroke-width="1.5" />
@@ -112,6 +116,11 @@
 
     <button type="button" class="hotbar-slot" data-slot="2" data-type="launch_ramp" title="점프 램프 [2]">
       <kbd class="slot-key">2</kbd>
+      <svg class="slot-lock-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="#e4bc72" stroke-width="1.6" stroke-linecap="round" />
+        <rect x="3.5" y="6.8" width="9" height="6.8" rx="1.6" fill="#c79546" stroke="#231910" stroke-width="1.2" />
+        <circle cx="8" cy="10.1" r="1.1" fill="#231910" />
+      </svg>
       <svg class="slot-icon" viewBox="0 0 36 36" aria-hidden="true">
         <polygon points="4,29 31,13 31,29" fill="#6f7f94" stroke="#181c22" stroke-width="1.6" />
         <line x1="6" y1="27" x2="30" y2="13" stroke="#ff9a2e" stroke-width="3" stroke-linecap="round" />
@@ -123,6 +132,11 @@
 
     <button type="button" class="hotbar-slot" data-slot="3" data-type="collector_hearth" title="재점화 화로 [3]">
       <kbd class="slot-key">3</kbd>
+      <svg class="slot-lock-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="#e4bc72" stroke-width="1.6" stroke-linecap="round" />
+        <rect x="3.5" y="6.8" width="9" height="6.8" rx="1.6" fill="#c79546" stroke="#231910" stroke-width="1.2" />
+        <circle cx="8" cy="10.1" r="1.1" fill="#231910" />
+      </svg>
       <svg class="slot-icon" viewBox="0 0 36 36" aria-hidden="true">
         <polygon points="4,13 12,17 12,24 4,28" fill="#d9a148" stroke="#181c22" stroke-width="1.5" />
         <rect x="11" y="10" width="14" height="19" rx="3" fill="#5e6c7e" stroke="#181c22" stroke-width="1.5" />
@@ -135,6 +149,11 @@
 
     <button type="button" class="hotbar-slot" data-slot="4" data-type="dispenser" title="자동 사출기 [4]">
       <kbd class="slot-key">4</kbd>
+      <svg class="slot-lock-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="#e4bc72" stroke-width="1.6" stroke-linecap="round" />
+        <rect x="3.5" y="6.8" width="9" height="6.8" rx="1.6" fill="#c79546" stroke="#231910" stroke-width="1.2" />
+        <circle cx="8" cy="10.1" r="1.1" fill="#231910" />
+      </svg>
       <svg class="slot-icon" viewBox="0 0 36 36" aria-hidden="true">
         <polygon points="8,7 22,7 19,15 11,15" fill="#d9a148" stroke="#181c22" stroke-width="1.5" />
         <rect x="6" y="14" width="18" height="14" rx="2.5" fill="#6b7b8f" stroke="#181c22" stroke-width="1.5" />
@@ -216,6 +235,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/game.js?v=58"></script>
+  <script type="module" src="./src/game.js?v=59"></script>
 </body>
 </html>

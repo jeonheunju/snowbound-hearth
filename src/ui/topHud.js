@@ -15,8 +15,11 @@ import {
   getSnowballMaxActive,
   getZoneDef,
   isContraptionUnlocked,
-} from '../data/balance.js?v=58';
-import { loadUiFrames } from './frameImage.js?v=58';
+  getOverchargeDurationSec,
+  getOverchargeMeltMultiplier,
+  getOverchargeCrystalMultiplier,
+} from '../data/balance.js?v=59';
+import { loadUiFrames } from './frameImage.js?v=59';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -34,7 +37,6 @@ export class TopHud {
     this.elComboBanner = document.getElementById('combo-banner');
     this.elMilestoneToast = document.getElementById('milestone-toast');
     this.elHeatVignette = document.getElementById('screen-heat-vignette');
-    this.elSpeedLines = document.getElementById('comic-speedlines');
     this.elBuildStrip = document.getElementById('build-mode-strip');
     this.hotbarSlots = Array.from(document.querySelectorAll('.hotbar-slot'));
     this.slotCostEls = {};
@@ -48,11 +50,13 @@ export class TopHud {
     });
 
     this.fitted = new Map();
+    this._syncedOnce = false;
     this._lastRemainingInt = TOTAL_AREA_M2;
     this._displayedMelted = 0;
     this._lastActualMelted = 0;
     this._burstWindowMelted = 0;
     this._burstWindowTimer = 0;
+    this._heatPulseTimer = null;
     this._lastPrompt = '';
     this._lastBuildStrip = '';
     this.onCounterTick = null;
@@ -60,14 +64,33 @@ export class TopHud {
     loadUiFrames();
   }
 
-  /** 스타일 3: 타격 순간 코믹 집중선 이펙트 플래시 */
-  flashSpeedLines(strong = false) {
-    if (!this.elSpeedLines) return;
-    const el = this.elSpeedLines;
-    el.classList.remove('is-active', 'is-strong');
+  /** 세이브 로드·최초 부팅·리셋 시 거짓 MegaDrop 진동/고속 틱 없이 카운터 즉시 동기화 */
+  syncImmediate(sim) {
+    const actualMelted = Math.max(0, sim?.state?.world?.meltedAreaM2 || 0);
+    const remainingExact = getRemainingSnowAreaM2(actualMelted);
+    const remainingInt = actualMelted > 0 ? Math.max(0, Math.floor(remainingExact)) : TOTAL_AREA_M2;
+    this._displayedMelted = actualMelted;
+    this._lastActualMelted = actualMelted;
+    this._lastRemainingInt = remainingInt;
+    this._burstWindowMelted = 0;
+    this._burstWindowTimer = 0;
+    this._syncedOnce = true;
+    clearTimeout(this._megaDropTimer);
+    if (this.root) this.root.classList.remove('is-mega-drop');
+    if (this.rollerDrum) this.rollerDrum.classList.remove('is-ticking');
+  }
+
+  /** 타격·리바운드·폭발 시 따뜻한 주황-황금 열기 비네트 펄스 (스팀펑크 톤 통일) */
+  flashHeatPulse(strong = false) {
+    if (!this.elHeatVignette) return;
+    const el = this.elHeatVignette;
+    clearTimeout(this._heatPulseTimer);
+    el.classList.remove('is-pulse', 'is-pulse-strong');
     void el.offsetWidth;
-    el.classList.add('is-active');
-    if (strong) el.classList.add('is-strong');
+    el.classList.add(strong ? 'is-pulse-strong' : 'is-pulse');
+    this._heatPulseTimer = setTimeout(() => {
+      el.classList.remove('is-pulse', 'is-pulse-strong');
+    }, strong ? 380 : 300);
   }
 
   /** 상단 롤러 카운터 500 m² 이상 대량 차감 시 프레임 진동 + 황금 테두리 글로우 */
@@ -114,12 +137,22 @@ export class TopHud {
     setTimeout(() => pop.remove(), 1180);
   }
 
-  showComboBanner(combo, heatRatio, overcharged = false) {
+  showComboBanner(
+    combo,
+    heatRatio,
+    overcharged = false,
+    overchargeSec = getOverchargeDurationSec(0),
+    meltMult = getOverchargeMeltMultiplier(true, 0),
+    crystalMult = getOverchargeCrystalMultiplier(true, 0)
+  ) {
     if (!this.elComboBanner) return;
     const el = this.elComboBanner;
     el.className = 'combo-banner';
+    const secStr = Number(overchargeSec).toFixed(1);
+    const meltStr = Number(meltMult).toFixed(1);
+    const crysStr = Number(crystalMult).toFixed(1);
     const sub = overcharged
-      ? `오버차지 6초! · 분열+1 · 해빙 1.6× · 결정 2.0×`
+      ? `오버차지 ${secStr}초! · 분열+1 · 해빙 ${meltStr}× · 결정 ${crysStr}×`
       : `리바운드 강타 · 열기 ${Math.round(heatRatio * 100)}% · 추진 1.25×`;
     el.innerHTML = `<strong>+${combo} COMBO!</strong><span>${sub}</span>`;
     void el.offsetWidth;
@@ -167,7 +200,14 @@ export class TopHud {
     if (ev.type === 'crystal_popup') {
       this.spawnBottomCrystalPopup(ev.amount);
     } else if (ev.type === 'snowball_rebound') {
-      this.showComboBanner(ev.combo, ev.maxHeat > 0 ? ev.heat / ev.maxHeat : 1, Boolean(ev.overcharged));
+      this.showComboBanner(
+        ev.combo,
+        ev.maxHeat > 0 ? ev.heat / ev.maxHeat : 1,
+        Boolean(ev.overcharged),
+        ev.overchargeSec ?? getOverchargeDurationSec(0),
+        ev.overchargeMeltMult ?? getOverchargeMeltMultiplier(true, 0),
+        ev.overchargeCrystalMult ?? getOverchargeCrystalMultiplier(true, 0)
+      );
     } else if (ev.type === 'milestone_reached') {
       this.showMilestoneToast(ev.title, ev.subtitle, ev.id === 'm_250k' ? 6800 : 4600);
     } else if (ev.type === 'treasure_unlocked') {
@@ -225,11 +265,14 @@ export class TopHud {
     const zoneDef = getZoneDef(world.currentZone || 1);
     set('title', zoneDef.shortName);
 
+    if (!this._syncedOnce) {
+      this.syncImmediate(sim);
+    }
+
     const actualMelted = Math.max(0, world.meltedAreaM2 || 0);
     if (actualMelted < this._lastActualMelted) {
       // 리셋 시 즉시 동기화
-      this._displayedMelted = actualMelted;
-      this._burstWindowMelted = 0;
+      this.syncImmediate(sim);
     } else if (actualMelted > this._lastActualMelted) {
       const stepDelta = actualMelted - this._lastActualMelted;
       this._burstWindowMelted += stepDelta;

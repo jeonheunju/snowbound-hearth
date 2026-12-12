@@ -46,7 +46,7 @@ import {
   getDispenserIntervalSec,
   getSteamCrystalGain,
   getMagnetPullRange,
-} from '../src/data/balance.js?v=58';
+} from '../src/data/balance.js?v=59';
 
 // 매립 보물 18개(고대 코어 10, 간헐천 5, Roll-Bot 3)의 구역별 자연 발견 임계 해빙 면적
 const TREASURE_DISCOVERY_SCHEDULE = [

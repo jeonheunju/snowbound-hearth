@@ -49,27 +49,29 @@ import {
   getCollectorMinRadius,
   getDispenserIntervalSec,
   getOverchargeDurationSec,
+  getOverchargeMeltMultiplier,
+  getOverchargeCrystalMultiplier,
   getVisualSnowHeight,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from '../src/data/balance.js?v=58';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=58';
-import { SparseSnowField } from '../src/snowField.js?v=58';
+} from '../src/data/balance.js?v=59';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=59';
+import { SparseSnowField } from '../src/snowField.js?v=59';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=58';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=58';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=58';
+} from '../src/entities/snowball.js?v=59';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=59';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=59';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=58';
-import { GameSimulation } from '../src/game.js?v=58';
+} from '../src/ui/menu.js?v=59';
+import { GameSimulation } from '../src/game.js?v=59';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -106,10 +108,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=58 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=58 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=59 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=59 Consistency');
 {
-  assert(VERSION === '58', `config VERSION === '58' (actual=${VERSION})`);
+  assert(VERSION === '59', `config VERSION === '59' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -161,9 +163,12 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=5
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=58 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=59 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const topHudSrc = fs.readFileSync(path.join(ROOT, 'src/ui/topHud.js'), 'utf8');
+  const gameSrc = fs.readFileSync(path.join(ROOT, 'src/game.js'), 'utf8');
   const snowChunksSrc = fs.readFileSync(path.join(ROOT, 'src/snowChunks.js'), 'utf8');
   const rendererSrc = fs.readFileSync(path.join(ROOT, 'src/core/renderer.js'), 'utf8');
   assert(
@@ -183,9 +188,20 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=5
     'three/addons importmap, 강화소 모달(Tab), 마일스톤 토스트, 4슬롯 핫바 HTML 존재'
   );
   assert(
-    html.includes('comic-speedlines') && html.includes('onboarding-hints') &&
-    html.includes('opt-sens') && html.includes('opt-master') && html.includes('opt-sfx') && html.includes('opt-quality'),
-    '집중선 오버레이, 미니 온보딩 힌트 바, ESC 설정 컨트롤 HTML 존재'
+    !html.includes('comic-speedlines') && !css.includes('comic-speedlines') && !css.includes('comicSpeedFlash') &&
+    !topHudSrc.includes('flashSpeedLines') && !gameSrc.includes('flashSpeedLines') &&
+    html.includes('screen-heat-vignette') && css.includes('.screen-heat-vignette.is-pulse') && topHudSrc.includes('flashHeatPulse'),
+    '만화 집중선(comic-speedlines) 완전 제거 & 따뜻한 열기 비네트 펄스 대체 확인'
+  );
+  assert(
+    (html.match(/slot-lock-icon/g) || []).length === 4 && !css.includes('is-locked::after') &&
+    css.includes('.hotbar-slot:not(.is-locked) .slot-lock-icon'),
+    '깨진 자물쇠 문자 제거 및 4슬롯 황동 자물쇠 SVG 교체 확인'
+  );
+  assert(
+    topHudSrc.includes('syncImmediate(') && topHudSrc.includes('_syncedOnce') && !topHudSrc.includes('오버차지 6초!') &&
+    html.includes('onboarding-hints') && html.includes('opt-sens') && html.includes('opt-master') && html.includes('opt-sfx') && html.includes('opt-quality'),
+    'TopHud.syncImmediate, 동적 오버차지 배너, 온보딩 힌트 바 및 ESC 설정 컨트롤 확인'
   );
 }
 
@@ -687,6 +703,38 @@ section('9. v57 Unified Visual Snow Height, Zone 1~3 Camera Clearance & Contrapt
   assert(
     z2Core.unlocked && depthAtCore === 0 && approx(z2Core.y, expectedCoreY, 0.01),
     `Zone 2 매립 보물 해동 시 반경 2.8m 완전 해빙(depth=${depthAtCore}) 및 음각 지면 안착(y=${z2Core.y.toFixed(2)})`
+  );
+
+  // (6) v59 오버차지 연쇄 업그레이드(Lv 5) 시 snowball_rebound 이벤트가 동적 지속시간·배율을 발행하는지 검증
+  const ocSim = new GameSimulation();
+  ocSim.state.upgrades.overchargeChain = 5;
+  const pOc = ocSim.state.player;
+  pOc.x = 0; pOc.z = 5; pOc.yaw = Math.PI; pOc.pitch = -0.15;
+  const ocBall = ocSim.snowballPool.acquire({
+    x: 0,
+    y: ocSim.getSnowSurfaceY(0, 2.5) + 0.65,
+    z: 2.5,
+    vx: 0,
+    vy: 0,
+    vz: -6.0,
+    radius: 0.72,
+    heat: 50,
+    state: SNOWBALL_STATES.FREE_ROLLING,
+    launchedByHammer: true,
+  });
+  ocSim.consumeEvents();
+  const sw = ocSim.performHammerSwing();
+  const rebEv = ocSim.consumeEvents().find((e) => e.type === 'snowball_rebound');
+  const expSec = getOverchargeDurationSec(5);
+  const expMelt = getOverchargeMeltMultiplier(true, 5);
+  const expCrys = getOverchargeCrystalMultiplier(true, 5);
+  assert(
+    sw.hit && sw.isRebound && rebEv &&
+    approx(rebEv.overchargeSec, expSec, 0.01) &&
+    approx(rebEv.overchargeMeltMult, expMelt, 0.01) &&
+    approx(rebEv.overchargeCrystalMult, expCrys, 0.01) &&
+    expSec > 6.5,
+    `overchargeChain Lv5 리바운드 동적 수치 발행 (${rebEv?.overchargeSec?.toFixed(1)}s, 해빙 ${rebEv?.overchargeMeltMult?.toFixed(2)}×, 결정 ${rebEv?.overchargeCrystalMult?.toFixed(2)}×)`
   );
 }
 

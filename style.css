@@ -64,7 +64,7 @@ body {
   z-index: 99;
 }
 
-/* 열기 글로우 비네트 */
+/* 열기 글로우 & 타격/폭발 열기 펄스 비네트 (따뜻한 스팀펑크 톤 통일) */
 .screen-heat-vignette {
   position: fixed;
   inset: 0;
@@ -77,6 +77,40 @@ body {
 
 .screen-heat-vignette.is-hot {
   opacity: 1;
+}
+
+.screen-heat-vignette.is-pulse {
+  animation: heatVignettePulse 0.28s ease-out forwards;
+}
+
+.screen-heat-vignette.is-pulse-strong {
+  animation: heatVignettePulseStrong 0.36s ease-out forwards;
+}
+
+@keyframes heatVignettePulse {
+  0% {
+    opacity: 0.92;
+    box-shadow: inset 0 0 110px rgba(255, 136, 32, 0.56), inset 0 0 36px rgba(255, 198, 66, 0.34);
+  }
+  100% {
+    opacity: 0;
+    box-shadow: inset 0 0 90px rgba(255, 130, 35, 0.42), inset 0 0 28px rgba(255, 183, 3, 0.22);
+  }
+}
+
+@keyframes heatVignettePulseStrong {
+  0% {
+    opacity: 1;
+    box-shadow: inset 0 0 148px rgba(255, 114, 20, 0.72), inset 0 0 54px rgba(255, 214, 92, 0.48);
+  }
+  45% {
+    opacity: 0.62;
+    box-shadow: inset 0 0 110px rgba(255, 138, 36, 0.46), inset 0 0 34px rgba(255, 196, 60, 0.26);
+  }
+  100% {
+    opacity: 0;
+    box-shadow: inset 0 0 90px rgba(255, 130, 35, 0.42), inset 0 0 28px rgba(255, 183, 3, 0.22);
+  }
 }
 
 /* 정중앙 크로스헤어 & 프롬프트 */
@@ -795,17 +829,27 @@ body {
 }
 
 .hotbar-slot.is-locked {
-  opacity: 0.42;
-  filter: grayscale(0.7);
+  opacity: 0.56;
 }
 
-.hotbar-slot.is-locked::after {
-  content: '🔒';
+.hotbar-slot.is-locked .slot-icon,
+.hotbar-slot.is-locked .slot-cost {
+  filter: grayscale(0.75);
+  opacity: 0.72;
+}
+
+.slot-lock-icon {
   position: absolute;
-  top: 2px;
+  top: 3px;
   right: 3px;
-  font-size: 0.65rem;
-  line-height: 1;
+  width: 13px;
+  height: 13px;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+}
+
+.hotbar-slot:not(.is-locked) .slot-lock-icon {
+  display: none;
 }
 
 .mini-skill-pill.is-cooldown {
@@ -1082,43 +1126,6 @@ body {
   background: #23201e;
   color: #7c736b;
   cursor: default;
-}
-
-/* Phase 4 Style 3: 타격 순간 만화적 집중선 이펙트 */
-.comic-speedlines {
-  position: fixed;
-  inset: -6%;
-  pointer-events: none;
-  z-index: 10;
-  opacity: 0;
-  background:
-    repeating-conic-gradient(
-      from 0deg,
-      rgba(255, 198, 54, 0.42) 0deg 1.1deg,
-      rgba(16, 19, 26, 0.28) 1.1deg 1.8deg,
-      transparent 1.8deg 9.5deg
-    );
-  -webkit-mask-image: radial-gradient(circle at center, transparent 42%, rgba(0, 0, 0, 0.95) 86%);
-  mask-image: radial-gradient(circle at center, transparent 42%, rgba(0, 0, 0, 0.95) 86%);
-}
-
-.comic-speedlines.is-active {
-  animation: comicSpeedFlash 0.22s ease-out forwards;
-}
-
-.comic-speedlines.is-strong {
-  animation: comicSpeedFlashStrong 0.3s ease-out forwards;
-}
-
-@keyframes comicSpeedFlash {
-  0% { opacity: 0.78; transform: scale(1.06); }
-  100% { opacity: 0; transform: scale(1.0); }
-}
-
-@keyframes comicSpeedFlashStrong {
-  0% { opacity: 0.96; transform: scale(1.1); }
-  45% { opacity: 0.55; transform: scale(1.03); }
-  100% { opacity: 0; transform: scale(1.0); }
 }
 
 /* Phase 4: 상단 기계식 롤러 카운터 500 m² 대량 차감 시 진동 + 황금 테두리 글로우 */
