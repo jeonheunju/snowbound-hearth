@@ -12,7 +12,8 @@ import {
   getSnowballMaxActive,
   getSnowballMaxHeat,
   getSnowballMaxRadius,
-} from '../data/balance.js?v=61';
+} from '../data/balance.js?v=64';
+import { PALETTE } from '../config.js?v=64';
 
 export const SNOWBALL_STATES = Object.freeze({
   HELD_ROLLING: 'HELD_ROLLING',
@@ -406,10 +407,10 @@ function seededRand(seed) {
 }
 
 /**
- * 3층 구조 용암 눈덩이(Thermal Snowball) 512x512 고해상도 절차적 Voronoi 균열 PBR 텍스처 세트:
- * 1) 겉껍질: 울퉁불퉁하게 뭉쳐진 흰 눈 덩어리 (Bloom 임계값 이하 명도, roughness 0.90)
- * 2) 중간층: 눈이 녹아 드러난 어둡고 거친 화산암/숯 껍질 (#2A1E1B)
- * 3) 균열 코어: Voronoi 셀 경계를 따라 깊게 갈라진 틈새의 고휘도 용암 발광 (Bloom 반응)
+ * 3층 구조 용암 눈덩이(Thermal Snowball) 512x512 비대칭 고대비 PBR 텍스처 세트 (v63):
+ * 1) 겉껍질: 비대칭 대각선 빙하/눈 결정 줄무늬 밴드(1.5배 대비)로 회전 축·속도 즉각 인지
+ * 2) 거친 빙벽 크랙 노멀: bumpCanvas에 외곽 밝은 하이라이트 + 내부 짙은 음각 단차(3~5px) 비대칭 배치
+ * 3) 비대칭 용암 균열: 한쪽 반구는 굵은 주맥(Main Vein), 반대쪽은 잔가지 위주로 반바퀴마다 발광 패턴 전환
  */
 function createThermalSnowballTextures(THREE) {
   const W = 512;
@@ -453,6 +454,7 @@ function createThermalSnowballTextures(THREE) {
 
   for (let py = 0; py < H; py++) {
     const v0 = py / H;
+    const sinLat = Math.sin(v0 * Math.PI);
     const poleFade = Math.sin(Math.max(0.06, Math.min(0.94, v0)) * Math.PI);
     for (let px = 0; px < W; px++) {
       const u0 = px / W;
@@ -488,57 +490,77 @@ function createThermalSnowballTextures(THREE) {
         0.16 * Math.sin(angle * 23 + v0 * 61) +
         0.10 * Math.cos(angle * 41 - v0 * 53);
 
+      // (3) 반구 비대칭 마스크: u=0.05~0.48 주맥 반구(강한 용암) vs 반대쪽 반구(잔가지 위주)
+      const hemiRaw = 0.5 + 0.5 * Math.cos(angle - 1.55) * sinLat;
+      const mainHemi = Math.pow(Math.max(0, Math.min(1, (hemiRaw - 0.26) / 0.74)), 1.35);
+
       const poleWeight = Math.min(1, poleFade * 2.3);
-      // 3층 마스크: 용암 균열(lavaCore) -> 화산암 숯 껍질(charCrust) -> 눈 껍질(snow)
-      const lavaMask = Math.max(0, 1 - edge / 0.025) * poleWeight;
+      const lavaWidth = 0.013 + 0.019 * mainHemi;
+      const charWidth = 0.040 + 0.046 * mainHemi;
+      const lavaMask = Math.max(0, 1 - edge / lavaWidth) * poleWeight;
       const lavaCore = lavaMask * lavaMask;
-      const charOuter = Math.max(0, 1 - edge / 0.074) * poleWeight;
+      const charOuter = Math.max(0, 1 - edge / charWidth) * poleWeight;
       const charCrust = Math.max(0, Math.min(1, (charOuter - lavaMask * 0.72) * 1.65));
+
+      // (1) 거친 비대칭 얼룩 밴드: 한쪽 극에서 적도로 비스듬히 흐르는 굵은 회색/눈 결정 줄무늬 3줄 (대비 1.5배)
+      const bandPhase1 = angle * 1.0 + v0 * 5.2 + 0.52 * Math.sin(angle * 2.0 - v0 * 6.0);
+      const band1 = Math.pow(Math.max(0, Math.cos(bandPhase1)), 3.6) * sinLat;
+
+      const bandPhase2 = angle * 2.0 - v0 * 4.5 + 0.44 * Math.cos(angle * 3.0 + v0 * 7.5);
+      const band2 = Math.pow(Math.max(0, Math.cos(bandPhase2 + 1.4)), 4.8) * (0.35 + 0.65 * sinLat);
+
+      const bandPhase3 = angle * 1.0 - v0 * 6.1 + 2.35 + 0.36 * Math.sin(v0 * 11.0);
+      const ridgeHighlight = Math.pow(Math.max(0, Math.cos(bandPhase3)), 6.0) * sinLat;
+
+      const darkBand = Math.min(1, band1 * 0.85 + band2 * 0.62);
 
       const idx = (py * W + px) * 4;
 
-      // 1) 눈 껍질: HDR Bloom(1.15) 하에서 번짐 0%를 유지하는 깨끗하고 화사한 흰 눈 덩어리
-      const snowR = 208 + lump * 32;
-      const snowG = 218 + lump * 28;
-      const snowB = 230 + lump * 22;
+      // 1) 눈 껍질: 깨끗한 눈 + 1.5배 대비 비대칭 빙하 회색 얼룩 밴드 + 결정 하이라이트
+      const snowR = 216 + lump * 28 - darkBand * 78 + ridgeHighlight * 20;
+      const snowG = 224 + lump * 25 - darkBand * 64 + ridgeHighlight * 18;
+      const snowB = 234 + lump * 20 - darkBand * 44 + ridgeHighlight * 14;
 
       // 2) 중간층: 어둡고 거친 화산암/숯 껍질 (#2A1E1B)
-      const charR = 42 + lump * 20;
-      const charG = 30 + lump * 14;
-      const charB = 27 + lump * 12;
+      const charR = 40 + lump * 20;
+      const charG = 28 + lump * 14;
+      const charB = 25 + lump * 12;
 
       let baseR = snowR * (1 - charCrust) + charR * charCrust;
       let baseG = snowG * (1 - charCrust) + charG * charCrust;
       let baseB = snowB * (1 - charCrust) + charB * charCrust;
 
-      // 3) 균열 내부: 짙은 주황/황금 베이스
-      baseR = baseR * (1 - lavaCore) + 255 * lavaCore;
-      baseG = baseG * (1 - lavaCore) + 148 * lavaCore;
-      baseB = baseB * (1 - lavaCore) + 32 * lavaCore;
+      // 3) 균열 내부: 주맥 반구는 강렬한 주황/황금, 잔가지 반구는 은은한 잉걸불
+      const veinVis = 0.45 + 0.55 * mainHemi;
+      baseR = baseR * (1 - lavaCore * veinVis) + 255 * lavaCore * veinVis;
+      baseG = baseG * (1 - lavaCore * veinVis) + 148 * lavaCore * veinVis;
+      baseB = baseB * (1 - lavaCore * veinVis) + 32 * lavaCore * veinVis;
 
       aData[idx] = Math.min(255, Math.max(0, Math.round(baseR)));
       aData[idx + 1] = Math.min(255, Math.max(0, Math.round(baseG)));
       aData[idx + 2] = Math.min(255, Math.max(0, Math.round(baseB)));
       aData[idx + 3] = 255;
 
-      // Emissive: Voronoi 균열 틈새와 숯 안쪽 가장자리만 강렬하게 발광
-      const rimEm = Math.max(0, 1 - edge / 0.045) * poleWeight * 0.36;
-      const em = Math.min(1, lavaCore * 1.25 + rimEm);
+      // Emissive: 주맥 반구는 밝게, 반대쪽 반구는 얇은 잔가지 발광으로 반바퀴마다 확연한 명암 전환
+      const hemiEmScale = 0.28 + 0.72 * mainHemi;
+      const rimEm = Math.max(0, 1 - edge / (0.024 + 0.028 * mainHemi)) * poleWeight * 0.34 * hemiEmScale;
+      const em = Math.min(1, lavaCore * 1.25 * hemiEmScale + rimEm);
       eData[idx] = Math.round(255 * em);
-      eData[idx + 1] = Math.round(255 * Math.min(1, lavaCore * 0.92 + rimEm * 0.45));
-      eData[idx + 2] = Math.round(255 * Math.min(1, lavaCore * lavaCore * 0.65));
+      eData[idx + 1] = Math.round(255 * Math.min(1, lavaCore * 0.92 * hemiEmScale + rimEm * 0.45));
+      eData[idx + 2] = Math.round(255 * Math.min(1, lavaCore * lavaCore * 0.65 * hemiEmScale));
       eData[idx + 3] = 255;
 
-      // Bump: 눈 표면은 도톰하고 울퉁불퉁, 숯 껍질은 거칠게 패이고, 용암 균열은 깊게 꺼짐
-      const snowHeight = 0.72 + lump * 0.28;
-      const hVal = Math.max(0, Math.min(1, snowHeight * (1 - charCrust * 0.42) * (1 - lavaMask * 0.92)));
+      // Bump: 눈 덩어리 요철 + 얼룩 밴드 단차 + 숯/용암 깊은 음각
+      const snowHeight = 0.70 + lump * 0.26 - darkBand * 0.16 + ridgeHighlight * 0.14;
+      const hVal = Math.max(0, Math.min(1, snowHeight * (1 - charCrust * 0.45) * (1 - lavaMask * 0.92)));
       const bByte = Math.round(hVal * 255);
       bData[idx] = bData[idx + 1] = bData[idx + 2] = bByte;
       bData[idx + 3] = 255;
 
-      // Roughness: 눈 0.90, 화산암 숯 0.82, 용암 0.28
-      const rVal = 0.90 * (1 - charCrust) + 0.82 * charCrust;
-      const rFinal = rVal * (1 - lavaCore) + 0.28 * lavaCore;
+      // Roughness: 눈 0.90, 빙하 밴드 0.68(살짝 반짝이는 얼음결), 화산암 숯 0.82, 용암 0.28
+      const snowRough = 0.90 - darkBand * 0.22;
+      const rVal = snowRough * (1 - charCrust) + 0.82 * charCrust;
+      const rFinal = rVal * (1 - lavaCore * veinVis) + 0.28 * lavaCore * veinVis;
       const rByte = Math.round(Math.max(0, Math.min(1, rFinal)) * 255);
       rData[idx] = rData[idx + 1] = rData[idx + 2] = rByte;
       rData[idx + 3] = 255;
@@ -550,12 +572,86 @@ function createThermalSnowballTextures(THREE) {
   bCtx.putImageData(bImg, 0, 0);
   rCtx.putImageData(rImg, 0, 0);
 
+  // 심리스 U-래핑 보조 스트로크 헬퍼 (x - W, x, x + W 3회 복제)
+  const strokeWrapped = (ctx, pts, style, width, cap = 'round') => {
+    ctx.save();
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.lineCap = cap;
+    ctx.lineJoin = 'round';
+    for (const ox of [-W, 0, W]) {
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const x = pts[i][0] * W + ox;
+        const y = pts[i][1] * H;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  // (2) 거친 빙벽 크랙 노멀: 비대칭 굵은 3~5px 크랙 (외곽 밝은 하이라이트 + 내부 짙은 검은색 음각 단차)
+  const iceCracks = [
+    [[0.08, 0.20], [0.16, 0.29], [0.13, 0.42], [0.24, 0.56], [0.33, 0.68], [0.29, 0.80]],
+    [[0.56, 0.18], [0.64, 0.28], [0.71, 0.36], [0.66, 0.50], [0.77, 0.63], [0.84, 0.76]],
+    [[0.40, 0.24], [0.47, 0.34], [0.53, 0.43], [0.48, 0.54]],
+    [[0.78, 0.22], [0.86, 0.33], [0.95, 0.45], [1.04, 0.58]],
+    [[0.22, 0.62], [0.34, 0.70], [0.44, 0.78], [0.55, 0.83]],
+  ];
+  for (let i = 0; i < iceCracks.length; i++) {
+    const pts = iceCracks[i];
+    const crackW = i < 2 ? 4.8 : 3.4;
+    // bumpCanvas: 외곽 밝은 하이라이트 립 + 내부 짙은 검은색 깊은 음각
+    strokeWrapped(bCtx, pts, 'rgba(255, 255, 255, 0.96)', crackW + 4.4);
+    strokeWrapped(bCtx, pts, 'rgba(8, 8, 8, 1.0)', crackW);
+    // albedoCanvas: 차가운 빙벽 음영 + 가장자리 서리 하이라이트
+    strokeWrapped(aCtx, pts, 'rgba(242, 249, 255, 0.55)', crackW + 2.8);
+    strokeWrapped(aCtx, pts, 'rgba(74, 96, 122, 0.62)', crackW * 0.82);
+    // roughCanvas: 얼음 틈새 매끄러운 반사
+    strokeWrapped(rCtx, pts, 'rgba(128, 128, 128, 0.8)', crackW);
+  }
+
+  // (3) 용암 균열 비대칭화: 주맥 반구(u ≈ 0.12..0.44)를 가로지르는 굵은 주맥(Main Vein) + 2갈래 지류
+  const mainLavaVeins = [
+    { pts: [[0.14, 0.16], [0.20, 0.28], [0.27, 0.41], [0.24, 0.56], [0.34, 0.69], [0.40, 0.84]], w: 6.0 },
+    { pts: [[0.27, 0.41], [0.36, 0.46], [0.44, 0.53], [0.49, 0.62]], w: 4.0 },
+    { pts: [[0.24, 0.56], [0.15, 0.63], [0.10, 0.73]], w: 3.6 },
+  ];
+  for (const vein of mainLavaVeins) {
+    // 숯 껍질 테두리 + 용암 코어
+    strokeWrapped(aCtx, vein.pts, 'rgba(34, 22, 18, 0.92)', vein.w + 8.5);
+    strokeWrapped(aCtx, vein.pts, 'rgba(255, 162, 42, 0.96)', vein.w);
+    // 강렬한 HDR 주맥 발광
+    strokeWrapped(eCtx, vein.pts, 'rgba(255, 86, 12, 0.78)', vein.w + 5.5);
+    strokeWrapped(eCtx, vein.pts, 'rgba(255, 228, 118, 1.0)', vein.w * 0.78);
+    // 깊은 용암 협곡 음각
+    strokeWrapped(bCtx, vein.pts, 'rgba(235, 235, 235, 0.85)', vein.w + 5.0);
+    strokeWrapped(bCtx, vein.pts, 'rgba(0, 0, 0, 1.0)', vein.w + 1.0);
+    // 용암 저거칠기
+    strokeWrapped(rCtx, vein.pts, 'rgba(70, 70, 70, 0.9)', vein.w);
+  }
+
+  // 반대쪽 반구(u ≈ 0.60..0.92)는 얇은 잔가지(Fine Twigs) 위주로만 약하게 발광
+  const twigVeins = [
+    [[0.62, 0.34], [0.68, 0.41], [0.73, 0.38]],
+    [[0.75, 0.58], [0.81, 0.64], [0.87, 0.61]],
+    [[0.84, 0.30], [0.90, 0.37]],
+  ];
+  for (const pts of twigVeins) {
+    strokeWrapped(aCtx, pts, 'rgba(52, 36, 30, 0.65)', 3.2);
+    strokeWrapped(eCtx, pts, 'rgba(255, 110, 24, 0.55)', 1.8);
+    strokeWrapped(bCtx, pts, 'rgba(20, 20, 20, 0.85)', 2.0);
+  }
+
   const mkTex = (canvas, isColor) => {
     const t = new THREE.CanvasTexture(canvas);
     if (isColor) t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.ClampToEdgeWrapping;
     t.anisotropy = 4;
+    t.needsUpdate = true;
     return t;
   };
 
@@ -658,7 +754,7 @@ export class SnowballView {
         map: this.textures.albedoMap,
         emissiveMap: this.textures.emissiveMap,
         bumpMap: this.textures.bumpMap,
-        bumpScale: 0.085,
+        bumpScale: 0.125,
         roughnessMap: this.textures.roughnessMap,
         roughness: 1.0,
         metalness: 0.04,
@@ -899,8 +995,9 @@ export class SnowballView {
         view.mat.emissiveIntensity = (3.45 + t * 0.95) * pulse;
       }
 
-      // 구르는 동안 바닥에서 피어오르는 하얀 수증기 빌보드 & 주황 불티 파티클
+      // 구르는 동안 바닥에서 피어오르는 하얀 수증기 빌보드, 주황 불티 & 2단 접촉면 좌우 눈보라(Snow Spray)
       const hSpd = Math.hypot(ball.velocity.x, ball.velocity.z);
+      const distP = Math.hypot(ball.position.x - player.x, ball.position.z - player.z);
       if (emitSteamThisFrame && (hSpd > 0.8 || ball.id === heldId || isOvercharged)) {
         if (Math.random() < (ball.id === heldId ? 0.85 : 0.42)) {
           this.spawnSteamBillboard(
@@ -926,7 +1023,40 @@ export class SnowballView {
         }
       }
 
-      const distP = Math.hypot(ball.position.x - player.x, ball.position.z - player.z);
+      // 2단 눈보라(Snow Spray): 바닥에 닿아 구를 때 접촉점 좌우(진행 방향 외적 축)로 부채꼴 눈가루 비산
+      if (spawnParticle && clearance < 0.35 && (hSpd > 0.6 || (ball.id === heldId && hSpd > 0.2))) {
+        const isHeldBall = ball.id === heldId;
+        const sprayCount = isHeldBall
+          ? (ball.radius >= 1.0 ? 3 : 2)
+          : (distP < 26 && Math.random() < 0.6 ? (ball.radius >= 1.0 ? 3 : 2) : 0);
+        if (sprayCount > 0) {
+          const invSpd = hSpd > 1e-3 ? 1 / hSpd : 0;
+          const fwdX = invSpd > 0 ? ball.velocity.x * invSpd : Math.sin(player.yaw);
+          const fwdZ = invSpd > 0 ? ball.velocity.z * invSpd : Math.cos(player.yaw);
+          const normalX = -fwdZ;
+          const normalZ = fwdX;
+          const sizeScale = Math.max(0.8, ball.radius / 0.85);
+          const spraySpread = ball.radius >= 1.0 ? 1.0 + (ball.radius - 1.0) * 0.45 : 1.0;
+          for (let k = 0; k < sprayCount; k++) {
+            const side = (k % 2 === 0 ? 1 : -1) * (0.82 + Math.random() * 0.22);
+            const fanOut = (1.6 + Math.random() * 1.9) * spraySpread;
+            const backKick = (0.32 + Math.random() * 0.42) * Math.min(4.5, hSpd * 0.35);
+            spawnParticle({
+              x: ball.position.x + normalX * ball.radius * 0.85 * side - fwdX * ball.radius * 0.22,
+              y: surfY + 0.08,
+              z: ball.position.z + normalZ * ball.radius * 0.85 * side - fwdZ * ball.radius * 0.22,
+              vx: normalX * fanOut * side - fwdX * backKick + (Math.random() - 0.5) * 0.55,
+              vy: (1.5 + Math.random() * 0.9) * Math.min(1.45, 0.92 + sizeScale * 0.18),
+              vz: normalZ * fanOut * side - fwdZ * backKick + (Math.random() - 0.5) * 0.55,
+              gravity: -8.5,
+              scale: (0.34 + Math.random() * 0.24) * Math.min(1.85, sizeScale * spraySpread * 0.88),
+              maxLife: 0.36 + Math.random() * 0.22,
+              color: PALETTE.snowSun,
+            });
+          }
+        }
+      }
+
       const score = ball.radius * 2.4 + (isOvercharged ? 2.5 : 0) + (ball.id === heldId ? 3.5 : 0) - distP * 0.08;
       lightCandidates.push({ ball, score, isOvercharged, glow });
 

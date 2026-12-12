@@ -12,7 +12,7 @@
  * - 걷기 봅핑(Bobbing) + 시선 회전 무기 지연(Weapon Sway) + 선딜/후딜 타격 모션 + 주황 열기 스윙 궤적(Trail)
  */
 
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=61';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=64';
 
 const TRAIL_SEGMENTS = 14;
 
@@ -424,19 +424,20 @@ export class ThermalHammerView {
     let lry = -0.34;
     let lrz = -0.14;
 
-    // 눈덩이 굴리기(HELD_ROLLING) 시 왼손이 앞으로 자연스럽게 뻗어 미는 포즈로 보간
+    // 눈덩이 굴리기(HELD_ROLLING) 시 왼손 방한 장갑이 전방으로 뻗어 공을 밀고 오른손 망치는 우측 하단으로 비켜 시야 확보
     if (rollBlend > 0.001) {
       const pushBob = Math.sin(this.bobTime * 1.15) * 0.014 * rollBlend;
-      lx += 0.08 * rollBlend;
-      ly += (0.04 + pushBob) * rollBlend;
-      lz += -0.10 * rollBlend;
-      lrx += -0.26 * rollBlend;
-      lry += 0.18 * rollBlend;
-      lrz += 0.12 * rollBlend;
+      lx += 0.16 * rollBlend;
+      ly += (0.02 + pushBob * 1.5) * rollBlend;
+      lz += -0.28 * rollBlend;
+      lrx += -0.42 * rollBlend;
+      lry += 0.28 * rollBlend;
+      lrz += 0.18 * rollBlend;
 
-      // 오른손 망치도 살짝 뒤로 물러나며 안정감 있게 지지
-      px += 0.04 * rollBlend;
-      py += -0.02 * rollBlend;
+      // 오른손 망치도 굴리는 동안 자루를 거두고 우측 하단으로 내려 공 시야 확보
+      px += 0.06 * rollBlend;
+      py += -0.08 * rollBlend;
+      pz += 0.08 * rollBlend;
       rz += -0.08 * rollBlend;
     }
 

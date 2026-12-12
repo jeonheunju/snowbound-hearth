@@ -10,9 +10,9 @@ import {
   getSnowSpeedMultiplier,
   getSkiDashTrailParams,
   getPlayerFloorOffset,
-} from '../data/balance.js?v=61';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=61';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=61';
+} from '../data/balance.js?v=64';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=64';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=64';
 
 export function createPlayerState() {
   return {
@@ -47,6 +47,7 @@ export class PlayerController {
     this.pitchKick = 0;
     this.rollKick = 0;
     this.fovPunch = 0;
+    this.rollFovOffset = 0;
     this._baseFov = PLAYER.fov;
     this._lastFov = PLAYER.fov;
     this.sensitivityScale = 1.0;
@@ -269,8 +270,17 @@ export class PlayerController {
       if (Math.abs(this.fovPunch) < 0.02) this.fovPunch = 0;
     }
 
+    // 눈덩이 굴리기(HELD_ROLLING) 중 전진 시 부드러운 +1.8° 다이내믹 FOV 줌아웃(롤링 속도감)
+    const isHoldingSnowball = Boolean(p.heldSnowballId);
+    const targetRollFov =
+      isHoldingSnowball && p.onGround && speedHoriz > 0.35
+        ? 1.8 * Math.min(1.25, speedHoriz / BALANCE.movement.baseWalkSpeed)
+        : 0;
+    this.rollFovOffset += (targetRollFov - this.rollFovOffset) * (1 - Math.exp(-7.5 * dt));
+    if (Math.abs(this.rollFovOffset) < 0.01) this.rollFovOffset = 0;
+
     const sprintFov = p.onGround && speedHoriz > 5.8 ? 3.2 : 0;
-    const targetFov = this._baseFov + this.fovPunch + sprintFov;
+    const targetFov = this._baseFov + this.fovPunch + this.rollFovOffset + sprintFov;
     if (Math.abs(targetFov - this._lastFov) > 0.05) {
       this._lastFov = targetFov;
       camera.fov = targetFov;

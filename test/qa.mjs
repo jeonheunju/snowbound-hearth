@@ -55,26 +55,26 @@ import {
   getVisualSnowHeight,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from '../src/data/balance.js?v=61';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=61';
-import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=61';
-import { SparseSnowField } from '../src/snowField.js?v=61';
+} from '../src/data/balance.js?v=64';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=64';
+import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=64';
+import { SparseSnowField } from '../src/snowField.js?v=64';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=61';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=61';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=61';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=61';
+} from '../src/entities/snowball.js?v=64';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=64';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=64';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=64';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=61';
-import { GameSimulation } from '../src/game.js?v=61';
+} from '../src/ui/menu.js?v=64';
+import { GameSimulation } from '../src/game.js?v=64';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -111,10 +111,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=61 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=61 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=64 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=64 Consistency');
 {
-  assert(VERSION === '61', `config VERSION === '61' (actual=${VERSION})`);
+  assert(VERSION === '64', `config VERSION === '64' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -167,7 +167,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=6
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=61 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=64 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
