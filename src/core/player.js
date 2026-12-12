@@ -1,0 +1,488 @@
+/**
+ * SNOWBOUND HEARTH — New First-Person Player Controller (WASD, Jump, PointerLock, Camera Feel)
+ */
+
+import {
+  BALANCE,
+  SNOW_SHALLOW_DEPTH,
+  getWalkSpeed,
+  getSprintMultiplier,
+  getSnowSpeedMultiplier,
+  getSkiDashTrailParams,
+} from '../data/balance.js?v=54';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=54';
+
+export function createPlayerState() {
+  return {
+    x: PLAYER.spawnX,
+    y: 0,
+    z: PLAYER.spawnZ,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    yaw: PLAYER.spawnYaw,
+    pitch: PLAYER.spawnPitch,
+    onGround: true,
+    heldSnowballId: null,
+    heldSnowballMode: null, // 'hold' | 'toggle' | null
+    summonCooldown: 0,
+    hearthSummonCooldown: 0,
+    swingCooldown: 0,
+    magnetCooldown: 0,
+    overdriveCooldown: 0,
+    walkCycleDist: 0,
+    skiTrailAccum: 0,
+    targetInfo: null,
+  };
+}
+
+export class PlayerController {
+  constructor(state) {
+    this.state = state;
+    this.walkBobPhase = 0;
+    this.cameraTrauma = 0;
+    this.shakeTime = 0;
+    this.pitchKick = 0;
+    this.rollKick = 0;
+    this.fovPunch = 0;
+    this._baseFov = PLAYER.fov;
+    this._lastFov = PLAYER.fov;
+    this.sensitivityScale = 1.0;
+
+    this.input = {
+      forward: false,
+      backward: false,
+      left: false,
+      right: false,
+      sprint: false,
+      jump: false,
+    };
+
+    // 좌클릭 단타(횡스윙/리바운드) vs 홀드(3.2m 굴리기) 판별 상태
+    this._lmbDown = false;
+    this._lmbDownAt = 0;
+    this._lmbResolvedHold = false;
+    this._fallbackDrag = false;
+    this._lastPtr = { x: 0, y: 0 };
+  }
+
+  setSensitivityScale(scale = 1.0) {
+    this.sensitivityScale = Math.max(0.4, Math.min(2.5, Number(scale) || 1.0));
+  }
+
+  rotateLook(deltaYaw, deltaPitch) {
+    const p = this.state;
+    p.yaw += deltaYaw;
+    p.pitch = Math.max(-1.42, Math.min(1.42, p.pitch + deltaPitch));
+  }
+
+  getLookDirection() {
+    const { yaw, pitch } = this.state;
+    const cosP = Math.cos(pitch);
+    return {
+      dx: Math.sin(yaw) * cosP,
+      dy: Math.sin(pitch),
+      dz: Math.cos(yaw) * cosP,
+    };
+  }
+
+  addTrauma(amount) {
+    this.cameraTrauma = Math.min(1, this.cameraTrauma + amount);
+  }
+
+  addKick(pitch = 0, roll = 0, fov = 0) {
+    this.pitchKick += pitch;
+    this.rollKick += roll;
+    if (fov > 0) this.fovPunch = Math.max(this.fovPunch, fov);
+  }
+
+  _collidesHearth(nx, nz, curX, curZ) {
+    const minDist = PLAYER.radius + BALANCE.hearth.colliderRadiusM;
+    const nextDist = Math.hypot(nx - WORLD.hearthPos.x, nz - WORLD.hearthPos.z);
+    const curDist = Math.hypot(curX - WORLD.hearthPos.x, curZ - WORLD.hearthPos.z);
+    return nextDist < minDist && nextDist <= curDist;
+  }
+
+  /** 순수 물리 이동 스텝 (투명 벽 없음: 부츠/스키 대시 업그레이드 연동) */
+  update(dt, inputOverride, snowGrid, events, upgrades = {}, onSkiMelt = null) {
+    const p = this.state;
+    const inp = inputOverride || this.input;
+
+    if (p.swingCooldown > 0) p.swingCooldown = Math.max(0, p.swingCooldown - dt);
+    if (p.summonCooldown > 0) p.summonCooldown = Math.max(0, p.summonCooldown - dt);
+    if (p.hearthSummonCooldown > 0) p.hearthSummonCooldown = Math.max(0, p.hearthSummonCooldown - dt);
+    if (p.magnetCooldown > 0) p.magnetCooldown = Math.max(0, p.magnetCooldown - dt);
+    if (p.overdriveCooldown > 0) p.overdriveCooldown = Math.max(0, p.overdriveCooldown - dt);
+
+    const fx = Math.sin(p.yaw);
+    const fz = Math.cos(p.yaw);
+    const rx = -Math.cos(p.yaw);
+    const rz = Math.sin(p.yaw);
+
+    const fwd = (inp.forward ? 1 : 0) - (inp.backward ? 1 : 0);
+    const strafe = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+
+    let wx = fx * fwd + rx * strafe;
+    let wz = fz * fwd + rz * strafe;
+    const len = Math.hypot(wx, wz);
+    if (len > 1e-4) {
+      wx /= len;
+      wz /= len;
+    }
+
+    const bootsLvl = upgrades.snowBoots || 0;
+    const skiLvl = upgrades.thermalSkiDash || 0;
+    const curSnow = snowGrid.getDepthAtWorld(p.x, p.z);
+    const snowMult = getSnowSpeedMultiplier(curSnow, bootsLvl);
+    const sprintMult = inp.sprint ? getSprintMultiplier(skiLvl) : 1.0;
+    const speed = getWalkSpeed(bootsLvl) * sprintMult * snowMult;
+
+    p.vx = wx * speed;
+    p.vz = wz * speed;
+
+    const stepX = p.vx * dt;
+    if (Math.abs(stepX) > 1e-5) {
+      const nx = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, p.x + stepX));
+      if (!this._collidesHearth(nx, p.z, p.x, p.z)) {
+        p.x = nx;
+      }
+    }
+
+    const stepZ = p.vz * dt;
+    if (Math.abs(stepZ) > 1e-5) {
+      const nz = Math.max(-PLAYER.worldBound, Math.min(PLAYER.worldBound, p.z + stepZ));
+      if (!this._collidesHearth(p.x, nz, p.x, p.z)) {
+        p.z = nz;
+      }
+    }
+
+    // 화로 반발 보정
+    const hdx = p.x - WORLD.hearthPos.x;
+    const hdz = p.z - WORLD.hearthPos.z;
+    const hDist = Math.hypot(hdx, hdz);
+    const minH = PLAYER.radius + BALANCE.hearth.colliderRadiusM;
+    if (hDist < minH) {
+      const ux = hDist > 1e-4 ? hdx / hDist : 0;
+      const uz = hDist > 1e-4 ? hdz / hDist : 1;
+      p.x = WORLD.hearthPos.x + ux * minH;
+      p.z = WORLD.hearthPos.z + uz * minH;
+    }
+
+    const snowAfter = snowGrid.getDepthAtWorld(p.x, p.z);
+    const floorY = getGroundElevation(p.x, p.z) + Math.min(snowAfter, 0.36);
+
+    if (inp.jump && p.onGround) {
+      if (p.y < floorY) p.y = floorY;
+      p.vy = PLAYER.jumpSpeed;
+      p.onGround = false;
+    }
+
+    if (!p.onGround) {
+      p.vy -= PLAYER.gravity * dt;
+      p.y += p.vy * dt;
+      if (p.y <= floorY && p.vy <= 0) {
+        p.y = floorY;
+        p.vy = 0;
+        p.onGround = true;
+      }
+    } else {
+      p.y += (floorY - p.y) * Math.min(1, dt * 14);
+    }
+
+    const moved = Math.hypot(p.vx * dt, p.vz * dt);
+    // [Shift] 열기 스키 대시 해금 시 발자국 얇은 눈 해빙
+    if (inp.sprint && skiLvl >= 1 && p.onGround && moved > 0.01) {
+      p.skiTrailAccum = (p.skiTrailAccum || 0) + moved;
+      if (p.skiTrailAccum >= 0.45) {
+        p.skiTrailAccum = 0;
+        const trail = getSkiDashTrailParams(skiLvl);
+        if (trail.enabled && onSkiMelt) onSkiMelt(p.x, p.z, trail.radius, trail.meltDepth);
+      }
+    }
+
+    if (p.onGround && moved > 0.002) {
+      p.walkCycleDist += moved;
+      if (p.walkCycleDist >= 1.95) {
+        p.walkCycleDist = 0;
+        events.push({ type: 'footstep', surface: snowAfter > SNOW_SHALLOW_DEPTH ? 'snow' : 'soil' });
+      }
+    }
+  }
+
+  /** Three.js 1인칭 카메라 동기화 (보행 흔들림, 트라우마 셰이크, 킥, FOV 펀치) */
+  syncCamera(camera, dt) {
+    const p = this.state;
+    const speedHoriz = Math.hypot(p.vx, p.vz);
+
+    if (p.onGround && speedHoriz > 0.2) {
+      this.walkBobPhase += dt * speedHoriz * 1.85;
+    }
+    const bobY = p.onGround ? Math.sin(this.walkBobPhase * 2) * Math.min(0.032, speedHoriz * 0.005) : 0;
+    const bobX = p.onGround ? Math.cos(this.walkBobPhase) * Math.min(0.022, speedHoriz * 0.004) : 0;
+
+    if (this.pitchKick !== 0) {
+      this.pitchKick += (0 - this.pitchKick) * Math.min(1, dt * 15);
+      if (Math.abs(this.pitchKick) < 0.0004) this.pitchKick = 0;
+    }
+    if (this.rollKick !== 0) {
+      this.rollKick += (0 - this.rollKick) * Math.min(1, dt * 14);
+      if (Math.abs(this.rollKick) < 0.0004) this.rollKick = 0;
+    }
+
+    let shakeX = 0;
+    let shakeY = 0;
+    let shakeRoll = 0;
+    if (this.cameraTrauma > 0) {
+      this.cameraTrauma = Math.max(0, this.cameraTrauma - 1.7 * dt);
+      const shake = this.cameraTrauma * this.cameraTrauma;
+      if (shake > 0.0001) {
+        this.shakeTime += dt * 34;
+        shakeX = 0.055 * shake * Math.sin(this.shakeTime * 1.7);
+        shakeY = 0.045 * shake * Math.sin(this.shakeTime * 2.3);
+        shakeRoll = 0.032 * shake * Math.sin(this.shakeTime * 1.1);
+      }
+    }
+
+    if (this.fovPunch !== 0) {
+      this.fovPunch += (0 - this.fovPunch) * Math.min(1, dt * 11);
+      if (Math.abs(this.fovPunch) < 0.02) this.fovPunch = 0;
+    }
+
+    const sprintFov = p.onGround && speedHoriz > 5.8 ? 3.2 : 0;
+    const targetFov = this._baseFov + this.fovPunch + sprintFov;
+    if (Math.abs(targetFov - this._lastFov) > 0.05) {
+      this._lastFov = targetFov;
+      camera.fov = targetFov;
+      camera.updateProjectionMatrix();
+    }
+
+    camera.position.set(p.x + shakeX, p.y + PLAYER.eyeHeight + bobY + shakeY, p.z);
+    camera.rotation.y = p.yaw - Math.PI;
+    camera.rotation.x = p.pitch + this.pitchKick;
+    camera.rotation.z = this.rollKick + shakeRoll;
+
+    return { bobX, bobY };
+  }
+
+  /** 좌클릭 홀드 임계시간(0.18초) 체크 */
+  pollHoldInput(nowMs, isPaused, handlers) {
+    if (!this._lmbDown || this._lmbResolvedHold || isPaused) return;
+    if ((nowMs - this._lmbDownAt) / 1000 >= BALANCE.hammer.holdThresholdSec) {
+      this._lmbResolvedHold = true;
+      const grabbed = handlers.onGrabHold?.();
+      if (!grabbed) handlers.onHammerSwing?.();
+    }
+  }
+
+  clearInput() {
+    this.input.forward = this.input.backward = this.input.left = this.input.right = false;
+    this.input.sprint = this.input.jump = false;
+    this._lmbDown = false;
+    this._lmbResolvedHold = false;
+    this._fallbackDrag = false;
+  }
+
+  /** 브라우저 PointerLock · 키보드 · 마우스 입력 바인딩 */
+  bindBrowserInput(canvas, handlers) {
+    const requestLock = () => {
+      if (handlers.isPaused?.()) return;
+      if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+        try {
+          const p = canvas.requestPointerLock();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (handlers.isPaused?.()) return;
+      handlers.onUserGesture?.();
+
+      const inBuildMode = Boolean(handlers.isBuildMode?.());
+
+      if (e.button === 0) {
+        if (document.pointerLockElement !== canvas) {
+          requestLock();
+          this._fallbackDrag = true;
+          this._lastPtr = { x: e.clientX, y: e.clientY };
+          return;
+        }
+        if (inBuildMode) {
+          handlers.onBuildPlace?.();
+          return;
+        }
+        if (this.state.heldSnowballId) {
+          handlers.onHammerSwing?.();
+          return;
+        }
+        this._lmbDown = true;
+        this._lmbDownAt = performance.now();
+        this._lmbResolvedHold = false;
+      } else if (e.button === 2) {
+        this._lmbDown = false;
+        this._lmbResolvedHold = false;
+        if (inBuildMode) {
+          handlers.onBuildCancel?.();
+          return;
+        }
+        handlers.onHammerSlam?.();
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button !== 0) return;
+      this._fallbackDrag = false;
+      if (this._lmbDown) {
+        if (!this._lmbResolvedHold) {
+          handlers.onHammerSwing?.();
+        } else if (this.state.heldSnowballMode === 'hold') {
+          handlers.onReleaseHold?.();
+        }
+      }
+      this._lmbDown = false;
+      this._lmbResolvedHold = false;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (handlers.isPaused?.() || handlers.isShopOpen?.()) return;
+      const sens = PLAYER.mouseSensitivity * this.sensitivityScale;
+      if (document.pointerLockElement === canvas) {
+        this.rotateLook(-e.movementX * sens, -e.movementY * sens);
+      } else if (this._fallbackDrag) {
+        const dx = e.clientX - this._lastPtr.x;
+        const dy = e.clientY - this._lastPtr.y;
+        this._lastPtr = { x: e.clientX, y: e.clientY };
+        this.rotateLook(-dx * sens, -dy * sens);
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        if (!e.repeat && !handlers.isPaused?.()) handlers.onToggleShop?.();
+        return;
+      }
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        if (handlers.isShopOpen?.()) {
+          handlers.onCloseShop?.();
+        } else if (handlers.isBuildMode?.()) {
+          handlers.onBuildCancel?.();
+        } else {
+          handlers.onTogglePause?.();
+        }
+        return;
+      }
+      handlers.onUserGesture?.();
+      if (handlers.isPaused?.() || handlers.isShopOpen?.()) return;
+
+      const inBuildMode = Boolean(handlers.isBuildMode?.());
+
+      switch (e.code) {
+        case 'KeyW':
+        case 'ArrowUp':
+          this.input.forward = true;
+          break;
+        case 'KeyS':
+        case 'ArrowDown':
+          this.input.backward = true;
+          break;
+        case 'KeyA':
+        case 'ArrowLeft':
+          this.input.left = true;
+          break;
+        case 'KeyD':
+        case 'ArrowRight':
+          this.input.right = true;
+          break;
+        case 'ShiftLeft':
+        case 'ShiftRight':
+          this.input.sprint = true;
+          break;
+        case 'Space':
+          e.preventDefault();
+          this.input.jump = true;
+          break;
+        case 'Digit1':
+        case 'Digit2':
+        case 'Digit3':
+        case 'Digit4':
+          e.preventDefault();
+          if (!e.repeat) handlers.onSelectBuildSlot?.(Number(e.code.slice(5)));
+          break;
+        case 'KeyQ':
+          if (inBuildMode) {
+            e.preventDefault();
+            if (!e.repeat) handlers.onBuildRotate?.(-1);
+          }
+          break;
+        case 'KeyE':
+          e.preventDefault();
+          if (!e.repeat) {
+            if (inBuildMode) handlers.onBuildRotate?.(1);
+            else handlers.onInteract?.();
+          }
+          break;
+        case 'KeyX':
+          e.preventDefault();
+          if (!e.repeat) handlers.onBuildDemolish?.();
+          break;
+        case 'KeyF':
+          e.preventDefault();
+          if (!e.repeat) handlers.onSummonField?.();
+          break;
+        case 'KeyR':
+          e.preventDefault();
+          if (!e.repeat) handlers.onMagnetPull?.();
+          break;
+        case 'KeyG':
+          e.preventDefault();
+          if (!e.repeat) handlers.onRemoteOverdrive?.();
+          break;
+        default:
+          break;
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      switch (e.code) {
+        case 'KeyW':
+        case 'ArrowUp':
+          this.input.forward = false;
+          break;
+        case 'KeyS':
+        case 'ArrowDown':
+          this.input.backward = false;
+          break;
+        case 'KeyA':
+        case 'ArrowLeft':
+          this.input.left = false;
+          break;
+        case 'KeyD':
+        case 'ArrowRight':
+          this.input.right = false;
+          break;
+        case 'ShiftLeft':
+        case 'ShiftRight':
+          this.input.sprint = false;
+          break;
+        case 'Space':
+          this.input.jump = false;
+          break;
+        default:
+          break;
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      if (this.state.heldSnowballMode === 'hold') handlers.onReleaseHold?.();
+      this.clearInput();
+    });
+
+    return { requestLock };
+  }
+}

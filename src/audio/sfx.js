@@ -1,0 +1,363 @@
+/**
+ * SNOWBOUND HEARTH — Phase 4 Procedural WebAudio Sound System (src/audio/sfx.js)
+ * 외부 오디오 파일 0개, 100% WebAudio 절차적 합성:
+ * - 마스터 볼륨 / 효과음 볼륨 분리 제어 (ESC 설정창 실시간 연동)
+ * - 눈덩이 굴리기 연속 루프 (속도·크기·열기에 따라 피치/볼륨 실시간 변조)
+ * - 망치 금속 타격 & 리바운드 펜타토닉 음계 상승
+ * - 내려찍기/운석 착탄 저주파 붐 + 고압 증기 분출음
+ * - 분열 게이트 경쾌한 열선 분할음
+ * - 기계식 롤러 카운터 고속 차감 드르륵 틱 사운드
+ * - 업그레이드/보물 해동/마일스톤 따뜻한 화음 팡파르
+ */
+
+const PENTATONIC_HZ = [
+  523.25, // C5
+  587.33, // D5
+  659.25, // E5
+  783.99, // G5
+  880.0,  // A5
+  1046.5, // C6
+  1174.66,// D6
+  1318.51,// E6
+  1567.98,// G6
+  1760.0, // A6
+];
+
+export class ProceduralSfxEngine {
+  constructor() {
+    this.ctx = null;
+    this.unlocked = false;
+    this.muted = false;
+    this.masterVolume = 0.75;
+    this.sfxVolume = 0.85;
+    this.masterGain = null;
+    this.sfxGain = null;
+    this.noiseBuf = null;
+
+    // 눈덩이 굴리기 연속 사운드 노드
+    this._rollSnowGain = null;
+    this._rollSnowFilter = null;
+    this._rollSizzleGain = null;
+    this._rollSizzleFilter = null;
+    this._lastTickAt = 0;
+  }
+
+  unlock() {
+    this.unlocked = true;
+    this.init();
+  }
+
+  init() {
+    if (!this.unlocked || typeof window === 'undefined') return;
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+
+    this.ctx = new AC();
+    this.masterGain = this.ctx.createGain();
+    this.sfxGain = this.ctx.createGain();
+    this.sfxGain.connect(this.masterGain);
+    this.masterGain.connect(this.ctx.destination);
+    this._applyGains();
+
+    // 2초 루프용 화이트 노이즈 버퍼
+    const len = Math.floor(this.ctx.sampleRate * 2.0);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    this.noiseBuf = buf;
+
+    this._initRollingNodes();
+  }
+
+  _initRollingNodes() {
+    if (!this.ctx || !this.noiseBuf) return;
+
+    // 1) 눈 뭉치는 부드러운 저/중역 밴드패스 노이즈 루프
+    const snowSrc = this.ctx.createBufferSource();
+    snowSrc.buffer = this.noiseBuf;
+    snowSrc.loop = true;
+    this._rollSnowFilter = this.ctx.createBiquadFilter();
+    this._rollSnowFilter.type = 'bandpass';
+    this._rollSnowFilter.frequency.value = 340;
+    this._rollSnowFilter.Q.value = 1.4;
+    this._rollSnowGain = this.ctx.createGain();
+    this._rollSnowGain.gain.value = 0.0001;
+    snowSrc.connect(this._rollSnowFilter);
+    this._rollSnowFilter.connect(this._rollSnowGain);
+    this._rollSnowGain.connect(this.sfxGain);
+    snowSrc.start();
+
+    // 2) 열기 코어의 낮은 지글거림 루프
+    const sizzSrc = this.ctx.createBufferSource();
+    sizzSrc.buffer = this.noiseBuf;
+    sizzSrc.loop = true;
+    this._rollSizzleFilter = this.ctx.createBiquadFilter();
+    this._rollSizzleFilter.type = 'bandpass';
+    this._rollSizzleFilter.frequency.value = 2600;
+    this._rollSizzleFilter.Q.value = 1.8;
+    this._rollSizzleGain = this.ctx.createGain();
+    this._rollSizzleGain.gain.value = 0.0001;
+    sizzSrc.connect(this._rollSizzleFilter);
+    this._rollSizzleFilter.connect(this._rollSizzleGain);
+    this._rollSizzleGain.connect(this.sfxGain);
+    sizzSrc.start();
+  }
+
+  _applyGains() {
+    if (!this.ctx || !this.masterGain || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.masterVolume * 0.7, now, 0.02);
+    this.sfxGain.gain.setTargetAtTime(this.sfxVolume, now, 0.02);
+  }
+
+  setMasterVolume(v) {
+    this.masterVolume = Math.max(0, Math.min(1, Number(v) || 0));
+    this._applyGains();
+  }
+
+  setSfxVolume(v) {
+    this.sfxVolume = Math.max(0, Math.min(1, Number(v) || 0));
+    this._applyGains();
+  }
+
+  setMuted(muted) {
+    this.muted = Boolean(muted);
+    this._applyGains();
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    this._applyGains();
+    return this.muted;
+  }
+
+  /** 눈덩이 굴리기 연속 사운드 업데이트 (속도·크기·열기 연동) */
+  updateRollingLoop(speed = 0, radius = 0.45, heatRatio = 0, active = false) {
+    if (!this.ctx || !this._rollSnowGain || !this._rollSizzleGain) return;
+    const now = this.ctx.currentTime;
+    if (!active || this.muted || speed < 0.25) {
+      this._rollSnowGain.gain.setTargetAtTime(0.0001, now, 0.06);
+      this._rollSizzleGain.gain.setTargetAtTime(0.0001, now, 0.06);
+      return;
+    }
+
+    const spdNorm = Math.min(1, speed / 9.5);
+    const sizeNorm = Math.min(1, Math.max(0, (radius - 0.45) / 2.2));
+    // 크기가 클수록 묵직하게 낮아지고, 빠를수록 밝아지는 눈 뭉치는 소리
+    const snowFreq = 260 + spdNorm * 420 - sizeNorm * 110;
+    const snowVol = Math.min(0.24, 0.04 + spdNorm * 0.14 + sizeNorm * 0.06);
+    this._rollSnowFilter.frequency.setTargetAtTime(Math.max(120, snowFreq), now, 0.05);
+    this._rollSnowGain.gain.setTargetAtTime(snowVol, now, 0.05);
+
+    // 열기가 높을수록 낮은 지글거림(증기 치이익)이 살아남
+    const sizzFreq = 1900 + heatRatio * 2000 + spdNorm * 600;
+    const sizzVol = Math.min(0.14, (0.015 + heatRatio * 0.1) * spdNorm);
+    this._rollSizzleFilter.frequency.setTargetAtTime(sizzFreq, now, 0.05);
+    this._rollSizzleGain.gain.setTargetAtTime(sizzVol, now, 0.06);
+  }
+
+  _noise(dur, vol, fromHz, toHz, q = 1.0, delay = 0, filterType = 'bandpass') {
+    if (!this.ctx || !this.noiseBuf || this.muted) return;
+    const now = this.ctx.currentTime + delay;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = filterType;
+    filt.Q.value = q;
+    filt.frequency.setValueAtTime(Math.max(40, fromHz), now);
+    filt.frequency.exponentialRampToValueAtTime(Math.max(40, toHz), now + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(vol, now + Math.min(0.016, dur * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+    src.connect(filt);
+    filt.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now, Math.random() * 0.7, dur + 0.03);
+  }
+
+  _tone(type, fromHz, toHz, dur, vol, delay = 0) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, fromHz), now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, toHz), now + dur);
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(vol, now + Math.min(0.012, dur * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + dur + 0.03);
+  }
+
+  playFootstep(surface = 'snow') {
+    this.init();
+    if (surface === 'snow') this._noise(0.085, 0.13, 1350, 460, 1.3);
+    else this._noise(0.065, 0.11, 420, 130, 0.9);
+  }
+
+  playSnowballSummon(fromHearth = false) {
+    this.init();
+    this._noise(0.14, 0.2, 1500, 420, 1.1);
+    this._tone('triangle', fromHearth ? 210 : 150, fromHearth ? 390 : 250, 0.18, 0.22);
+  }
+
+  /** 망치 금속 타격음 + 리바운드 콤보 시 펜타토닉 음계 한 음씩 상승 */
+  playHammerSwing(hit = false, isRebound = false, combo = 0) {
+    this.init();
+    this._noise(0.1, 0.24, 780, 180, 1.15);
+    if (!hit) return;
+
+    // 묵직한 금속 망치 타격 코어 + 철제 배음
+    this._tone('sine', isRebound ? 190 : 145, 42, 0.18, isRebound ? 0.5 : 0.38);
+    this._tone('triangle', isRebound ? 360 : 280, 130, 0.13, 0.22);
+    this._noise(0.06, 0.24, 2400, 720, 2.2);
+
+    if (isRebound) {
+      const idx = Math.min(PENTATONIC_HZ.length - 1, Math.max(0, (combo || 1) - 1));
+      const hz = PENTATONIC_HZ[idx];
+      this._tone('triangle', hz, hz * 1.03, 0.28, 0.26, 0.008);
+      this._tone('sine', hz * 2, hz * 2.02, 0.18, 0.11, 0.016);
+    }
+  }
+
+  /** 내려찍기 압력 폭발: 저주파 붐 + 고압 증기 분출음 */
+  playSteamExplosion(radius = 2.5) {
+    this.init();
+    const s = Math.min(1.5, Math.max(0.8, radius / 3.2));
+    this._tone('sine', 120 * s, 24, 0.46, 0.62);
+    this._tone('triangle', 84, 28, 0.32, 0.32);
+    this._noise(0.28, 0.44, 460, 88, 0.85);
+    this._noise(0.58, 0.44 * s, 4400, 620, 0.65, 0.025);
+  }
+
+  /** 점프 램프 운석 착탄: 묵직한 저주파 붐 + 고압 증기 기둥 분출 */
+  playMeteorImpact(radius = 2.5) {
+    this.init();
+    const s = Math.min(1.5, Math.max(0.8, radius / 3.0));
+    this._tone('sine', 112 * s, 22, 0.5, 0.64);
+    this._noise(0.32, 0.48, 520, 80, 0.85);
+    this._noise(0.52, 0.38 * s, 4000, 650, 0.7, 0.03);
+  }
+
+  /** 분열 게이트 통과: 경쾌한 열선 분할음 */
+  playSplitGate(count = 2) {
+    this.init();
+    const topHz = 960 + Math.min(5, count) * 140;
+    this._tone('sawtooth', 460, topHz, 0.16, 0.18);
+    this._tone('triangle', 740, topHz * 1.25, 0.14, 0.18, 0.025);
+    this._noise(0.14, 0.26, 3600, 950, 1.6);
+  }
+
+  /** 상단 기계식 롤러 카운터 고속 차감 시 드르륵 틱 사운드 */
+  playCounterTick(intensity = 1.0) {
+    this.init();
+    if (!this.ctx || this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastTickAt < 46) return;
+    this._lastTickAt = nowMs;
+    const vol = Math.min(0.16, 0.055 + intensity * 0.06);
+    this._tone('square', 1650 + Math.random() * 260, 720, 0.024, vol * 0.45);
+    this._noise(0.026, vol, 2600, 1100, 2.4);
+  }
+
+  playSnowballBounce(speed = 3.0) {
+    this.init();
+    this._noise(0.08, Math.min(0.24, 0.07 + speed * 0.028), 640, 180, 1.0);
+  }
+
+  playContraptionPlace() {
+    this.init();
+    this._tone('triangle', 190, 340, 0.14, 0.26);
+    this._noise(0.09, 0.2, 950, 260, 1.2);
+  }
+
+  playContraptionDemolish() {
+    this.init();
+    this._tone('sine', 420, 660, 0.16, 0.22);
+    this._noise(0.1, 0.18, 740, 180, 1.0);
+  }
+
+  playRampLaunch() {
+    this.init();
+    this._tone('triangle', 175, 590, 0.26, 0.28);
+    this._noise(0.2, 0.24, 1200, 2900, 0.9);
+  }
+
+  playCollectorRelaunch() {
+    this.init();
+    this._tone('triangle', 220, 700, 0.24, 0.28);
+    this._noise(0.22, 0.3, 1900, 440, 1.1);
+  }
+
+  playDispenserFire() {
+    this.init();
+    this._tone('sine', 165, 70, 0.14, 0.26);
+    this._noise(0.11, 0.2, 1150, 320, 1.1);
+  }
+
+  playOvercharge() {
+    this.init();
+    this._tone('triangle', 587.33, 880, 0.22, 0.22);
+    this._tone('triangle', 880, 1318.51, 0.28, 0.2, 0.055);
+  }
+
+  playMagnetPull() {
+    this.init();
+    this._tone('sine', 240, 760, 0.24, 0.22);
+    this._noise(0.17, 0.16, 1800, 600, 1.2);
+  }
+
+  playRemoteOverdrive() {
+    this.init();
+    this._tone('sawtooth', 260, 780, 0.38, 0.2);
+    this._tone('triangle', 523.25, 1046.5, 0.42, 0.24, 0.08);
+    this._noise(0.35, 0.3, 3000, 800, 0.9, 0.04);
+  }
+
+  playRollBotNudge() {
+    this.init();
+    this._tone('sine', 400, 620, 0.12, 0.18);
+  }
+
+  /** 업그레이드 / 보물 해동 / 마일스톤 따뜻한 화음 팡파르 */
+  playUpgradeBuy() {
+    this.init();
+    this._tone('triangle', 523.25, 523.25, 0.18, 0.2, 0.0);
+    this._tone('triangle', 659.25, 659.25, 0.2, 0.2, 0.055);
+    this._tone('sine', 783.99, 1046.5, 0.24, 0.18, 0.11);
+  }
+
+  playTreasureUnlock(type = 'ancient_core') {
+    this.init();
+    if (type === 'roll_bot') {
+      // 귀여운 1륜 오토마톤 경적 2연타 + 따뜻한 화음
+      this._tone('triangle', 523.25, 659.25, 0.14, 0.26, 0.0);
+      this._tone('triangle', 659.25, 880.0, 0.2, 0.26, 0.14);
+      this._tone('sine', 1046.5, 1046.5, 0.26, 0.16, 0.22);
+      return;
+    }
+    this._tone('triangle', 523.25, 523.25, 0.24, 0.22, 0.0);
+    this._tone('triangle', 659.25, 659.25, 0.26, 0.22, 0.07);
+    this._tone('triangle', 783.99, 783.99, 0.3, 0.22, 0.14);
+    this._tone('sine', 1046.5, 1046.5, 0.38, 0.2, 0.2);
+  }
+
+  playMilestone() {
+    this.init();
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((hz, idx) => {
+      this._tone('triangle', hz, hz, 0.32, 0.22, idx * 0.09);
+      this._tone('sine', hz * 0.5, hz * 0.5, 0.36, 0.1, idx * 0.09);
+    });
+  }
+}
+
+export const sfx = new ProceduralSfxEngine();

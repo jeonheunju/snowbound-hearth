@@ -3,13 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SNOWBOUND HEARTH v2 — 1인칭 눈에 갇힌 화로</title>
-  <link rel="stylesheet" href="./style.css?v=49" />
+  <title>SNOWBOUND HEARTH — 열기 눈덩이 &amp; 열기 망치</title>
+  <link rel="stylesheet" href="./style.css?v=54" />
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
       }
     }
   </script>
@@ -17,182 +16,205 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
-  <!-- 화면 가장자리 은은한 열기/폭염 글로우 비네트 -->
+  <!-- 화면 가장자리 은은한 열기 글로우 & 스타일 3 만화적 타격 집중선 이펙트 -->
   <div id="screen-heat-vignette" class="screen-heat-vignette" aria-hidden="true"></div>
+  <div id="comic-speedlines" class="comic-speedlines" aria-hidden="true"></div>
 
-  <!-- 정중앙 1인칭 크로스헤어 & 컨텍스트 프롬프트 -->
+  <!-- 정중앙 1인칭 크로스헤어 & 1줄 컨텍스트 프롬프트 -->
   <div class="crosshair-wrap">
     <div id="crosshair-dot" class="crosshair-dot"></div>
     <div id="crosshair-prompt" class="crosshair-prompt"></div>
     <div id="crosshair-feedback" class="crosshair-feedback"></div>
-    <div id="stuck-mash" class="stuck-mash" aria-live="polite">
-      <span class="stuck-mash-mouse" aria-hidden="true"><i></i></span>
-      <strong class="stuck-mash-word">연타</strong>
-      <span class="stuck-mash-pips"></span>
-    </div>
   </div>
-  <!-- 모탕 작업 모드: 홀드 강타 게이지 + 판정/콤보 팝업 -->
-  <div id="charge-gauge" class="charge-gauge" aria-hidden="true">
-    <img class="ui-frame" data-ui-frame="ui_strike_gauge.png" alt="" />
-    <div class="charge-track">
-      <div class="charge-fill"></div>
-      <div class="charge-zone is-good"></div>
-      <div class="charge-zone is-perfect"></div>
-      <div class="charge-needle"></div>
-    </div>
-  </div>
-  <div id="strike-result" class="strike-result" aria-live="polite"></div>
+
+  <!-- 리바운드 콤보 배너 · 상단 비차단 마일스톤 토스트 · 3D 월드 플로팅 텍스트 -->
+  <div id="combo-banner" class="combo-banner" aria-live="polite"></div>
+  <div id="milestone-toast" class="milestone-toast" aria-live="polite"></div>
   <div id="world-float-layer" class="world-float-layer" aria-hidden="true"></div>
-  <div id="snow-wall-hint" class="snow-wall-hint">깊은 눈</div>
-  <div id="hearth-action-callout" class="hearth-action-callout" aria-live="polite"></div>
 
-  <!-- 좌상단 손그림 자원 HUD (src/ui/topHud.js) -->
-  <header class="top-left-hud">
-    <img class="ui-frame" data-ui-frame="ui_top_left_hud.png" alt="" />
-    <div class="top-resources" data-fit>
-      <span><img data-ui-frame="icons/icon_trunk.png" alt="원목" /><b data-top="trunks">0</b></span>
-      <span><img data-ui-frame="icons/icon_block.png" alt="토막" /><b data-top="rounds">0</b></span>
-      <span><img data-ui-frame="icons/icon_firewood.png" alt="장작" /><b data-top="firewood">0</b></span>
-      <span hidden><img data-ui-frame="icons/icon_scrap.png" alt="고철" /><b data-top="scrap">0</b></span>
-      <span hidden><img data-ui-frame="icons/icon_resin.png" alt="송진" /><b data-top="resin">0</b></span>
-      <span hidden><img data-ui-frame="icons/icon_heartwood.png" alt="심재" /><b data-top="heartwood">0</b></span>
-    </div>
-    <div class="top-carry" data-fit>
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5V4a3 3 0 0 1 6 0v1h1a3 3 0 0 1 3 3v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a3 3 0 0 1 3-3h1zm2 0h2V4a1 1 0 0 0-2 0v1zm-3 6v3h8v-3H6z" /></svg>
-      <b data-top="carry"></b>
-    </div>
-    <div class="top-forge" data-top="forge" data-fit>
-      [Tab]
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4h13v3c-3 0-5 1.5-5 4 0 1.5 1 2.500 3 3v3H6v-3c2-.5 3-1.5 3-3H7C4 11 1.5 9.500 1 6h5V4z" /></svg>
-      <i class="top-forge-dot"></i>
-    </div>
-  </header>
+  <!-- 좌상단 미니 상태(활성 눈덩이 · 소환 · 강화소 Tab · 자석 R · 오버드라이브 G) -->
+  <aside class="top-ball-hud" aria-label="열기 눈덩이 및 스킬 상태">
+    <span class="mini-pill">
+      <span class="mini-ball-dot" aria-hidden="true"></span>
+      <b data-top="ballCount">0/12</b>
+    </span>
+    <span class="mini-pill mini-summon" data-top="summonReady">
+      <kbd>F</kbd>
+      <b data-top="summonText">소환</b>
+    </span>
+    <span class="mini-pill mini-shop-pill" data-top="shopHint">
+      <kbd>Tab</kbd>
+      <b>강화소</b>
+    </span>
+    <span class="mini-pill mini-skill-pill" data-top="magnetPill" style="display: none;">
+      <kbd>R</kbd>
+      <b data-top="magnetText">자석</b>
+    </span>
+    <span class="mini-pill mini-skill-pill is-overdrive" data-top="overdrivePill" style="display: none;">
+      <kbd>G</kbd>
+      <b data-top="overdriveText">폭주</b>
+    </span>
+  </aside>
 
-  <!-- 상단 중앙 손그림 해빙 진행도 HUD -->
-  <section class="top-center-hud">
+  <!-- 보존 모듈: 상단 중앙 기계식 롤러 카운터 HUD (72% 카운트다운 드럼 + 28% 볼트 황동 명판, 하단 게이지 바 0%) -->
+  <section class="top-center-hud" aria-label="남은 설원 면적 카운터">
     <img class="ui-frame" data-ui-frame="ui_top_center_hud.png" alt="" />
-    <div class="top-title" data-top="title" data-fit></div>
+    <div class="top-title" data-top="title" data-fit>앞마당</div>
     <div class="top-thaw">
       <div class="top-rate">
-        <b class="top-area" data-top="area" data-fit title="녹인 면적"></b>
-        <span class="top-pct" data-top="pct" data-fit title="전체 10,000,000 m² 대비"></span>
-      </div>
-      <div class="top-thaw-track">
-        <div class="top-thaw-fill" data-top="thawFill"></div>
+        <div class="roller-drum" title="남은 설원 면적 (10,000,000 m² 카운트다운)">
+          <b class="top-area" data-top="area" data-fit>10,000,000 m²</b>
+        </div>
+        <div class="brass-plaque" title="전체 10,000,000 m² 대비 해빙 비율">
+          <span class="top-pct" data-top="pct" data-fit>0.00000%</span>
+        </div>
       </div>
     </div>
     <div class="top-goal" data-top="goal" data-fit></div>
   </section>
 
-  <!-- 플로팅 타격/크리티컬/이벤트 배너 -->
-  <div id="toast-layer" class="toast-layer"></div>
+  <!-- 신규 우상단 주재화 HUD: 증기 결정 (아이콘 + tabular-nums 숫자, 텍스트 라벨 최소화) -->
+  <header class="crystal-hud" aria-label="증기 결정">
+    <svg class="crystal-icon" viewBox="0 0 28 28" aria-hidden="true">
+      <defs>
+        <linearGradient id="crystalGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#fff9db" />
+          <stop offset="48%" stop-color="#ffd262" />
+          <stop offset="100%" stop-color="#ff7a1a" />
+        </linearGradient>
+      </defs>
+      <polygon points="14,2 23,10 19,25 9,25 5,10" fill="url(#crystalGrad)" stroke="#4c260a" stroke-width="1.6" />
+      <polygon points="14,2 18,11 14,24 10,11" fill="rgba(255,255,255,0.48)" />
+      <line x1="5" y1="10" x2="23" y2="10" stroke="rgba(255,255,255,0.55)" stroke-width="1" />
+    </svg>
+    <b class="crystal-value" data-top="crystal">0</b>
+  </header>
 
-  <!-- 하단 중앙: 가로형 화로 바(현재/예고 화력) + [Q] 폭염 소켓 (src/ui/hearthHud.js) -->
-  <section id="hearth-hud" class="hud-bottom-center hearth-bar" aria-hidden="true"></section>
+  <!-- 대량 폭발·착탄 시 화면 중앙 하단 "+NNN" 경쾌한 팝업 레이어 -->
+  <div id="bottom-crystal-popup-layer" class="bottom-crystal-popup-layer" aria-hidden="true"></div>
 
-  <!-- 강화소 v4: 손그림 파츠(assets/ui/forge_v4)만으로 짠 4:3 액자 + 3단 탭 + 2열 카드 (src/ui.js renderDrawer) -->
-  <div id="forge-modal" class="forge-v4-overlay" style="display: none;" role="dialog" aria-modal="true" aria-label="강화소">
-    <section class="forge-v4-modal">
-      <img class="forge-v4-panel" data-fv4-src="ui_forge_v4_panel.png" alt="" draggable="false" />
-      <div class="forge-v4-title"><strong>강화소</strong><span>(UPGRADE STATION)</span></div>
-      <button id="btn-close-drawer" type="button" class="forge-v4-close" title="닫기 [ESC]" aria-label="닫기"></button>
-      <div id="forge-res-bar" class="forge-v4-res"></div>
-      <div class="forge-v4-body">
-        <div id="drawer-tabs" class="forge-v4-tabs" role="tablist"></div>
-        <div id="drawer-upgrade-list" class="forge-v4-grid"></div>
+  <!-- Phase 2: 배치 모드 안내 스트립 + 하단 중앙 컴팩트 4슬롯 코스 장치 핫바 -->
+  <div id="build-mode-strip" class="build-mode-strip" aria-live="polite"></div>
+  <nav id="contraption-hotbar" class="contraption-hotbar" aria-label="코스 장치 핫바">
+    <button type="button" class="hotbar-slot" data-slot="1" data-type="split_gate" title="분열 게이트 [1]">
+      <kbd class="slot-key">1</kbd>
+      <svg class="slot-icon" viewBox="0 0 36 36" aria-hidden="true">
+        <rect x="4" y="8" width="5" height="22" rx="1" fill="#8b9bb0" stroke="#181c22" stroke-width="1.5" />
+        <rect x="27" y="8" width="5" height="22" rx="1" fill="#8b9bb0" stroke="#181c22" stroke-width="1.5" />
+        <rect x="3" y="5" width="30" height="5" rx="1.5" fill="#d9a148" stroke="#181c22" stroke-width="1.5" />
+        <line x1="18" y1="10" x2="18" y2="29" stroke="#ff4b24" stroke-width="2.6" stroke-linecap="round" />
+        <line x1="9" y1="16" x2="27" y2="16" stroke="#ff7a38" stroke-width="1.6" />
+        <line x1="9" y1="23" x2="27" y2="23" stroke="#ff7a38" stroke-width="1.6" />
+      </svg>
+      <span class="slot-cost"><span class="slot-gem"></span><b data-slot-cost="split_gate">40</b></span>
+    </button>
+
+    <button type="button" class="hotbar-slot" data-slot="2" data-type="launch_ramp" title="점프 램프 [2]">
+      <kbd class="slot-key">2</kbd>
+      <svg class="slot-icon" viewBox="0 0 36 36" aria-hidden="true">
+        <polygon points="4,29 31,13 31,29" fill="#6f7f94" stroke="#181c22" stroke-width="1.6" />
+        <line x1="6" y1="27" x2="30" y2="13" stroke="#ff9a2e" stroke-width="3" stroke-linecap="round" />
+        <path d="M12,17 Q21,6 31,9" fill="none" stroke="#ffe178" stroke-width="2" stroke-dasharray="3 2.5" stroke-linecap="round" />
+        <polygon points="32,9 26,6.5 27.5,12" fill="#ffe178" />
+      </svg>
+      <span class="slot-cost"><span class="slot-gem"></span><b data-slot-cost="launch_ramp">55</b></span>
+    </button>
+
+    <button type="button" class="hotbar-slot" data-slot="3" data-type="collector_hearth" title="재점화 화로 [3]">
+      <kbd class="slot-key">3</kbd>
+      <svg class="slot-icon" viewBox="0 0 36 36" aria-hidden="true">
+        <polygon points="4,13 12,17 12,24 4,28" fill="#d9a148" stroke="#181c22" stroke-width="1.5" />
+        <rect x="11" y="10" width="14" height="19" rx="3" fill="#5e6c7e" stroke="#181c22" stroke-width="1.5" />
+        <circle cx="18" cy="20" r="4.5" fill="#ff741a" stroke="#ffe07d" stroke-width="1.5" />
+        <rect x="25" y="16" width="7" height="8" rx="1" fill="#3a4350" stroke="#181c22" stroke-width="1.5" />
+        <line x1="15" y1="6" x2="21" y2="6" stroke="#d9a148" stroke-width="2.4" stroke-linecap="round" />
+      </svg>
+      <span class="slot-cost"><span class="slot-gem"></span><b data-slot-cost="collector_hearth">80</b></span>
+    </button>
+
+    <button type="button" class="hotbar-slot" data-slot="4" data-type="dispenser" title="자동 사출기 [4]">
+      <kbd class="slot-key">4</kbd>
+      <svg class="slot-icon" viewBox="0 0 36 36" aria-hidden="true">
+        <polygon points="8,7 22,7 19,15 11,15" fill="#d9a148" stroke="#181c22" stroke-width="1.5" />
+        <rect x="6" y="14" width="18" height="14" rx="2.5" fill="#6b7b8f" stroke="#181c22" stroke-width="1.5" />
+        <rect x="23" y="17" width="9" height="8" rx="1.5" fill="#39424e" stroke="#181c22" stroke-width="1.5" />
+        <circle cx="31.5" cy="21" r="2.2" fill="#ffba42" />
+        <circle cx="15" cy="21" r="3.6" fill="#d9a148" stroke="#181c22" stroke-width="1.4" />
+      </svg>
+      <span class="slot-cost"><span class="slot-gem"></span><b data-slot-cost="dispenser">100</b></span>
+    </button>
+  </nav>
+
+  <!-- Phase 4: 좌측 하단 최소 온보딩 힌트 (각 동작 1회 수행 시 자연스럽게 접힘) -->
+  <aside id="onboarding-hints" class="onboarding-hints" aria-label="기본 조작 힌트"></aside>
+
+  <!-- Phase 3: [Tab] 신규 강화소 UI (4개 탭 · 16종 아이콘 카드형 업그레이드) -->
+  <div id="upgrade-shop-modal" class="shop-overlay" style="display: none;" role="dialog" aria-modal="true" aria-label="열기 강화소">
+    <div class="shop-panel">
+      <div class="shop-header">
+        <div class="shop-title-group">
+          <h2>열기 강화소</h2>
+          <span class="shop-core-badge" title="해동된 고대 열기 코어 (개당 영구 해빙 +8%)">코어 <b id="shop-core-val">0/10 (+0%)</b></span>
+        </div>
+        <div class="shop-header-right">
+          <span class="shop-crystal-pill"><span class="slot-gem"></span><b id="shop-crystal-val">0</b></span>
+          <button id="shop-close-btn" type="button" class="pause-btn">닫기 [Tab]</button>
+        </div>
       </div>
-    </section>
-  </div>
-
-  <!-- 보급 상자 유물 3택 모달 -->
-  <div id="relic-modal" class="choice-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="보급 상자 유물 선택">
-    <div class="choice-modal-panel">
-      <p class="choice-modal-kicker">SUPPLY CRATE UNLOCKED</p>
-      <h2>유물 1종을 선택하세요</h2>
-      <p class="choice-modal-sub">선택한 패시브 유물은 영구적으로 적용됩니다.</p>
-      <div id="relic-choices" class="relic-choices-grid"></div>
+      <div id="shop-tabs" class="shop-tabs" role="tablist"></div>
+      <div id="shop-grid" class="shop-grid"></div>
     </div>
   </div>
 
-  <!-- Zone 4 설산 관문 탈출 모달 -->
-  <div id="escape-modal" class="choice-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="설산 관문 탈출">
-    <div class="choice-modal-panel escape-modal-panel">
-      <p class="choice-modal-kicker">MOUNTAIN GATE BREACHED</p>
-      <h2>혹한을 뚫고 탈출에 성공했습니다!</h2>
-      <p id="escape-stats" class="escape-stats"></p>
-      <div class="escape-actions">
-        <button id="btn-escape-continue" type="button" class="escape-btn-primary">계속 플레이하기</button>
+  <!-- Phase 4: [ESC] 설정(감도·볼륨·파티클 품질) & 30초 자동저장/초기화 메뉴 -->
+  <div id="pause-modal" class="pause-overlay" style="display: none;" role="dialog" aria-modal="true" aria-label="설정 및 일시정지">
+    <div class="pause-panel">
+      <div class="pause-header">
+        <h2>설정 &amp; 일시정지</h2>
+        <button id="btn-resume" type="button" class="pause-btn">계속하기 [ESC]</button>
       </div>
-    </div>
-  </div>
 
-  <!-- [ESC] 일시정지 · 설정 및 데이터 초기화 모달 -->
-  <div id="settings-modal" class="choice-modal" style="display: none;" role="dialog" aria-modal="true" aria-label="일시정지 및 설정">
-    <div class="choice-modal-panel settings-modal-panel">
-      <div class="settings-modal-header">
-        <h2>일시정지 &amp; 설정</h2>
-        <button id="btn-close-settings" type="button" class="drawer-close-btn">계속하기 [ESC]</button>
-      </div>
-      <div class="settings-body">
-        <div class="settings-keybinds">
-          <strong>조작법 안내</strong>
-          <span>[WASD] 이동 · [Shift] 달리기 · [Space] 점프 · [좌클릭] 벌목/채굴/모탕 분할</span>
-          <span>[E] 원목·땔감 들기 / 열원 투입 · [Tab] 강화소 · [G] 짐 모두 내려놓기 · [Q] 폭염 파동 · [B] 비콘 · [ESC] 일시정지</span>
-        </div>
-        <div class="settings-row">
-          <div class="settings-label-group">
-            <strong>사운드 출력</strong>
-            <span>배경 장작불 및 타격 효과음 음소거 전환</span>
-          </div>
-          <button id="btn-settings-mute" type="button" class="ghost-action-btn">사운드 켜짐</button>
-        </div>
-        <div class="settings-row">
-          <div class="settings-label-group">
-            <strong>전체 볼륨</strong>
-            <span id="label-master-volume">100%</span>
-          </div>
-          <input id="input-master-volume" type="range" min="0" max="100" value="100" class="settings-slider" />
-        </div>
-        <div class="settings-row">
-          <div class="settings-label-group">
-            <strong>마우스 시점 감도</strong>
-            <span id="label-mouse-sens">100%</span>
-          </div>
-          <input id="input-mouse-sens" type="range" min="40" max="200" value="100" class="settings-slider" />
-        </div>
-        <div class="settings-row">
-          <div class="settings-label-group">
-            <strong>화면 흔들림 강도</strong>
-            <span id="label-shake-strength">100%</span>
-          </div>
-          <input id="input-shake-strength" type="range" min="0" max="100" value="100" class="settings-slider" />
-        </div>
-        <label class="settings-row">
-          <span class="settings-label-group">
-            <strong>번쩍임 줄이기</strong>
-            <span>타격 섬광과 깜빡이는 빛을 약하게 표시합니다.</span>
-          </span>
-          <input id="input-reduce-flash" type="checkbox" class="settings-check" />
+      <div class="settings-list">
+        <label class="setting-row">
+          <span>마우스 감도</span>
+          <input id="opt-sens" type="range" min="0.4" max="2.5" step="0.1" value="1.0" />
+          <b id="opt-sens-val">1.0×</b>
         </label>
-        <hr class="settings-divider" />
-        <div class="settings-danger-zone">
-          <div class="settings-label-group">
-            <strong>진행 데이터 초기화</strong>
-            <span>열원 단계, 해빙된 지형, 보유 자원·유물·업그레이드를 모두 삭제하고 처음부터 시작합니다.</span>
+        <label class="setting-row">
+          <span>마스터 볼륨</span>
+          <input id="opt-master" type="range" min="0" max="100" step="5" value="75" />
+          <b id="opt-master-val">75%</b>
+        </label>
+        <label class="setting-row">
+          <span>효과음 볼륨</span>
+          <input id="opt-sfx" type="range" min="0" max="100" step="5" value="85" />
+          <b id="opt-sfx-val">85%</b>
+        </label>
+        <div class="setting-row">
+          <span>파티클 품질</span>
+          <div id="opt-quality" class="quality-group" role="group" aria-label="파티클 품질">
+            <button type="button" data-quality="low">하</button>
+            <button type="button" data-quality="medium">중</button>
+            <button type="button" data-quality="high" class="is-active">상</button>
           </div>
-          <button id="btn-reset-save" type="button" class="settings-reset-btn">진행 데이터 초기화</button>
-          <div id="settings-reset-confirm" class="settings-reset-confirm" style="display: none;">
-            <span class="settings-confirm-text">정말 모든 진행 데이터를 삭제하고 초기화할까요?</span>
-            <div class="settings-confirm-actions">
-              <button id="btn-reset-confirm" type="button" class="settings-reset-confirm-btn">초기화 실행</button>
-              <button id="btn-reset-cancel" type="button" class="drawer-close-btn">취소</button>
-            </div>
-          </div>
+        </div>
+      </div>
+
+      <div class="pause-controls">
+        <div><kbd>F</kbd> 생성 · <kbd>좌홀드/E</kbd> 굴리기 · <kbd>좌클릭</kbd> 망치/리바운드 · <kbd>우클릭</kbd> 내려찍기</div>
+        <div><kbd>1~4</kbd> 장치 · <kbd>Q/E</kbd> 15° 회전 · <kbd>X</kbd> 철거(100% 환급) · <kbd>Tab</kbd> 강화소 · <kbd>R</kbd> 자석 · <kbd>G</kbd> 폭주</div>
+      </div>
+
+      <div class="pause-footer">
+        <span id="autosave-status" class="autosave-status">30초 주기 자동 저장 활성</span>
+        <div class="pause-actions">
+          <button id="btn-save-now" type="button" class="pause-btn">지금 저장</button>
+          <button id="btn-reset" type="button" class="pause-btn is-danger">진행 초기화</button>
         </div>
       </div>
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=49"></script>
+  <script type="module" src="./src/game.js?v=54"></script>
 </body>
 </html>

@@ -1,111 +1,106 @@
 /**
- * SNOWBOUND HEARTH v2 — World Coordinates, First-Person Player Config, Palette
- * Reference: docs/03_ART_VISUAL_AND_AUDIO_SPEC.md, docs/04_ARCHITECTURE_AND_QA_SPEC.md
+ * SNOWBOUND HEARTH — World, 3-Zone Concentric Terrain (Glacial Slopes & Ice Trenches), Player & Palette
  */
 
-import { BALANCE } from './data/balance.js?v=49';
+import { BALANCE, getWorldSize } from './data/balance.js?v=54';
 
-export const VERSION = '49';
+export const VERSION = '54';
 
 export const PALETTE = Object.freeze({
-  // Snow & Soil
-  snowSun: 0xdce6f2,
-  snowShadow: 0x8fa6c0,
-  snowWallTint: 0xc5d6e8,
-  snowWetEdge: 0x6d87a3,
-  thawedSoilDark: 0x3a2b20,
-  thawedSoilMid: 0x523e2e,
+  // Style 3: Toon Shading & Comic Ink — 고채도 시안-화이트 설원 + 축축한 흙/이끼 해빙 + 강렬한 주황-노랑 열기
+  snowSun: 0xf4fcff,
+  snowShadow: 0x76cff5,
+  snowWallTint: 0xb7ebff,
+  snowWetEdge: 0x3eb8e6,
+  thawedSoilDark: 0x452d1f,
+  thawedSoilMid: 0x6b472f,
+  thawedMossDark: 0x2f7d43,
+  thawedMossBright: 0x59bd57,
 
-  // Timber & Resin
-  pineBark: 0x4b3427,
-  pineNeedles: 0x273c2c,
-  pineNeedlesGolden: 0x5c531c,
-  pineNeedlesSnow: 0x8ea4b8,
-  birchBark: 0xdfd9cc,
-  birchMarking: 0x262320,
-  birchLeaves: 0x869458,
-  oakBark: 0x38281e,
-  oakLeaves: 0x3c4f2d,
-  deadwoodBark: 0x6b6258,
-  charredBark: 0x17130f,
-  charredVein: 0xff3a12,
-  ironwoodBark: 0x3d5064,
-  ironwoodNeedles: 0x2f4656,
-  frostCrystal: 0xbfe6ff,
-  woodInner: 0xd9a76a,
-  woodRing: 0xa67442,
-  choppingStump: 0x4a3426,
-  goldenResin: 0xffb703,
+  // Comic Ink & Thermal Accents
+  inkBlack: 0x10131a,
+  hearthStone: 0x4b5c6e,
+  hearthIron: 0x222933,
+  fireCore: 0xfff899,
+  fireMid: 0xff7b14,
+  fireOuter: 0xff3b14,
+  goldEmber: 0xffcc29,
 
-  // Hearth Fire
-  fireCore: 0xfff3b0,
-  fireMid: 0xff7a1a,
-  fireOuter: 0xd9381e,
-  hearthPointLight: 0xff6b1a,
-
-  // Metals & Stone
-  scrapRust: 0x5c473d,
-  steelRefined: 0x7c8b99,
-  graniteStone: 0x6b7075,
-  canisterRed: 0xc93b2b,
-
-  // Atmosphere & Lighting
-  skyHorizon: '#dfcab4',
-  skyZenith: '#5f768f',
-  fogColor: 0xb8c6d4,
-  fogDensity: 0.0105,
-  sunColor: 0xffe4b5,
-  hemiSky: 0xb4cde4,
-  hemiGround: 0x7a6a5e, // 눈 반사광: 그늘진 면이 너무 검게 뭉개지지 않게
+  // High-Saturation Cyan Comic Sky & Crisp Sun
+  skyHorizon: '#c9f4ff',
+  skyMid: '#5ecbff',
+  skyZenith: '#1e88e5',
+  fogColor: 0xbdeeff,
+  fogDensity: 0.0056,
+  sunColor: 0xfff5d6,
+  hemiSky: 0x8be4ff,
+  hemiGround: 0x4b7d55,
 });
+
+const { half } = getWorldSize();
 
 export const PLAYER = Object.freeze({
   fov: 76,
   eyeHeight: 1.68,
   radius: 0.42,
   gravity: 20.0,
-  jumpSpeed: 6.6,
-  reach: 3.8,
+  jumpSpeed: 7.0,
   mouseSensitivity: 0.0022,
-  worldBound: Math.sqrt(BALANCE.world.areaM2) * 0.5 - BALANCE.world.edgeMarginM, // 10,000,000 m² 월드 끝 (±1579m)
+  worldBound: half - BALANCE.world.edgeMarginM,
   spawnX: 0,
-  spawnZ: 3.4,
+  spawnZ: 4.2,
   spawnYaw: Math.PI,
   spawnPitch: -0.08,
 });
 
 export const WORLD = Object.freeze({
-  legacyGridSegments: 95, // v48 이전 세이브의 96 x 96 적설 배열 해석용
-  legacyFieldSize: 88,    // v48 이전 세이브의 88m 설원 한 변
-  groundBowlClampM: 44,   // 옛 설원 밖에서는 옆 분지 경사를 더 올리지 않음
   hearthPos: { x: 0, y: 0, z: 0 },
-  bellowsOffset: { x: -1.38, z: 0.38 },
-  blockPos: { x: 5.0, y: 0, z: 0.2 },
-  anvilPos: { x: -5.0, y: 0, z: 3.4 },
-  cabinPos: { x: 0, y: 0, z: 7.5 },
-  woodshedPos: { x: 8.6, y: 0, z: 5.6 },
-  yardSafeRadius: 9.5,
-  minFacilityClearance: 3.5,
-  minTreeSpacing: 4.0,
-  bridgePos: { x: 0.2, y: 0, z: -13.5 },
-  minePos: { x: -10.5, y: 0, z: -22.5 },
-  outpostPos: { x: 10.2, y: 0, z: -21.5 },
-  gatePos: { x: 0, y: 0, z: -34.0 },
-
-  pools: {
-    maxWoodPieces: 160,
-    maxParticles: 650,
-  },
+  maxParticles: 760,
 });
 
+function smoothstep(e0, e1, x) {
+  const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-6, e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
 /**
- * 설산 기저 지형 높이 함수 (해빙 후 드러나는 흙바닥 고도)
+ * 3구역 동심원 설원 기저 지형 고도:
+ * - Zone 1 (0 ~ 80m, 앞마당 분지): 평탄 분지 + 외곽 완만한 구릉
+ * - Zone 2 (80 ~ 220m, 소나무 협곡 & 빙하 경사로): 105m 능선에서 210m까지 길게 뻗은 자연 내리막 경사 + 156m 얕은 얼음 도랑(점프 램프 도약 지형)
+ * - Zone 3 (220 ~ 420m, 고대 열기 유적 평원): 고속 순환 코스 구축에 최적화된 광활한 평원
  */
 export function getGroundElevation(x, z) {
-  const distFromYard = Math.hypot(x, z - 0.8);
-  const yardFlatMask = Math.min(1, Math.max(0, (distFromYard - 7.8) / 5.5));
-  const northSlope = z < -1.5 ? Math.pow(Math.min(36, -1.5 - z), 1.12) * 0.105 : 0;
-  const sideBowl = Math.pow(Math.min(Math.abs(x), WORLD.groundBowlClampM) / 26, 1.8) * 1.35;
-  const undulation = 0.14 * Math.sin(x * 0.19) * Math.cos(z * 0.17);
-  return (northSlope + sideBowl + undulation) * yardFlatMask;
+  const dist = Math.hypot(x, z);
+  const angle = Math.atan2(z, x);
+
+  // 중앙 화로 반경 10m 완전 평탄
+  const flatMask = smoothstep(9.0, 18.0, dist);
+  const microWave =
+    (0.24 * Math.sin(x * 0.055) * Math.cos(z * 0.055) +
+      0.12 * Math.sin(x * 0.13 - z * 0.11)) *
+    flatMask;
+
+  // Zone 2 빙하 경사로: 78m~108m에서 +7.2m 능선으로 올라갔다 108m~218m까지 긴 자연 내리막
+  const riseZ2 = smoothstep(76.0, 108.0, dist);
+  const slopeDownZ2 = 1.0 - smoothstep(108.0, 218.0, dist);
+  const canyonRidge = 0.8 + 0.2 * Math.cos(angle * 4.0);
+  const glacialSlope = 6.8 * riseZ2 * slopeDownZ2 * canyonRidge;
+
+  // Zone 2 얕은 얼음 도랑 (반경 156m 부근, 폭 약 9m, 깊이 -2.0m — 점프 램프로 시원하게 도약 가능)
+  const trenchDist = Math.abs(dist - 156.0);
+  const trenchMask = Math.max(0, 1.0 - trenchDist / 5.5);
+  const iceTrench = -2.1 * trenchMask * trenchMask * (0.75 + 0.25 * Math.sin(angle * 6.0));
+
+  // Zone 3 고대 열기 유적 평원: 광활한 평탄 고지대 (+0.6m)
+  const plainsZ3 = 0.6 * smoothstep(210.0, 240.0, dist);
+
+  return microWave + glacialSlope + iceTrench + plainsZ3;
+}
+
+/** 지형 기울기(법선 기울기 근사): 내리막 경사 구름 가속 계산용 */
+export function getGroundSlope(x, z) {
+  const e = 0.6;
+  const dhdx = (getGroundElevation(x + e, z) - getGroundElevation(x - e, z)) / (2 * e);
+  const dhdz = (getGroundElevation(x, z + e) - getGroundElevation(x, z - e)) / (2 * e);
+  return { dhdx, dhdz };
 }

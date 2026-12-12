@@ -9,8 +9,8 @@
  */
 
 import * as THREE from 'three';
-import { BALANCE } from './data/balance.js?v=49';
-import { PALETTE, getGroundElevation } from './config.js?v=49';
+import { BALANCE } from './data/balance.js?v=54';
+import { PALETTE, getGroundElevation } from './config.js?v=54';
 
 const NEAR = 0;
 const MID = 1;
@@ -100,9 +100,12 @@ export class SnowChunkStreamer {
       wet: new THREE.Color(PALETTE.snowWetEdge),
       soilDark: new THREE.Color(PALETTE.thawedSoilDark),
       soilMid: new THREE.Color(PALETTE.thawedSoilMid),
+      mossDark: new THREE.Color(PALETTE.thawedMossDark),
+      mossBright: new THREE.Color(PALETTE.thawedMossBright),
     };
     this._tmp = new THREE.Color();
     this._soil = new THREE.Color();
+    this._moss = new THREE.Color();
 
     // 빌드용 작업 버퍼 (고해상도 기준 최대 크기, 패딩 2칸)
     const maxSide = Math.max(...this.segs) + 5;
@@ -220,23 +223,33 @@ export class SnowChunkStreamer {
     this.stats.pooled = this.pools[NEAR].length + this.pools[MID].length;
   }
 
-  _soilColor(x, z) {
-    const n = 0.5 + 0.5 * Math.sin(x * 0.9 + z * 0.7) * Math.cos(x * 0.4 - z * 0.8);
-    return this._soil.copy(this.colors.soilDark).lerp(this.colors.soilMid, n);
+  /** 공통 지면 해빙 비주얼: 축축한 흙 -> 이끼 -> 생기 있는 초록 패치로 자연스럽게 드러남 */
+  _soilColor(x, z, dSmooth = 0) {
+    const n1 = 0.5 + 0.5 * Math.sin(x * 0.42 + z * 0.36) * Math.cos(x * 0.28 - z * 0.48);
+    const n2 = 0.5 + 0.5 * Math.sin(x * 0.17 - z * 0.21 + 1.3);
+    this._soil.copy(this.colors.soilDark).lerp(this.colors.soilMid, n1);
+    // 눈 경계 바로 안쪽은 축축한 흙, 완전히 녹아 햇볕을 받은 중심부는 선명한 이끼·풀밭 패치
+    const dryFactor = 1 - smoothstep(0.0, 0.12, dSmooth);
+    const mossMask = smoothstep(0.32, 0.72, n2 * 0.65 + n1 * 0.35) * dryFactor;
+    if (mossMask > 0.01) {
+      this._moss.copy(this.colors.mossDark).lerp(this.colors.mossBright, n1);
+      this._soil.lerp(this._moss, mossMask * 0.85);
+    }
+    return this._soil;
   }
 
-  /** 깊이 -> 보이는 높이·색 (기존 96x96 메쉬와 같은 눈벽 표현) */
+  /** 깊이 -> 보이는 높이·색 (고채도 시안-화이트 툰 설원 & 흙->이끼 해빙) */
   _shade(dRaw, dSmooth, x, z) {
     const c = this.colors;
-    if (dRaw <= 0.01 && dSmooth <= 0.025) return { lift: 0, color: this._soilColor(x, z) };
+    if (dRaw <= 0.01 && dSmooth <= 0.025) return { lift: 0, color: this._soilColor(x, z, dSmooth) };
     const wallScale = 1.0 + 0.42 * smoothstep(0.45, 1.05, dSmooth);
     const edgeDip = dSmooth < 0.16 ? (1 - dSmooth / 0.16) * -0.07 : 0;
     const lift = dSmooth * wallScale + edgeDip;
-    const barrier = BALANCE.movement.snowBarrierDepth;
+    const deepTintStart = BALANCE.zones[0].snowDepth * 1.15;
     let color;
-    if (dSmooth < 0.22) color = this._tmp.copy(this._soilColor(x, z)).lerp(c.wet, smoothstep(0, 0.06, dSmooth)).lerp(c.sun, Math.min(1, dSmooth / 0.22));
-    else if (dSmooth < barrier) color = this._tmp.copy(c.sun);
-    else color = this._tmp.copy(c.wall).lerp(c.shadow, Math.min(1, (dSmooth - barrier) / 3.5) * 0.36);
+    if (dSmooth < 0.22) color = this._tmp.copy(this._soilColor(x, z, dSmooth)).lerp(c.wet, smoothstep(0, 0.07, dSmooth)).lerp(c.sun, Math.min(1, dSmooth / 0.22));
+    else if (dSmooth < deepTintStart) color = this._tmp.copy(c.sun);
+    else color = this._tmp.copy(c.wall).lerp(c.shadow, Math.min(1, (dSmooth - deepTintStart) / 3.8) * 0.42);
     return { lift, color };
   }
 
