@@ -69,10 +69,10 @@ assets/                models/hearth_stage2.glb, ui/ui_top_center_hud.png
 ## Git · 배포
 
 - 원격: `origin` (GitHub), 브랜치 `main`.
-- 이 PC에는 `pre-push` 훅이 설치돼 있어 **`main`을 푸시하면 https://snowbound-hearth.vercel.app 에 바로 배포된다**. 사용자가 요청하기 전에는 푸시하지 않는다. 배포 기록: `.git/vercel-deploy.log`.
+- 이 PC에는 `pre-push` 훅이 설치돼 있어 **`main`을 푸시하면 https://snowbound-hearth.vercel.app 에 바로 배포된다**. 업데이트를 마치고 QA·밸런스 시뮬이 모두 PASS면 커밋하고 바로 푸시한다 (사용자 지시, 2026-12-13). 배포 기록: `.git/vercel-deploy.log`.
 
 ## 알아둘 것
 
 - 버전 이력이 한 번 거꾸로 갔다 (v64 커밋 다음이 v59 커밋). `?v=59`~`?v=64`는 이전에 다른 내용으로 쓰인 적이 있다. 그래서 60~64를 건너뛰고 65로 올렸다 (사용자 결정, 2026-12-13). 그 뒤로는 +1.
-- 커밋과 푸시는 사용자가 따로 지시할 때만 한다.
+- 테스트가 하나라도 FAIL이면 푸시하지 않고 먼저 보고한다 (푸시 = 실서비스 배포).
 - 남아 있는 `crystal` 이름은 UI의 CSS 클래스/ID, 옛 주석, `game.js`의 구버전 세이브 변환 코드다. 세이브 변환 코드는 유지한다.
