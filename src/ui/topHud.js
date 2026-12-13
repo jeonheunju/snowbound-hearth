@@ -19,8 +19,8 @@ import {
   getOverchargeMeltMultiplier,
   getOverchargeCashMultiplier,
   formatCash,
-} from '../data/balance.js?v=66';
-import { loadUiFrames } from './frameImage.js?v=66';
+} from '../data/balance.js?v=67';
+import { loadUiFrames } from './frameImage.js?v=67';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });

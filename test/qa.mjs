@@ -31,6 +31,9 @@ import {
   getBallPushSpeedFactor,
   getFreeRollMassCoef,
   getBallHoldDistance,
+  getRollCycleRate,
+  getRollHandSpread,
+  getHoldLean,
   getMaxBallShatterHits,
   getShatterFragmentCount,
   getShatterFragmentRange,
@@ -72,27 +75,27 @@ import {
   getVisualSnowHeight,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from '../src/data/balance.js?v=66';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=66';
-import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=66';
-import { SparseSnowField } from '../src/snowField.js?v=66';
+} from '../src/data/balance.js?v=67';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=67';
+import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=67';
+import { SparseSnowField } from '../src/snowField.js?v=67';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=66';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=66';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=66';
-import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=66';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=66';
+} from '../src/entities/snowball.js?v=67';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=67';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=67';
+import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=67';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=67';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=66';
-import { GameSimulation } from '../src/game.js?v=66';
+} from '../src/ui/menu.js?v=67';
+import { GameSimulation } from '../src/game.js?v=67';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -129,10 +132,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=66 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=66 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=67 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=67 Consistency');
 {
-  assert(VERSION === '66', `config VERSION === '66' (actual=${VERSION})`);
+  assert(VERSION === '67', `config VERSION === '67' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -185,7 +188,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=6
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=66 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=67 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -1136,7 +1139,7 @@ section('13. v59 Hybrid Currency, Prereq Lock, Fossil Codex & 6-SFX Verification
 // ── 14. v65 화이트아웃 상한·카메라 하한·작은 폭발 하한·화석 도감 ──────────────
 section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Codex Safety');
 {
-  const bal = await import('../src/data/balance.js?v=66');
+  const bal = await import('../src/data/balance.js?v=67');
   const r = BALANCE.render;
 
   assert(bal.clampEmissiveIntensity(9.8) === r.emissiveMax && bal.clampEmissiveIntensity(1.9) === 1.9, '발광 세기 상한 클램프');
@@ -1185,7 +1188,7 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Pocket Throw'
   for (let r = R_MIN; r < getMaxBallRadius(0) * 0.985 && rollM < 500; rollM += 0.1) r += getSnowballRadiusDelta(r, 0.1, 1, 0);
   assert(rollM > 25 && rollM < 60, `최대치까지 실제 굴림 거리 25~60m (${rollM.toFixed(1)}m)`);
   const gapOf = (r) => getBallHoldDistance(r) - r;
-  assert(getBallHoldDistance(R_MIN) < 2.0 && getBallHoldDistance(4.2) > getBallHoldDistance(1.2) && gapOf(4.2) > 1.0, '굴림 거리 holdDist가 반지름에 비례하고 공이 몸을 파고들지 않음');
+  assert(getBallHoldDistance(R_MIN) < 1.45 && getBallHoldDistance(4.2) > getBallHoldDistance(1.2) && gapOf(4.2) > 1.0, '굴림 거리 holdDist가 반지름에 비례하고 공이 몸을 파고들지 않음');
 
   // (2) 질량-속도 수식
   let mono = true;
@@ -1217,6 +1220,21 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Pocket Throw'
   const vSmall = heldSpeed(R_MIN);
   const vBig = heldSpeed(1.1);
   assert(vBig < vSmall * 0.5 && vBig > 0, `굴리는 중 플레이어 이동 속도 감속 (${vSmall.toFixed(2)} -> ${vBig.toFixed(2)} m/s)`);
+
+  // (2-1) v67 굴리기 손동작 수식 & 걷는 동안 공 간격 유지
+  assert(getRollCycleRate(0, 0.3) === 0 && getRollCycleRate(0.2, 0.3) === 0 && getRollCycleRate(5, 0.3) > getRollCycleRate(2, 0.3) && getRollCycleRate(3, 1.2) < getRollCycleRate(3, 0.3), '굴리기 위상: 정지 시 0, 속도 비례, 큰 공일수록 느림');
+  assert(getRollHandSpread(1.2) > getRollHandSpread(0.6) && getRollHandSpread(0.6) > getRollHandSpread(R_MIN), '양손 간격이 반지름에 비례해 넓어짐');
+  assert(getHoldLean(R_MIN, 0).dropM > 0 && getHoldLean(1.2, 0).dropM === 0 && getHoldLean(R_MIN, -0.7).pitchRad === 0, '작은 공에서만 몸을 숙이고, 이미 내려다보면 시선은 그대로');
+  {
+    const s = new GameSimulation();
+    const sp = s.state.player;
+    sp.x = 20; sp.z = 20; sp.yaw = 0; sp.pitch = -0.3;
+    const hb = s.snowballPool.acquire({ x: 20, y: s.getSnowSurfaceY(20, 21.4) + 0.2, z: 21.4, radius: R_MIN, state: SNOWBALL_STATES.FREE_ROLLING }, 0);
+    s.tryGrabSnowball('toggle');
+    for (let f = 0; f < 60; f++) s.update(1 / 60, { forward: true });
+    const gap = Math.hypot(hb.position.x - sp.x, hb.position.z - sp.z);
+    assert(Math.abs(gap - getBallHoldDistance(hb.radius)) < 0.2, `걷는 동안에도 공 간격 유지 (${gap.toFixed(2)}m / 목표 ${getBallHoldDistance(hb.radius).toFixed(2)}m)`);
+  }
 
   // (3) 최대치 공 연타 파쇄 (맨손)
   assert(getMaxBallShatterHits(0, false) === 4 && getMaxBallShatterHits(10, false) === 7 && getMaxBallShatterHits(0, true) === 2 && getMaxBallShatterHits(10, true) === 4, '파쇄 타수 맨손 4~7타 / 망치 2~4타');

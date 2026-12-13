@@ -17,8 +17,8 @@ import {
   getSteamNearFade,
   getSteamStackScale,
   getShatterSquash,
-} from '../data/balance.js?v=66';
-import { PALETTE } from '../config.js?v=66';
+} from '../data/balance.js?v=67';
+import { PALETTE } from '../config.js?v=67';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',

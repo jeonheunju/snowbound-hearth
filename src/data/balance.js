@@ -126,8 +126,9 @@ export const BALANCE = Object.freeze({
     summonCooldownSec: 1.5,
     summonDistM: 2.0,
     grabRangeM: 4.2,
-    holdBaseDistM: 1.6,     // v66: holdDist = base + radius * holdRadiusMult
-    holdRadiusMult: 0.95,
+    holdBaseDistM: 1.1,     // v67: holdDist = base + radius * holdRadiusMult (작은 공도 손끝 바로 앞)
+    holdRadiusMult: 1.1,
+    holdMoveCarry: 0.9,     // v67: 걷는 동안 공이 몸 쪽으로 밀려 들어오는 스프링 지연을 보정하는 비율
     holdBobAmpM: 0.08,
     holdSpringRate: 8.5,
     heldGrowthPlayerMoveRatio: 1.35,
@@ -254,12 +255,35 @@ export const BALANCE = Object.freeze({
     magnetCooldownSec: 0.85,
   },
 
+  // v67: 1인칭 굴리기·투척 손동작 원본 파라미터
+  handMotion: {
+    rollMinSpeed: 0.2,        // 이보다 느리면 손은 공을 짚고만 있는다
+    rollCycleBase: 2.6,       // 교대 위상 속도 (rad/s) = (base + perSpeed * 속도) / 크기 저항
+    rollCyclePerSpeed: 1.35,
+    rollCycleSizeExponent: 0.25,
+    rollStrokeForwardM: 0.085, // 타원 궤적의 앞뒤 반지름
+    rollStrokeLiftM: 0.05,     // 타원 궤적의 위아래 반지름
+    rollWristRad: 0.34,
+    handSpreadBaseM: 0.1,     // 손 좌우 간격(중심에서 한 손까지) = base + radius * mult
+    handSpreadPerRadius: 0.17,
+    handSpreadMaxM: 0.42,
+    leanDropM: 0.3,           // 작은 공을 굴릴 때 몸을 숙이는 높이
+    leanPitchRad: 0.26,       // 그때 시선이 내려가는 각도
+    leanFadeRadiusM: 1.1,     // 이 크기부터는 숙이지 않는다
+    leanLookDownRad: 0.6,     // 이미 이만큼 내려다보고 있으면 시선은 더 내리지 않는다
+    pullLeanRad: 0.016,       // 주머니에서 꺼낼 때 카메라 좌측 기울기
+    pitchLeanRad: 0.01,       // 던질 때 반대쪽으로 돌아오는 기울기
+    snapStart: 0.65,          // 던지기 동작에서 손목 스냅이 시작되는 지점
+    snapCockRad: 0.38,
+    followThroughRad: 0.26,
+  },
+
   // v58: 달궈진 열탄(쇳덩이) 투척 & 눈덩이 형성 원본 파라미터
   thermalCore: {
     coreRadiusM: 0.11,
     pullOutSec: 0.18,        // v66: 주머니에서 꺼내기
     pitchSec: 0.20,          // v66: 앞으로 보내기 (끝나는 순간 투척)
-    recoverSec: 0.22,        // v66: 던진 뒤 손 복귀
+    recoverSec: 0.36,        // v67: 던진 뒤 앞반동 + 부드러운 손 복귀
     releaseOffsetRightM: -0.2, // v66: 왼손 끝 발사 위치 (카메라 기준)
     releaseOffsetUpM: -0.15,
     releaseOffsetForwardM: 0.82,
@@ -838,6 +862,29 @@ export function getFreeRollMassCoef(radius) {
 export function getBallHoldDistance(radius) {
   const s = BALANCE.snowball;
   return s.holdBaseDistM + Math.max(0, radius) * s.holdRadiusMult;
+}
+
+/** v67: 교대 굴리기 위상 속도(rad/s). 빠를수록 빨라지고, 공이 클수록 느리고 묵직해진다 */
+export function getRollCycleRate(moveSpeed, radius) {
+  const m = BALANCE.handMotion;
+  if (!(moveSpeed > m.rollMinSpeed)) return 0;
+  return (m.rollCycleBase + m.rollCyclePerSpeed * moveSpeed) /
+    Math.pow(Math.max(1, radius / BALANCE.snowball.rMin), m.rollCycleSizeExponent);
+}
+
+/** v67: 공 중심선에서 한 손까지의 좌우 간격. 반지름에 비례해 넓어진다 */
+export function getRollHandSpread(radius) {
+  const m = BALANCE.handMotion;
+  return Math.min(m.handSpreadMaxM, m.handSpreadBaseM + Math.max(0, radius) * m.handSpreadPerRadius);
+}
+
+/** v67: 작은 공을 굴릴 때 몸을 숙이는 정도. 공이 커지면 사라진다 */
+export function getHoldLean(radius, pitch = 0) {
+  const m = BALANCE.handMotion;
+  const rMin = BALANCE.snowball.rMin;
+  const size = Math.max(0, Math.min(1, 1 - (radius - rMin) / (m.leanFadeRadiusM - rMin)));
+  const look = Math.max(0, Math.min(1, 1 + pitch / m.leanLookDownRad));
+  return { dropM: m.leanDropM * size, pitchRad: m.leanPitchRad * size * look };
 }
 
 /** 공 중심 기준 사거리: 기준 체급보다 큰 공은 표면까지 닿으면 되도록 반지름만큼 연장 */

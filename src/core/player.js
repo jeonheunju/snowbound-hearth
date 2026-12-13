@@ -11,9 +11,10 @@ import {
   getSkiDashTrailParams,
   getPlayerFloorOffset,
   getCameraMinY,
-} from '../data/balance.js?v=66';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=66';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=66';
+  getHoldLean,
+} from '../data/balance.js?v=67';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=67';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=67';
 
 /** v66: 왼손 열탄 동작 단계 — none | pull(꺼내기) | hold(차지) | pitch(앞으로 보내기), t = 0~1 */
 export function getCoreHandPhase(p) {
@@ -65,6 +66,8 @@ export class PlayerController {
     this.shakeTime = 0;
     this.pitchKick = 0;
     this.rollKick = 0;
+    this.holdLeanDrop = 0;  // v67: 작은 공을 굴릴 때 몸 숙임
+    this.holdLeanPitch = 0;
     this.fovPunch = 0;
     this.rollFovOffset = 0;
     this._baseFov = PLAYER.fov;
@@ -256,7 +259,7 @@ export class PlayerController {
   }
 
   /** Three.js 1인칭 카메라 동기화 (보행 흔들림, 트라우마 셰이크, 킥, FOV 펀치) */
-  syncCamera(camera, dt, getSurfaceY = null) {
+  syncCamera(camera, dt, getSurfaceY = null, heldRadius = 0) {
     const p = this.state;
     const speedHoriz = Math.hypot(p.vx, p.vz);
 
@@ -270,6 +273,17 @@ export class PlayerController {
       this.pitchKick += (0 - this.pitchKick) * Math.min(1, dt * 15);
       if (Math.abs(this.pitchKick) < 0.0004) this.pitchKick = 0;
     }
+    // v67: 열탄을 꺼낼 때 왼쪽으로 살짝 기울고, 던지면서 반대로 풀린다 (감쇠 14/s와 평형이 되는 세기로 밀어 준다)
+    const hand = getCoreHandPhase(p);
+    if (hand.phase === 'pull' || hand.phase === 'pitch') {
+      const lean = hand.phase === 'pull' ? BALANCE.handMotion.pullLeanRad : -BALANCE.handMotion.pitchLeanRad;
+      this.rollKick += lean * Math.sin(Math.min(1, hand.t) * Math.PI) * 20 * dt;
+    }
+    const leanTarget = heldRadius > 0 ? getHoldLean(heldRadius, p.pitch) : { dropM: 0, pitchRad: 0 };
+    const leanFollow = 1 - Math.exp(-8 * dt);
+    this.holdLeanDrop += (leanTarget.dropM - this.holdLeanDrop) * leanFollow;
+    this.holdLeanPitch += (leanTarget.pitchRad - this.holdLeanPitch) * leanFollow;
+
     if (this.rollKick !== 0) {
       this.rollKick += (0 - this.rollKick) * Math.min(1, dt * 14);
       if (Math.abs(this.rollKick) < 0.0004) this.rollKick = 0;
@@ -311,7 +325,7 @@ export class PlayerController {
       camera.updateProjectionMatrix();
     }
 
-    let camY = p.y + PLAYER.eyeHeight + bobY + shakeY;
+    let camY = p.y + PLAYER.eyeHeight + bobY + shakeY - this.holdLeanDrop;
     if (getSurfaceY) {
       // v65: 발밑과 몸 반경 4방향의 눈 표면보다 항상 위에서 보도록 하한 보정
       const r = PLAYER.radius;
@@ -326,7 +340,7 @@ export class PlayerController {
     }
     camera.position.set(p.x + shakeX, camY, p.z);
     camera.rotation.y = p.yaw - Math.PI;
-    camera.rotation.x = p.pitch + this.pitchKick;
+    camera.rotation.x = p.pitch + this.pitchKick - this.holdLeanPitch;
     camera.rotation.z = this.rollKick + shakeRoll;
 
     return { bobX, bobY };

@@ -65,23 +65,23 @@ import {
   getCoreReleasePoint,
   getCoreThrowYaw,
   formatCash,
-} from './data/balance.js?v=66';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=66';
-import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=66';
-import { SparseSnowField } from './snowField.js?v=66';
-import { PlayerController, createPlayerState, getCoreHandPhase } from './core/player.js?v=66';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=66';
+} from './data/balance.js?v=67';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=67';
+import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=67';
+import { SparseSnowField } from './snowField.js?v=67';
+import { PlayerController, createPlayerState, getCoreHandPhase } from './core/player.js?v=67';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=67';
 import {
   SnowballPool,
   SnowballView,
   ShatterFragment,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=66';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=66';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=66';
-import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=66';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=66';
+} from './entities/snowball.js?v=67';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=67';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=67';
+import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=67';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=67';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -1386,8 +1386,11 @@ export class GameSimulation {
           const tx = Math.max(-PLAYER.worldBound + ball.radius, Math.min(PLAYER.worldBound - ball.radius, p.x + Math.sin(p.yaw) * holdDist));
           const tz = Math.max(-PLAYER.worldBound + ball.radius, Math.min(PLAYER.worldBound - ball.radius, p.z + Math.cos(p.yaw) * holdDist));
           const follow = 1 - Math.exp(-s.holdSpringRate * dt);
-          ball.position.x = prevX + (tx - prevX) * follow;
-          ball.position.z = prevZ + (tz - prevZ) * follow;
+          // v67: 실제로 걸은 만큼 공도 함께 옮긴 뒤 스프링으로 맞춰, 걸을 때 공이 발밑으로 밀려들지 않는다
+          const carriedX = prevX + (this._walkDx || 0) * s.holdMoveCarry;
+          const carriedZ = prevZ + (this._walkDz || 0) * s.holdMoveCarry;
+          ball.position.x = carriedX + (tx - carriedX) * follow;
+          ball.position.z = carriedZ + (tz - carriedZ) * follow;
           this._resolveBallWorldCollisions(ball, false);
 
           const dx = ball.position.x - prevX;
@@ -1726,6 +1729,8 @@ export class GameSimulation {
     const unlockedCores = this.treasures.getUnlockedCoreCount();
     const heldBall = this.snowballPool.getById(this.state.player.heldSnowballId);
     const pushFactor = heldBall ? getBallPushSpeedFactor(heldBall.radius, up.maxSnowballSize || 0) : 1;
+    const walkFromX = this.state.player.x;
+    const walkFromZ = this.state.player.z;
     this.playerCtrl.update(clampedDt, inputOverride, this.snowGrid, this.events, up, (x, z, r, depth) => {
       const dArea = this.snowGrid.meltCircle(x, z, r, depth * getPermanentMeltMultiplier(unlockedCores));
       if (dArea > 0) {
@@ -1734,6 +1739,8 @@ export class GameSimulation {
       }
     }, pushFactor);
     this._blockByMaxedBalls();
+    this._walkDx = this.state.player.x - walkFromX;
+    this._walkDz = this.state.player.z - walkFromZ;
     this._updateCoreThrow(clampedDt);
     this._updateSnowballs(clampedDt);
     this._updateShatterFragments(clampedDt);
@@ -1867,15 +1874,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=66'),
-    import('./snowChunks.js?v=66'),
-    import('./entities/environment.js?v=66'),
-    import('./entities/viewmodel.js?v=66'),
-    import('./entities/thawFoliage.js?v=66'),
-    import('./ui/topHud.js?v=66'),
-    import('./ui/upgradeShop.js?v=66'),
-    import('./ui/menu.js?v=66'),
-    import('./audio/sfx.js?v=66'),
+    import('./core/renderer.js?v=67'),
+    import('./snowChunks.js?v=67'),
+    import('./entities/environment.js?v=67'),
+    import('./entities/viewmodel.js?v=67'),
+    import('./entities/thawFoliage.js?v=67'),
+    import('./ui/topHud.js?v=67'),
+    import('./ui/upgradeShop.js?v=67'),
+    import('./ui/menu.js?v=67'),
+    import('./audio/sfx.js?v=67'),
   ]);
 
   const sim = new GameSimulation();
@@ -2545,10 +2552,11 @@ export async function bootGame(canvas) {
       sfx.updateRollingLoop(0, 0.45, 0, false);
     }
 
-    sim.playerCtrl.syncCamera(camera, dt, (x, z) => sim.getSnowSurfaceY(x, z));
+    const heldBall = p.heldSnowballId ? sim.snowballPool.getById(p.heldSnowballId) : null;
+    sim.playerCtrl.syncCamera(camera, dt, (x, z) => sim.getSnowSurfaceY(x, z), heldBall ? heldBall.radius : 0);
     const moveSpd = Math.hypot(p.vx || 0, p.vz || 0);
     const coreHand = getCoreHandPhase(p);
-    hammerView.update(dt, sim.state.elapsedSec, moveSpd, Boolean(p.heldSnowballId), p.yaw, p.pitch, coreHand);
+    hammerView.update(dt, sim.state.elapsedSec, moveSpd, heldBall, p.yaw, p.pitch, coreHand);
     if (Math.random() < 0.3 + coreHand.charge * 0.4) {
       const hp = hammerView.getHeldCoreWorldPosition(heldCorePos);
       if (hp) {

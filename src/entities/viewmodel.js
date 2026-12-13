@@ -9,10 +9,12 @@
  * 4) 자동 발굴 도구 전환: EXPOSED 화석 흙무덤 타격 시 Lv0 삽 -> Lv1~2 곡괭이 -> Lv3~5 회전 증기 드릴 자동 장착 후 1.1초 뒤 복귀
  */
 
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=66';
-import { BALANCE, clampEmissiveIntensity } from '../data/balance.js?v=66';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=67';
+import { BALANCE, clampEmissiveIntensity, getRollCycleRate, getRollHandSpread } from '../data/balance.js?v=67';
 
 const TRAIL_SEGMENTS = 14;
+const LONG_SLEEVE = 0.8; // 팔을 뻗어도 소매 끝 단면이 보이지 않는 길이
+const ROLL_REACH = 0.74; // 굴릴 때 손을 뻗는 거리 (카메라 기준)
 
 // v66: 왼손 열탄 동작의 카메라 기준 자세 [x, y, z, rx, ry, rz]
 const HAND_IDLE = [-0.34, -0.28, -0.45, 0.14, -0.34, -0.14];
@@ -20,7 +22,7 @@ const HAND_POCKET = [-0.58, -0.68, -0.36, 0.75, -0.1, -0.5];
 const HAND_CHEST = [-0.32, -0.22, -0.45, 0.3, -0.28, -0.1];
 const HAND_WINDUP = [-0.34, -0.285, -0.385, 0.5, -0.3, -0.16]; // 차지 100% 자세
 const CORE_LOCAL = [0.01, 0.03, -0.1];
-const EXTENDED_RX = 0.3;
+const EXTENDED_RX = 0.16;
 const EXTENDED_RY = -0.3;
 /** 뻗은 손의 피벗 위치: 손에 쥔 열탄이 시뮬레이션 발사 지점과 정확히 겹치도록 역산 */
 const HAND_EXTENDED = (() => {
@@ -33,6 +35,7 @@ const HAND_EXTENDED = (() => {
   return [tc.releaseOffsetRightM - x, tc.releaseOffsetUpM - y, -tc.releaseOffsetForwardM - z, EXTENDED_RX, EXTENDED_RY, 0];
 })();
 
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const smooth = (t) => t * t * (3 - 2 * t);
 const mixPose = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
@@ -63,7 +66,7 @@ function createChamferedBlockGeometry(THREE, width, height, length, bevel = 0.01
   return geom;
 }
 
-function buildWinterGauntlet(THREE, mats, side = 1, gripping = true) {
+function buildWinterGauntlet(THREE, mats, side = 1, gripping = true, sleeveLen = 0.36) {
   const hand = new THREE.Group();
   const sleeveMat = new THREE.MeshStandardMaterial({
     color: 0x35404a,
@@ -140,9 +143,9 @@ function buildWinterGauntlet(THREE, mats, side = 1, gripping = true) {
   strap.position.set(side * 0.006, -0.012, 0.042);
   hand.add(strap);
 
-  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.062, 0.36, 10), sleeveMat);
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.062 + (sleeveLen - 0.36) * 0.03, sleeveLen, 10), sleeveMat);
   sleeve.rotation.x = Math.PI * 0.5;
-  sleeve.position.set(side * 0.015, -0.028, 0.255);
+  sleeve.position.set(side * 0.015, -0.028, 0.075 + sleeveLen * 0.5);
   hand.add(sleeve);
 
   return hand;
@@ -213,12 +216,12 @@ export class FirstPersonViewmodel {
     this.camera.add(this.pivot);
 
     // 1) 맨손 모드 오른손
-    this.bareRightHand = buildWinterGauntlet(THREE, mats, 1, false);
+    this.bareRightHand = buildWinterGauntlet(THREE, mats, 1, false, LONG_SLEEVE);
     this.bareRightHand.position.set(0.02, -0.02, 0.06);
     this.bareRightHand.rotation.set(0.14, 0.34, 0.14);
     this.pivot.add(this.bareRightHand);
 
-    this.rightFist = buildWinterGauntlet(THREE, mats, 1, true);
+    this.rightFist = buildWinterGauntlet(THREE, mats, 1, true, LONG_SLEEVE);
     this.rightFist.position.copy(this.bareRightHand.position);
     this.rightFist.visible = false;
     this.pivot.add(this.rightFist);
@@ -340,9 +343,9 @@ export class FirstPersonViewmodel {
     // ── [좌측 손 & 열탄 쇳덩이] ──────────────────────────────────────────────
     this.leftPivot = new THREE.Group();
     this.camera.add(this.leftPivot);
-    this.leftHand = buildWinterGauntlet(THREE, mats, -1, false);
+    this.leftHand = buildWinterGauntlet(THREE, mats, -1, false, LONG_SLEEVE);
     this.leftPivot.add(this.leftHand);
-    this.leftFist = buildWinterGauntlet(THREE, mats, -1, true);
+    this.leftFist = buildWinterGauntlet(THREE, mats, -1, true, LONG_SLEEVE);
     this.leftFist.visible = false;
     this.leftPivot.add(this.leftFist);
 
@@ -405,6 +408,12 @@ export class FirstPersonViewmodel {
     this.bobTime = 0;
     this.reboundGlow = 0;
     this.holdBlend = 0;
+    this.rollCycle = 0;   // 교대 굴리기 위상 (왼손 기준, 오른손은 +π)
+    this.rollDrive = 0;   // 0: 공을 짚고만 있음 ~ 1: 굴리는 중
+    this.rollRadius = BALANCE.snowball.rMin;
+    this.rollAnchor = new THREE.Vector3(0, -0.3, -ROLL_REACH); // 공 앞 윗면의 카메라 기준 손 위치
+    this._ballCam = new THREE.Vector3();
+    this._upCam = new THREE.Vector3();
     this.lastYaw = null;
     this.lastPitch = null;
     this.swayX = 0;
@@ -471,12 +480,58 @@ export class FirstPersonViewmodel {
     this.tools.pickaxe.visible = isExcavating && this.excavateToolLevel >= 1 && this.excavateToolLevel <= 2;
     this.tools.drill.visible = isExcavating && this.excavateToolLevel >= 3;
     this.hammer.visible = !isExcavating && this.hammerUnlocked;
-    const bare = !isExcavating && !this.hammerUnlocked;
+    // v67: 망치가 있어도 굴리는 동안에는 망치를 내리고 두 손으로 공을 짚는다
+    const stowed = this._isHammerStowed();
+    if (stowed) this.hammer.visible = false;
+    const bare = !isExcavating && (!this.hammerUnlocked || stowed);
     const punching = this.animMode === 'punch';
     this.rightFist.visible = bare && punching;
     this.bareRightHand.visible = bare && !punching;
     this.leftFist.visible = punching;
     this.leftHand.visible = !punching;
+  }
+
+  _isHammerStowed() {
+    return this.hammerUnlocked && this.animMode === 'idle' && this.holdBlend > 0.5;
+  }
+
+  /** 잡은 공의 실제 위치를 카메라 기준으로 옮겨, 손이 어느 시선 각도에서도 공 앞 윗면에 닿게 한다 */
+  _trackHeldBall(dt, ball) {
+    this.camera.updateMatrixWorld(true);
+    const inv = this.camera.matrixWorldInverse;
+    const c = this._ballCam.copy(ball.position).applyMatrix4(inv);
+    const up = this._upCam.set(0, 1, 0).transformDirection(inv);
+    const toCam = 1 / Math.max(0.01, c.length());
+    // 접촉점 = 중심 + 반지름 * (위쪽 0.72 + 카메라 쪽 0.55)
+    const r = ball.radius;
+    const x = c.x + r * (up.x * 0.72 - c.x * toCam * 0.55);
+    const y = c.y + r * (up.y * 0.72 - c.y * toCam * 0.55);
+    const z = c.z + r * (up.z * 0.72 - c.z * toCam * 0.55);
+    const k = ROLL_REACH / Math.max(0.2, Math.hypot(x, y, z));
+    const follow = this.holdBlend < 0.05 ? 1 : 1 - Math.exp(-22 * dt);
+    this.rollAnchor.x += (clamp(x * k, -0.22, 0.22) - this.rollAnchor.x) * follow;
+    this.rollAnchor.y += (clamp(y * k, -0.46, -0.12) - this.rollAnchor.y) * follow;
+    this.rollAnchor.z += (Math.min(-0.62, z * k) - this.rollAnchor.z) * follow;
+    this.rollRadius += (r - this.rollRadius) * follow;
+  }
+
+  /** 한 손의 굴리기 자세: 앞으로 뻗기 -> 공 윗면을 누르며 아래·뒤로 쓸기 -> 들어서 되돌아가기 */
+  _getRollPose(side, phase) {
+    const m = BALANCE.handMotion;
+    const drive = this.rollDrive;
+    const fwd = Math.cos(phase);
+    const press = Math.sin(phase);
+    const a = this.rollAnchor;
+    const spread = getRollHandSpread(this.rollRadius);
+    const wrap = spread / m.handSpreadMaxM; // 큰 공일수록 손바닥을 안쪽으로 돌려 감싼다
+    return [
+      a.x + side * (spread - 0.012 * press * drive),
+      a.y - m.rollStrokeLiftM * press * drive,
+      a.z + 0.1 - m.rollStrokeForwardM * fwd * drive,
+      0.46 + m.rollWristRad * (0.75 * fwd - 0.35 * press) * drive,
+      side * (0.06 + 0.16 * wrap),
+      side * (0.1 + 0.3 * wrap),
+    ];
   }
 
   _updateTrailRibbon(dt, recordNow) {
@@ -538,7 +593,8 @@ export class FirstPersonViewmodel {
     let rz = 0.26;
 
     // 맨손 모드 기본 오른손 각도 보정
-    if (!this.hammerUnlocked && this.excavateTimer <= 0) {
+    const stowed = this._isHammerStowed();
+    if ((!this.hammerUnlocked || stowed) && this.excavateTimer <= 0) {
       px = 0.31 + bx + swX;
       py = -0.27 + by + swY;
       pz = -0.45;
@@ -555,25 +611,24 @@ export class FirstPersonViewmodel {
     let lrz = -0.14;
 
     if (rollBlend > 0.001) {
-      const pushBob = Math.sin(this.bobTime * 1.15) * 0.014 * rollBlend;
-      lx += 0.16 * rollBlend;
-      ly += (0.02 + pushBob * 1.5) * rollBlend;
-      lz += -0.28 * rollBlend;
-      lrx += -0.42 * rollBlend;
-      lry += 0.28 * rollBlend;
-      lrz += 0.18 * rollBlend;
+      const left = this._getRollPose(-1, this.rollCycle);
+      [lx, ly, lz, lrx, lry, lrz] = mixPose([lx, ly, lz, lrx, lry, lrz], left, rollBlend);
 
-      if (this.hammerUnlocked) {
-        px += 0.06 * rollBlend;
-        py += -0.08 * rollBlend;
-        pz += 0.08 * rollBlend;
-        rz += -0.08 * rollBlend;
+      if (this.hammerUnlocked && !stowed) {
+        // 망치를 화면 아래로 내린다 (절반 지점에서 빈손으로 교체)
+        if (this.animMode === 'idle') py -= 0.62 * smooth(Math.min(1, rollBlend * 2));
       } else {
-        px -= 0.12 * rollBlend;
-        py += (0.01 + pushBob * 1.5) * rollBlend;
-        pz += -0.22 * rollBlend;
-        rx += -0.32 * rollBlend;
-        ry += -0.26 * rollBlend;
+        const right = this._getRollPose(1, this.rollCycle + Math.PI);
+        // 맨손 장갑은 피벗 안에서 이미 (0.14, 0.34, 0.14) 돌아가 있어 그만큼 빼 준다
+        right[0] -= 0.02;
+        right[1] += 0.02;
+        right[2] -= 0.06;
+        right[3] -= 0.14;
+        right[4] -= 0.34;
+        right[5] -= 0.14;
+        // 왼손과 좌우 대칭: 팔꿈치가 바깥을 향한다
+        [px, py, pz, rx, ry, rz] = mixPose([px, py, pz, rx, ry, rz], right, rollBlend);
+        if (stowed) py -= 0.5 * (1 - smooth(clamp((rollBlend - 0.5) * 2, 0, 1)));
       }
     }
 
@@ -590,6 +645,12 @@ export class FirstPersonViewmodel {
         handPose = mixPose(HAND_POCKET, HAND_CHEST, 1 - Math.pow(1 - (handT - 0.42) / 0.58, 2));
         coreVisible = true;
       }
+      // 몸을 쓰는 느낌: 왼손이 주머니로 갈 때 오른손은 몸쪽으로 살짝 당겨진다
+      const recoil = Math.sin(handT * Math.PI);
+      pz += 0.055 * recoil;
+      py -= 0.022 * recoil;
+      px -= 0.015 * recoil;
+      rx += 0.08 * recoil;
     } else if (phase === 'hold') {
       // 2) 충전량만큼 뒤·아래로 당기고 미세하게 떨린다
       handPose = mixPose(HAND_CHEST, HAND_WINDUP, smooth(charge));
@@ -605,8 +666,24 @@ export class FirstPersonViewmodel {
       handPose[1] -= Math.sin(Math.min(1, handT * 1.6) * Math.PI) * 0.06;
       coreVisible = true;
       coreScale = 1 + 0.5 * e;
+      // 손목 스냅: 마지막 구간에서 뒤로 젖혔다가 놓는 순간 앞으로 탁 꺾는다
+      const m = BALANCE.handMotion;
+      if (handT > m.snapStart) {
+        const u = (handT - m.snapStart) / (1 - m.snapStart);
+        handPose[3] += m.snapCockRad * (u < 0.4 ? smooth(u / 0.4) : 1 - Math.pow((u - 0.4) / 0.6, 2));
+      }
+      const counter = Math.sin(handT * Math.PI); // 왼팔을 뻗는 동안 오른손은 뒤로 균형을 잡는다
+      pz += 0.035 * counter;
+      py -= 0.012 * counter;
     } else if (this.leftThrowTimer > 0) {
-      handPose = mixPose(HAND_EXTENDED, HAND_IDLE, smooth(1 - this.leftThrowTimer / this.leftThrowDuration));
+      // 놓은 직후: 손목과 팔이 조금 더 따라 나갔다가(앞반동) 부드럽게 감속하며 돌아온다
+      const u = 1 - this.leftThrowTimer / this.leftThrowDuration;
+      const back = 1 - Math.pow(1 - smooth(clamp((u - 0.14) / 0.86, 0, 1)), 1.7);
+      const follow = Math.sin(Math.min(1, u / 0.5) * Math.PI);
+      handPose = mixPose(HAND_EXTENDED, [lx, ly, lz, lrx, lry, lrz], back);
+      handPose[1] -= 0.045 * follow;
+      handPose[2] -= 0.05 * follow;
+      handPose[3] -= BALANCE.handMotion.followThroughRad * follow;
     }
     this.heldCoreMesh.visible = coreVisible;
     this.heldCoreMesh.scale.setScalar(coreScale);
@@ -741,7 +818,7 @@ export class FirstPersonViewmodel {
     this.leftPivot.rotation.set(lrx, lry, lrz);
   }
 
-  update(dt, elapsedSec, moveSpeed = 0, isHoldingSnowball = false, playerYaw = 0, playerPitch = 0, coreHand = null) {
+  update(dt, elapsedSec, moveSpeed = 0, heldBall = null, playerYaw = 0, playerPitch = 0, coreHand = null) {
     this.coreHand = coreHand || { phase: 'none', t: 0, charge: 0 };
     if (this.excavateTimer > 0) {
       this.excavateTimer = Math.max(0, this.excavateTimer - dt);
@@ -753,13 +830,17 @@ export class FirstPersonViewmodel {
       this.leftThrowTimer = Math.max(0, this.leftThrowTimer - dt);
     }
 
-    this._updateActiveToolVisibility();
+    if (heldBall) this._trackHeldBall(dt, heldBall);
+    const rollRate = heldBall ? getRollCycleRate(moveSpeed, heldBall.radius) : 0;
+    this.rollCycle = (this.rollCycle + rollRate * dt) % (Math.PI * 2);
+    this.rollDrive += ((rollRate > 0 ? 1 : 0) - this.rollDrive) * (1 - Math.exp(-7 * dt));
 
     const spdNorm = Math.min(1.5, moveSpeed / 6.0);
     if (moveSpeed > 0.2) this.bobTime += dt * (7.2 + spdNorm * 3.0);
     else this.bobTime += dt * 1.45;
 
-    const bobAmp = moveSpeed > 0.2 ? 0.015 * Math.min(1.3, spdNorm) : 0.0038;
+    // 공을 짚은 손은 걸음·숨쉬기에 흔들리지 않는다
+    const bobAmp = (moveSpeed > 0.2 ? 0.015 * Math.min(1.3, spdNorm) : 0.0038) * (1 - this.holdBlend);
     const bx = Math.cos(this.bobTime) * bobAmp;
     const by = Math.abs(Math.sin(this.bobTime)) * bobAmp * 1.35;
 
@@ -777,7 +858,7 @@ export class FirstPersonViewmodel {
     this.lastYaw = playerYaw;
     this.lastPitch = playerPitch;
 
-    const targetHold = isHoldingSnowball ? 1 : 0;
+    const targetHold = heldBall ? 1 : 0;
     this.holdBlend += (targetHold - this.holdBlend) * (1 - Math.exp(-9.5 * dt));
 
     let recordTrail = false;
@@ -795,6 +876,7 @@ export class FirstPersonViewmodel {
     this.reboundGlow = Math.max(0, this.reboundGlow - dt * 2.2);
     const pulse = 2.6 + 0.35 * Math.sin(elapsedSec * 5.2) + this.reboundGlow * 2.4 + this.holdBlend * 0.55;
     this.slitMat.emissiveIntensity = pulse;
+    this._updateActiveToolVisibility();
     this._applyPose(bx, by, this.holdBlend, this.swayX, this.swayY, elapsedSec);
     const coreGlow = this.heldCoreMesh.visible ? 0.25 + 0.3 * this.coreHand.charge : 0;
     this.vmLight.intensity = 0.42 + this.reboundGlow * 0.28 + coreGlow;
