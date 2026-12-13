@@ -8,7 +8,8 @@
  * 4) 자동 발굴 도구 전환: EXPOSED 화석 흙무덤 타격 시 Lv0 삽 -> Lv1~2 곡괭이 -> Lv3~5 회전 증기 드릴 자동 장착 후 1.1초 뒤 복귀
  */
 
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=59';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=65';
+import { clampEmissiveIntensity } from '../data/balance.js?v=65';
 
 const TRAIL_SEGMENTS = 14;
 
@@ -317,7 +318,7 @@ export class FirstPersonViewmodel {
     this.coreMat = new THREE.MeshStandardMaterial({
       color: 0xffb347,
       emissive: new THREE.Color(0xff5e14),
-      emissiveIntensity: 4.2,
+      emissiveIntensity: clampEmissiveIntensity(4.2),
       roughness: 0.35,
       metalness: 0.65,
     });

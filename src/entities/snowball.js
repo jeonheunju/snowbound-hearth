@@ -12,8 +12,12 @@ import {
   getSnowballMaxActive,
   getSnowballMaxHeat,
   getSnowballMaxRadius,
-} from '../data/balance.js?v=59';
-import { PALETTE } from '../config.js?v=59';
+  clampEmissiveIntensity,
+  clampLightPool,
+  getSteamNearFade,
+  getSteamStackScale,
+} from '../data/balance.js?v=65';
+import { PALETTE } from '../config.js?v=65';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',
@@ -751,7 +755,7 @@ export class SnowballView {
     this.coreBaseMat = new THREE.MeshStandardMaterial({
       color: 0xffb347,
       emissive: new THREE.Color(0xff5e14),
-      emissiveIntensity: 4.2,
+      emissiveIntensity: clampEmissiveIntensity(4.2),
       roughness: 0.35,
       metalness: 0.65,
     });
@@ -1034,7 +1038,7 @@ export class SnowballView {
         const swell = ball.radius * (1 + prog * 1.45);
         view.mesh.scale.setScalar(swell);
         view.mat.emissive.copy(this.colWhiteHot);
-        view.mat.emissiveIntensity = 5.0 * (1 - prog * 0.35);
+        view.mat.emissiveIntensity = clampEmissiveIntensity(5.0 * (1 - prog * 0.35));
         continue;
       }
 
@@ -1044,17 +1048,17 @@ export class SnowballView {
       if (isOvercharged) {
         this._tmpCol.copy(this.colWhiteHot).lerp(this.colGold, 0.2 + 0.15 * Math.sin(elapsedSec * 14 + i));
         view.mat.emissive.copy(this._tmpCol);
-        view.mat.emissiveIntensity = 4.4 * pulse;
+        view.mat.emissiveIntensity = clampEmissiveIntensity(4.4 * pulse);
       } else if (glow < 0.5) {
         const t = glow / 0.5;
         this._tmpCol.copy(this.colOrange).lerp(this.colGold, t);
         view.mat.emissive.copy(this._tmpCol);
-        view.mat.emissiveIntensity = (2.6 + t * 0.85) * pulse;
+        view.mat.emissiveIntensity = clampEmissiveIntensity((2.6 + t * 0.85) * pulse);
       } else {
         const t = Math.min(1, (glow - 0.5) / 0.65);
         this._tmpCol.copy(this.colGold).lerp(this.colWhiteHot, t * 0.72);
         view.mat.emissive.copy(this._tmpCol);
-        view.mat.emissiveIntensity = (3.45 + t * 0.95) * pulse;
+        view.mat.emissiveIntensity = clampEmissiveIntensity((3.45 + t * 0.95) * pulse);
       }
 
       // 구르는 동안 바닥에서 피어오르는 하얀 수증기 빌보드, 주황 불티 & 2단 접촉면 좌우 눈보라(Snow Spray)
@@ -1142,6 +1146,9 @@ export class SnowballView {
         light.intensity = 0;
       }
     }
+    clampLightPool(this.warmLights.map((l) => l.intensity)).forEach((v, i) => {
+      this.warmLights[i].intensity = v;
+    });
 
     // 수증기 빌보드 애니메이션 갱신
     for (let i = 0; i < this.steamBillboards.length; i++) {
@@ -1191,6 +1198,7 @@ export class SnowballView {
     }
 
     // 운석 착탄 증기 기둥 애니메이션 갱신
+    const steamStack = getSteamStackScale(this.steamColumns.filter((c) => c.active).length);
     for (let i = 0; i < this.steamColumns.length; i++) {
       const sc = this.steamColumns[i];
       if (!sc.active) continue;
@@ -1205,7 +1213,9 @@ export class SnowballView {
       const rad = sc.baseR * (0.55 + u * 0.95);
       sc.mesh.scale.set(rad, 0.35 + rise * sc.maxH, rad);
       sc.mesh.rotation.y += dt * 1.8;
-      sc.mat.opacity = Math.max(0, (1 - u) * 0.55);
+      const eye = this.game.state.player;
+      const camDist = Math.hypot(sc.mesh.position.x - eye.x, sc.mesh.position.z - eye.z);
+      sc.mat.opacity = Math.max(0, (1 - u) * 0.55) * getSteamNearFade(camDist, rad) * steamStack;
     }
   }
 }

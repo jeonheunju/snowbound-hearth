@@ -953,7 +953,13 @@ body {
 }
 
 .shop-panel {
+  box-sizing: border-box;
   width: min(680px, 94vw);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #755b42 transparent;
   padding: 20px 22px 22px;
   background: linear-gradient(180deg, #272320, #171513);
   border: 2px solid #755b42;
@@ -963,6 +969,10 @@ body {
   flex-direction: column;
   gap: 14px;
   font-variant-numeric: tabular-nums;
+}
+
+.shop-panel > * {
+  flex-shrink: 0;
 }
 
 .shop-header {

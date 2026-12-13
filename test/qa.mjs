@@ -61,27 +61,27 @@ import {
   getVisualSnowHeight,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from '../src/data/balance.js?v=59';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=59';
-import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=59';
-import { SparseSnowField } from '../src/snowField.js?v=59';
+} from '../src/data/balance.js?v=65';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=65';
+import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=65';
+import { SparseSnowField } from '../src/snowField.js?v=65';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=59';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=59';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=59';
-import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=59';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=59';
+} from '../src/entities/snowball.js?v=65';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=65';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=65';
+import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=65';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=65';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=59';
-import { GameSimulation } from '../src/game.js?v=59';
+} from '../src/ui/menu.js?v=65';
+import { GameSimulation } from '../src/game.js?v=65';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -118,10 +118,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=59 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=59 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=65 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=65 Consistency');
 {
-  assert(VERSION === '59', `config VERSION === '59' (actual=${VERSION})`);
+  assert(VERSION === '65', `config VERSION === '65' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -174,7 +174,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=5
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=59 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=65 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -187,8 +187,11 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=5
     'SnowChunkStreamer 정수 청크 키 일치 및 단일 원본 getTerrainSurfaceOffset 호출'
   );
   assert(
-    rendererSrc.includes('1.15') && rendererSrc.includes('toneMappingExposure = 1.08') && rendererSrc.includes('min(col * 0.96, vec3(1.08))'),
-    'HDR Bloom 임계값(1.15), 노출(1.08), 스카이돔 상한 클램핑(1.08) 적용 확인'
+    rendererSrc.includes('BALANCE.render.bloomThreshold') && rendererSrc.includes('BALANCE.render.bloomStrength') &&
+    BALANCE.render.bloomThreshold >= 1.35 && BALANCE.render.bloomThreshold <= 1.45 &&
+    BALANCE.render.bloomStrength >= 0.30 && BALANCE.render.bloomStrength <= 0.34 &&
+    BALANCE.render.exposure === 1.08 && rendererSrc.includes('min(col * 0.96, vec3(1.08))'),
+    'HDR Bloom 임계값(1.35~1.45)·강도(0.30~0.34), 노출(1.08), 스카이돔 상한 클램핑(1.08) 적용 확인'
   );
   assert(
     html.includes('ui_top_center_hud.png') && html.includes('roller-drum') && html.includes('brass-plaque') && !html.includes('top-thaw-track'),
@@ -1104,6 +1107,42 @@ section('13. v59 Hybrid Currency, Prereq Lock, Fossil Codex & 6-SFX Verification
   sfxTest.playSonarPing(3);
   sfxTest.playCashChime(250);
   assert(true, '6종 절차적 WebAudio SFX (Toss/Sizzle/DigHit/FossilFound/SonarPing/CashChime) 무오류 실행');
+}
+
+// ── 14. v65 화이트아웃 상한·카메라 하한·작은 폭발 하한·화석 도감 ──────────────
+section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Codex Safety');
+{
+  const bal = await import('../src/data/balance.js?v=65');
+  const r = BALANCE.render;
+
+  assert(bal.clampEmissiveIntensity(9.8) === r.emissiveMax && bal.clampEmissiveIntensity(1.9) === 1.9, '발광 세기 상한 클램프');
+  const pool = bal.clampLightPool([15, 15, 15]);
+  const sum = pool.reduce((a, b) => a + b, 0);
+  assert(sum <= r.lightPoolBudget + 1e-9 && pool.every((v) => v <= r.lightMaxEach), `광원 3개 중첩 합계 상한 (sum=${sum.toFixed(1)})`);
+  assert(bal.clampLightPool([3, 0, 0])[0] === 3, '약한 단일 광원은 그대로 유지');
+  assert(
+    approx(bal.getSteamNearFade(0, 1.5), r.steamNearMinOpacity, 1e-9) && bal.getSteamNearFade(20, 1.5) === 1,
+    '카메라가 증기 기둥 속이면 흐려지고 멀면 그대로'
+  );
+  assert(bal.getSteamStackScale(1) === 1 && bal.getSteamStackScale(4) === 0.25, '증기 기둥이 겹치면 개당 불투명도 감소');
+  assert(bal.getCameraMinY(2.0) === 2.0 + BALANCE.snowVisual.minCameraClearanceM, '카메라 하한 = 눈 표면 + 최소 여유');
+
+  const small = getSnowballExplodeRadius(BALANCE.snowball.rMin, 0, 100);
+  assert(small === BALANCE.snowball.explodeMinRadiusM, `작은 눈덩이 폭발 반경 하한 (${small.toFixed(2)}m)`);
+  assert(getSnowballExplodeRadius(0, 100, 100) === 0, '반지름 0은 폭발 없음');
+  assert(bal.getExplodeDebrisCount(small) >= BALANCE.snowball.explodeDebrisMinCount, '폭발 파편 개수 하한');
+
+  const all = Object.fromEntries(bal.FOSSIL_TIERS.map((t) => [t.id, 2]));
+  const full = bal.summarizeFossilCodex(all);
+  assert(
+    full.speciesFound === bal.FOSSIL_TIERS.length && full.totalFound === bal.FOSSIL_TIERS.length * 2,
+    '화석 도감: 모든 티어 ID 집계'
+  );
+  const dirty = bal.summarizeFossilCodex({ claw_tooth: '3', ammonite: -1, vertebrae: 'x', unknown_key: 99 });
+  assert(dirty.speciesFound === 1 && dirty.totalFound === 3, '화석 도감: 알 수 없는 키·잘못된 값 무시');
+  assert(bal.summarizeFossilCodex(null).totalFound === 0, '화석 도감: 빈 값 안전');
+  const tierIds = new Set(bal.FOSSIL_TIERS.map((t) => t.id));
+  assert(FOSSIL_LAYOUT.every((m) => tierIds.has(m.tierId)), '배치된 모든 화석의 티어 ID가 도감에 존재');
 }
 
 console.log(`\n========================================`);

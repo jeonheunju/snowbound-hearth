@@ -37,6 +37,20 @@ export const BALANCE = Object.freeze({
     rimLipMaxM: 0.055,       // 녹는 경계 눈둑 볼륨
     playerSinkRatio: 0.35,   // 눈 위 보행 시 발 잠김 비율
     playerSinkMaxM: 0.22,    // 눈 위 보행 시 최대 발 잠김 깊이 (발목~정강이)
+    minCameraClearanceM: 0.35, // v65: 카메라가 눈 표면 위로 항상 유지하는 최소 높이
+  },
+
+  // v65: 블룸·노출·광원 상한 (다중 발광 중첩 시 화이트아웃 방지)
+  render: {
+    exposure: 1.08,
+    bloomStrength: 0.32,
+    bloomRadius: 0.40,
+    bloomThreshold: 1.40,
+    emissiveMax: 3.2,          // 발광 머티리얼 emissiveIntensity 상한
+    lightMaxEach: 10.0,        // 동적 PointLight 1개 상한
+    lightPoolBudget: 16.0,     // 같은 풀(눈덩이 웜라이트 / 섬광) 합계 상한
+    steamNearFadeM: 5.0,       // 증기 기둥 가장자리에서 이 거리 안이면 흐려짐
+    steamNearMinOpacity: 0.12, // 카메라가 증기 속일 때 남기는 불투명도 비율
   },
 
   // Phase 3: 3구역 동심원 설원 맵 (투명 벽/강제 잠금 없음 — 눈 두께·열저항·보상 배율로 자연 개척)
@@ -133,6 +147,9 @@ export const BALANCE = Object.freeze({
     explodeHitCountMult: 0.12,
     explodeBlastPerLevel: 0.04,
     explodeBaseMeltDepth: 2.25,
+    explodeMinRadiusM: 2.6,        // v65: 작은 눈덩이 폭발 반경 하한
+    explodeDebrisMinCount: 46,     // v65: 폭발 파편 최소 개수
+    explodeSnowChunkCount: 18,     // v65: 직접 내려찍기 때 추가되는 눈 덩어리 파편
     explodeAnimSec: 0.14,
     splitThresholdMult: 2.2,
     maxGeneration: 2,
@@ -849,14 +866,71 @@ export function getSnowballExplodeRadius(
 ) {
   const s = BALANCE.snowball;
   const heatRatio = maxHeat > 0 ? Math.min(1, Math.max(0, heat / maxHeat)) : 0;
-  return (
-    Math.max(0, radius) *
+  if (!(radius > 0)) return 0;
+  const scaled = (
+    radius *
     (s.explodeBaseMult + s.explodeHeatMult * heatRatio) *
     (1 + s.explodeHitCountMult * Math.max(0, hitCount)) *
     (1 + s.explodeBlastPerLevel * Math.max(0, blastLevel)) *
     getOverchargeMeltMultiplier(isOvercharged, overchargeLevel) *
     Math.sqrt(getPermanentMeltMultiplier(unlockedCores))
   );
+  return Math.max(s.explodeMinRadiusM, scaled);
+}
+
+/** v65: 폭발 파편 개수 = 28 + 반경 * 6 을 [하한, 64] 로 제한 */
+export function getExplodeDebrisCount(explodeRadius) {
+  const s = BALANCE.snowball;
+  return Math.min(64, Math.max(s.explodeDebrisMinCount, Math.round(28 + Math.max(0, explodeRadius) * 6)));
+}
+
+// ── v65 발광·광원·증기 상한 원본 수식 ───────────────────────────────────────
+
+export function clampEmissiveIntensity(intensity) {
+  return Math.max(0, Math.min(BALANCE.render.emissiveMax, intensity));
+}
+
+/** 한 광원 풀: 개별 상한 적용 후, 합계가 예산을 넘으면 같은 비율로 축소 */
+export function clampLightPool(intensities) {
+  const r = BALANCE.render;
+  const capped = intensities.map((v) => Math.max(0, Math.min(r.lightMaxEach, v)));
+  const total = capped.reduce((a, b) => a + b, 0);
+  const scale = total > r.lightPoolBudget ? r.lightPoolBudget / total : 1;
+  return capped.map((v) => v * scale);
+}
+
+/** 카메라와 증기 기둥 중심의 수평 거리 -> 불투명도 배율 (속에 있으면 최소, 멀면 1) */
+export function getSteamNearFade(distM, columnRadiusM) {
+  const r = BALANCE.render;
+  const t = _smoothstep(columnRadiusM, columnRadiusM + r.steamNearFadeM, distM);
+  return r.steamNearMinOpacity + (1 - r.steamNearMinOpacity) * t;
+}
+
+/** 동시에 떠 있는 증기 기둥 수 -> 기둥 1개당 불투명도 배율 (겹쳐도 하얗게 쌓이지 않게) */
+export function getSteamStackScale(activeColumns) {
+  return 1 / Math.max(1, activeColumns);
+}
+
+/** v65: 눈 표면 높이 -> 카메라 Y 하한 */
+export function getCameraMinY(surfaceY) {
+  return surfaceY + BALANCE.snowVisual.minCameraClearanceM;
+}
+
+/** v65: 화석 도감 집계 — 알 수 없는 키·잘못된 값은 세지 않는다 */
+export function summarizeFossilCodex(codex) {
+  const src = codex && typeof codex === 'object' ? codex : {};
+  let speciesFound = 0;
+  let totalFound = 0;
+  const entries = FOSSIL_TIERS.map((tier) => {
+    const raw = Object.prototype.hasOwnProperty.call(src, tier.id) ? Number(src[tier.id]) : 0;
+    const count = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+    if (count > 0) {
+      speciesFound++;
+      totalFound += count;
+    }
+    return { tier, count };
+  });
+  return { entries, speciesFound, totalFound };
 }
 
 export function getSnowballExplodeMeltDepth(

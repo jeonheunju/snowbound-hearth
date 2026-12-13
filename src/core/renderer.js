@@ -15,8 +15,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-import { BALANCE } from '../data/balance.js?v=59';
-import { PALETTE, PLAYER } from '../config.js?v=59';
+import { BALANCE } from '../data/balance.js?v=65';
+import { PALETTE, PLAYER } from '../config.js?v=65';
 
 /** c2b325c 원작 스카이돔 색감(#dfcab4 -> #5f768f, pow(yRatio, 0.72)) + 은은한 겨울 황혼 구름 */
 function createRestoredSkyDome(THREE, sunDirNormalized) {
@@ -83,7 +83,7 @@ function createRestoredSkyDome(THREE, sunDirNormalized) {
         float yRatio = clamp((dir.y + 0.06) / 0.58, 0.0, 1.0);
         vec3 col = mix(uHorizon, uZenith, pow(yRatio, 0.72));
 
-        // 부드러운 황혼 구름 결 (맑은 겨울 하늘 톤 복원 + HDR Bloom 1.15 이하 상한 클램프)
+        // 부드러운 황혼 구름 결 (맑은 겨울 하늘 톤 복원 + Bloom 임계값 아래로 상한 클램프)
         if (dir.y > 0.02) {
           vec2 cloudUv = dir.xz / (dir.y + 0.28) * 1.05 + vec2(uTime * 0.005, -uTime * 0.003);
           float c1 = fbm(cloudUv);
@@ -100,7 +100,7 @@ function createRestoredSkyDome(THREE, sunDirNormalized) {
         col += uSunColor * pow(sunDot, 9.0) * 0.16;
         col += uSunColor * pow(sunDot, 120.0) * 0.28;
 
-        // 살구빛 석양 지평선(#dfcab4)과 겨울 슬레이트 하늘(#5f768f) 대비를 살리되 HDR Bloom(1.15)은 절대 넘지 않게 상한 클램핑
+        // 살구빛 석양 지평선(#dfcab4)과 겨울 슬레이트 하늘(#5f768f) 대비를 살리되 Bloom 임계값은 절대 넘지 않게 상한 클램핑
         gl_FragColor = vec4(min(col * 0.96, vec3(1.08)), 1.0);
       }
     `,
@@ -129,7 +129,7 @@ export function createSteampunkRenderer(THREE, canvas) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(w, h);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = BALANCE.render.exposure;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -202,9 +202,9 @@ export function createSteampunkRenderer(THREE, canvas) {
   const renderPass = new RenderPass(scene, camera);
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-    0.44, // strength: HDR 발광체(용암 균열·화로 불꽃·망치 슬릿·분열 열선)만 선명하게 발광
-    0.40, // radius
-    1.15  // threshold: HDR 영역(>=1.15)만 Bloom -> 밝은 설원·하늘·양털 번짐 0% 보장
+    BALANCE.render.bloomStrength,  // HDR 발광체(용암 균열·화로 불꽃·망치 슬릿·분열 열선)만 발광
+    BALANCE.render.bloomRadius,
+    BALANCE.render.bloomThreshold  // 이 값 이상의 HDR 영역만 Bloom -> 설원·하늘 번짐 및 중첩 화이트아웃 완화
   );
   const outputPass = new OutputPass();
 

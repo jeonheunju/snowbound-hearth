@@ -34,15 +34,17 @@ import {
   getMaxDispenserCount,
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
-} from '../data/balance.js?v=59';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=59';
-import { findBlockingLandmark } from '../data/worldColliders.js?v=59';
-import { SNOWBALL_STATES } from './snowball.js?v=59';
+  clampEmissiveIntensity,
+  clampLightPool,
+} from '../data/balance.js?v=65';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=65';
+import { findBlockingLandmark } from '../data/worldColliders.js?v=65';
+import { SNOWBALL_STATES } from './snowball.js?v=65';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=59';
+} from '../art/steampunkMaterials.js?v=65';
 
 /** 재점화 화로 바닥 흡입 링 스케일 배율 (Lv 1: 7m -> 1.0×, Lv 5: 14m -> 2.0×) */
 export function getCollectorRingScale(unlockCollectorLevel = 1) {
@@ -1029,10 +1031,18 @@ export class ContraptionView {
     this._flashCursor = (this._flashCursor + 1) % this.flashLights.length;
     slot.light.position.set(x, y, z);
     slot.light.color.setHex(colorHex);
-    slot.light.intensity = peak;
     slot.t = dur;
     slot.dur = dur;
     slot.peak = peak;
+    this._applyFlashIntensity();
+  }
+
+  /** 남은 시간에 따른 섬광 세기를 풀 합계 상한 안에서 적용 */
+  _applyFlashIntensity() {
+    const raw = this.flashLights.map((fl) => (fl.t > 0 ? fl.peak * (fl.t / fl.dur) ** 2 : 0));
+    clampLightPool(raw).forEach((v, i) => {
+      this.flashLights[i].light.intensity = v;
+    });
   }
 
   update(dt, elapsedSec, upgrades = null) {
@@ -1064,7 +1074,7 @@ export class ContraptionView {
       const basePulse = 0.25 * Math.sin(elapsedSec * 6.5 + c.id);
 
       for (const mat of refs.glowMats) {
-        mat.emissiveIntensity = 1.9 + basePulse + flashBoost + reheatBoost;
+        mat.emissiveIntensity = clampEmissiveIntensity(1.9 + basePulse + flashBoost + reheatBoost);
       }
 
       if (c.type === 'dispenser') {
@@ -1084,17 +1094,10 @@ export class ContraptionView {
     }
 
     // 광원 섬광(PointLight 펄스) 감쇠 갱신 (visible 토글 금지 -> 0 셰이더 재컴파일)
-    for (let i = 0; i < this.flashLights.length; i++) {
-      const fl = this.flashLights[i];
-      if (fl.t <= 0) continue;
-      fl.t = Math.max(0, fl.t - dt);
-      if (fl.t <= 0) {
-        fl.light.intensity = 0;
-      } else {
-        const u = fl.t / fl.dur;
-        fl.light.intensity = fl.peak * u * u;
-      }
+    for (const fl of this.flashLights) {
+      if (fl.t > 0) fl.t = Math.max(0, fl.t - dt);
     }
+    this._applyFlashIntensity();
 
     // 철거된 장치 메시 정리
     for (const [id, mesh] of this.meshes.entries()) {

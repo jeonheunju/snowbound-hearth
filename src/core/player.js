@@ -10,9 +10,10 @@ import {
   getSnowSpeedMultiplier,
   getSkiDashTrailParams,
   getPlayerFloorOffset,
-} from '../data/balance.js?v=59';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=59';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=59';
+  getCameraMinY,
+} from '../data/balance.js?v=65';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=65';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=65';
 
 export function createPlayerState() {
   return {
@@ -239,7 +240,7 @@ export class PlayerController {
   }
 
   /** Three.js 1인칭 카메라 동기화 (보행 흔들림, 트라우마 셰이크, 킥, FOV 펀치) */
-  syncCamera(camera, dt) {
+  syncCamera(camera, dt, getSurfaceY = null) {
     const p = this.state;
     const speedHoriz = Math.hypot(p.vx, p.vz);
 
@@ -294,7 +295,20 @@ export class PlayerController {
       camera.updateProjectionMatrix();
     }
 
-    camera.position.set(p.x + shakeX, p.y + PLAYER.eyeHeight + bobY + shakeY, p.z);
+    let camY = p.y + PLAYER.eyeHeight + bobY + shakeY;
+    if (getSurfaceY) {
+      // v65: 발밑과 몸 반경 4방향의 눈 표면보다 항상 위에서 보도록 하한 보정
+      const r = PLAYER.radius;
+      const surfaceY = Math.max(
+        getSurfaceY(p.x, p.z),
+        getSurfaceY(p.x + r, p.z),
+        getSurfaceY(p.x - r, p.z),
+        getSurfaceY(p.x, p.z + r),
+        getSurfaceY(p.x, p.z - r)
+      );
+      camY = Math.max(camY, getCameraMinY(surfaceY));
+    }
+    camera.position.set(p.x + shakeX, camY, p.z);
     camera.rotation.y = p.yaw - Math.PI;
     camera.rotation.x = p.pitch + this.pitchKick;
     camera.rotation.z = this.rollKick + shakeRoll;

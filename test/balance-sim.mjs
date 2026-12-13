@@ -45,7 +45,7 @@ import {
   getMeteorImpactMeltDepth,
   getCollectorRadius,
   getDispenserIntervalSec,
-} from '../src/data/balance.js?v=59';
+} from '../src/data/balance.js?v=65';
 
 // 지열 간헐천 5 + Thermal Roll-Bot 3 자연 해동 임계 해빙 면적
 const TREASURE_DISCOVERY_SCHEDULE = [

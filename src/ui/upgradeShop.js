@@ -8,6 +8,7 @@ import {
   UPGRADE_TABS,
   UPGRADE_DEFS,
   FOSSIL_TIERS,
+  summarizeFossilCodex,
   getUpgradeCostById,
   getUpgradeCurrency,
   isUpgradePrereqMet,
@@ -33,7 +34,7 @@ import {
   getFossilRadarRadius,
   formatCash,
   R_MIN,
-} from '../data/balance.js?v=59';
+} from '../data/balance.js?v=65';
 
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
@@ -279,15 +280,8 @@ export class UpgradeShopUI {
       .join('');
 
     if (this.codexBar) {
-      const codex = this.sim.state.fossilCodex || {};
-      let speciesFound = 0;
-      let totalFound = 0;
-      const badges = FOSSIL_TIERS.map((t) => {
-        const cnt = codex[t.id] || 0;
-        if (cnt > 0) {
-          speciesFound++;
-          totalFound += cnt;
-        }
+      const { entries, speciesFound, totalFound } = summarizeFossilCodex(this.sim.state.fossilCodex);
+      const badges = entries.map(({ tier: t, count: cnt }) => {
         return `<span class="codex-badge ${cnt > 0 ? 'is-found' : 'is-unknown'}" title="${cnt > 0 ? t.name : '미발견 화석'}">${cnt > 0 ? `🦴 ${t.name} ×${cnt}` : '🦴 ???'}</span>`;
       }).join('');
       this.codexBar.innerHTML = `<div class="codex-summary">화석 도감 <b>${speciesFound}/${FOSSIL_TIERS.length}종 · 총 ${totalFound}점</b></div><div class="codex-list">${badges}</div>`;

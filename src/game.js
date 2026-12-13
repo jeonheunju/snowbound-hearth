@@ -46,23 +46,24 @@ import {
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
+  getExplodeDebrisCount,
   formatCash,
-} from './data/balance.js?v=59';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=59';
-import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=59';
-import { SparseSnowField } from './snowField.js?v=59';
-import { PlayerController, createPlayerState } from './core/player.js?v=59';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=59';
+} from './data/balance.js?v=65';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=65';
+import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=65';
+import { SparseSnowField } from './snowField.js?v=65';
+import { PlayerController, createPlayerState } from './core/player.js?v=65';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=65';
 import {
   SnowballPool,
   SnowballView,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=59';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=59';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=59';
-import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=59';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=59';
+} from './entities/snowball.js?v=65';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=65';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=65';
+import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=65';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=65';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -1611,15 +1612,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=59'),
-    import('./snowChunks.js?v=59'),
-    import('./entities/environment.js?v=59'),
-    import('./entities/viewmodel.js?v=59'),
-    import('./entities/thawFoliage.js?v=59'),
-    import('./ui/topHud.js?v=59'),
-    import('./ui/upgradeShop.js?v=59'),
-    import('./ui/menu.js?v=59'),
-    import('./audio/sfx.js?v=59'),
+    import('./core/renderer.js?v=65'),
+    import('./snowChunks.js?v=65'),
+    import('./entities/environment.js?v=65'),
+    import('./entities/viewmodel.js?v=65'),
+    import('./entities/thawFoliage.js?v=65'),
+    import('./ui/topHud.js?v=65'),
+    import('./ui/upgradeShop.js?v=65'),
+    import('./ui/menu.js?v=65'),
+    import('./audio/sfx.js?v=65'),
   ]);
 
   const sim = new GameSimulation();
@@ -2097,7 +2098,7 @@ export async function bootGame(canvas) {
       snowballView.spawnBlastRing(ev.x, gy + 0.14, ev.z, ev.explodeRadius, false);
       snowballView.spawnBlastRing(ev.x, gy + 0.28, ev.z, ev.explodeRadius * 1.2, true);
       snowballView.spawnSteamColumn(ev.x, gy, ev.z, ev.explodeRadius);
-      const count = scaledCount(Math.min(64, Math.round(28 + (ev.explodeRadius || 2) * 6)));
+      const count = scaledCount(getExplodeDebrisCount(ev.explodeRadius || 2));
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
         const isSteam = i % 2 === 0;
@@ -2113,6 +2114,24 @@ export async function bootGame(canvas) {
           scale: isSteam ? 1.15 + Math.random() * 0.9 : 0.54 + Math.random() * 0.5,
           maxLife: isSteam ? 0.88 + Math.random() * 0.4 : 0.62 + Math.random() * 0.32,
           color: isSteam ? 0xeaf9ff : (i % 6 === 1 ? PALETTE.fireCore : (i % 6 === 3 ? PALETTE.goldEmber : PALETTE.fireOuter)),
+        });
+      }
+      // v65: 직접 내려찍기는 크레이터 가장자리에서 눈 덩어리가 튀어 오른다
+      const chunks = ev.byPlayer ? scaledCount(BALANCE.snowball.explodeSnowChunkCount) : 0;
+      for (let i = 0; i < chunks; i++) {
+        const a = (i / chunks) * Math.PI * 2;
+        const rim = (ev.explodeRadius || 2.5) * (0.35 + Math.random() * 0.35);
+        spawnParticle({
+          x: ev.x + Math.cos(a) * rim,
+          y: gy + 0.2,
+          z: ev.z + Math.sin(a) * rim,
+          vx: Math.cos(a) * (1.2 + Math.random() * 2.0),
+          vy: 3.6 + Math.random() * 3.0,
+          vz: Math.sin(a) * (1.2 + Math.random() * 2.0),
+          gravity: -11.5,
+          scale: 0.9 + Math.random() * 0.8,
+          maxLife: 0.72 + Math.random() * 0.28,
+          color: PALETTE.snowSun,
         });
       }
     } else if (ev.type === 'snowball_melt_trail') {
@@ -2197,7 +2216,7 @@ export async function bootGame(canvas) {
       sfx.updateRollingLoop(0, 0.45, 0, false);
     }
 
-    sim.playerCtrl.syncCamera(camera, dt);
+    sim.playerCtrl.syncCamera(camera, dt, (x, z) => sim.getSnowSurfaceY(x, z));
     const moveSpd = Math.hypot(p.vx || 0, p.vz || 0);
     const chargeRatio = p.coreCharging ? Math.min(1, p.coreChargeSec / BALANCE.thermalCore.maxChargeSec) : 0;
     hammerView.update(dt, sim.state.elapsedSec, moveSpd, Boolean(p.heldSnowballId), p.yaw, p.pitch, chargeRatio);
