@@ -11,8 +11,8 @@
  */
 
 import * as THREE from 'three';
-import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=68';
-import { getGroundElevation } from './config.js?v=68';
+import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=69';
+import { getGroundElevation } from './config.js?v=69';
 
 const NEAR = 0;
 const MID = 1;
@@ -29,7 +29,16 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
     metalness: 0.02,
   });
 
+  // v69: 열기 구체 궤적 그을음 맵 (SnowballView가 실제 텍스처로 교체). 기본값은 '그을음 없음'
+  const blank = new threeLib.DataTexture(new Uint8Array(4), 1, 1);
+  blank.needsUpdate = true;
+  mat.userData.scorch = {
+    uScorchMap: { value: blank },
+    uScorchWindow: { value: new threeLib.Vector3(0, 0, 1) },
+  };
+
   mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, mat.userData.scorch);
     shader.uniforms.uSunDir = { value: new threeLib.Vector3(24, 25, 20).normalize() };
 
     shader.vertexShader = shader.vertexShader
@@ -60,6 +69,8 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         /* glsl */ `
         #include <common>
         uniform vec3 uSunDir;
+        uniform sampler2D uScorchMap;
+        uniform vec3 uScorchWindow;
         varying float vMelt;
         varying vec3 vTerrainWorldPos;
         varying vec3 vTerrainWorldNorm;
@@ -177,6 +188,22 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         terrainCol = mix(terrainCol, colThawed, smoothstep(0.74, 0.90, mOrg));
         terrainCol *= rimAO;
 
+        // v69) 열기 구체 궤적: 녹은 슬러시 띠 -> 젖은 진흙 -> 까맣게 그을린 바닥
+        vec2 scorchOff = abs(wp - uScorchWindow.xy) / uScorchWindow.z;
+        float scorchIn = 1.0 - smoothstep(0.40, 0.48, max(scorchOff.x, scorchOff.y));
+        float scorchRaw = texture2D(uScorchMap, wp / uScorchWindow.z).r * scorchIn;
+        float scorchEdge = scorchRaw + ((nMicro - 0.5) * 0.30 + (nFine - 0.5) * 0.16) * smoothstep(0.02, 0.25, scorchRaw) * (1.0 - smoothstep(0.80, 1.0, scorchRaw));
+        float trailSlush = smoothstep(0.10, 0.26, scorchEdge);
+        float trailMud = smoothstep(0.34, 0.52, scorchEdge);
+        float trailChar = smoothstep(0.60, 0.84, scorchEdge);
+        float charGrain = stNoise(wp * 11.0 + vec2(5.2, 1.7));
+        vec3 colTrailSlush = mix(vec3(0.16, 0.21, 0.27), vec3(0.29, 0.36, 0.44), nMicro);
+        vec3 colTrailMud = mix(vec3(0.026, 0.017, 0.011), vec3(0.060, 0.038, 0.024), nMicro * 0.6 + nFine * 0.4);
+        vec3 colTrailChar = mix(vec3(0.003, 0.0026, 0.0023), vec3(0.012, 0.0092, 0.0076), charGrain * 0.7 + nFine * 0.3);
+        terrainCol = mix(terrainCol, colTrailSlush, trailSlush * 0.9);
+        terrainCol = mix(terrainCol, colTrailMud, trailMud);
+        terrainCol = mix(terrainCol, colTrailChar, trailChar * 0.92);
+
         diffuseColor.rgb = terrainCol;
         `
       )
@@ -193,7 +220,20 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         dynRough = mix(dynRough, rSlush, smoothstep(0.20, 0.36, mOrg));
         dynRough = mix(dynRough, rWet, smoothstep(0.44, 0.60, mOrg));
         dynRough = mix(dynRough, rThaw, smoothstep(0.74, 0.90, mOrg));
+        // 궤적: 슬러시와 고인 물은 번들거리고, 마른 숯은 거칠다
+        float puddle = smoothstep(0.62, 0.78, nFine * 0.6 + nDrift * 0.4);
+        dynRough = mix(dynRough, 0.26, trailSlush);
+        dynRough = mix(dynRough, 0.50, trailMud);
+        dynRough = mix(dynRough, mix(0.94, 0.34, puddle), trailChar);
         roughnessFactor = clamp(dynRough, 0.18, 0.95);
+        `
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        /* glsl */ `
+        #include <lights_physical_fragment>
+        // 마른 숯은 빛을 되비추지 않는다 (물 고인 곳만 반사 유지)
+        material.specularColor *= 1.0 - 0.8 * trailChar * (1.0 - puddle);
         `
       )
       .replace(
@@ -207,6 +247,8 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
           soilRelief,
           smoothstep(0.40, 0.65, mOrg)
         );
+        // 궤적은 가운데가 파이고 안쪽은 거친 숯 요철이 드러난다
+        hBump += (charGrain * 0.07 + nMicro * 0.08) * trailMud * (1.0 - puddle) - smoothstep(0.08, 0.75, scorchEdge) * 0.85;
         vec3 dPosX = dFdx(vViewPosition);
         vec3 dPosY = dFdy(vViewPosition);
         float dHx = dFdx(hBump);

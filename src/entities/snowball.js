@@ -17,8 +17,13 @@ import {
   getSteamNearFade,
   getSteamStackScale,
   getShatterSquash,
-} from '../data/balance.js?v=68';
-import { PALETTE } from '../config.js?v=68';
+  getLavaBreatheHz,
+  getBoulderDetailDistance,
+  getScorchRadius,
+  getScorchStrength,
+} from '../data/balance.js?v=69';
+import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=69';
+import { ScorchTrailField } from '../scorchTrail.js?v=69';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',
@@ -449,290 +454,108 @@ export class SnowballPool {
   }
 }
 
-// ── 브라우저 Three.js 열기 눈덩이 렌더러 (CanvasTexture 균열 + 용암 발광 셰이더 톤) ──
+// ── 브라우저 Three.js 열기 눈덩이 렌더러 (현무암 껍질 + 용암 균열 셰이더) ──
 
-/** 결정론적 시드 난수 */
-function seededRand(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
-/**
- * 3층 구조 용암 눈덩이(Thermal Snowball) 512x512 비대칭 고대비 PBR 텍스처 세트 (v63):
- * 1) 겉껍질: 비대칭 대각선 빙하/눈 결정 줄무늬 밴드(1.5배 대비)로 회전 축·속도 즉각 인지
- * 2) 거친 빙벽 크랙 노멀: bumpCanvas에 외곽 밝은 하이라이트 + 내부 짙은 음각 단차(3~5px) 비대칭 배치
- * 3) 비대칭 용암 균열: 한쪽 반구는 굵은 주맥(Main Vein), 반대쪽은 잔가지 위주로 반바퀴마다 발광 패턴 전환
- */
-function createThermalSnowballTextures(THREE) {
-  const W = 512;
-  const H = 512;
-  const rand = seededRand(20261212);
-
-  const cellCount = 34;
-  const seeds = [];
-  for (let i = 0; i < cellCount; i++) {
-    seeds.push({
-      u: rand(),
-      v: 0.08 + rand() * 0.84,
-    });
-  }
-
-  const mkC = () => {
-    const c = document.createElement('canvas');
-    c.width = W;
-    c.height = H;
-    return c;
-  };
-  const albedoCanvas = mkC();
-  const emissiveCanvas = mkC();
-  const bumpCanvas = mkC();
-  const roughCanvas = mkC();
-
-  const aCtx = albedoCanvas.getContext('2d');
-  const eCtx = emissiveCanvas.getContext('2d');
-  const bCtx = bumpCanvas.getContext('2d');
-  const rCtx = roughCanvas.getContext('2d');
-
-  const aImg = aCtx.createImageData(W, H);
-  const eImg = eCtx.createImageData(W, H);
-  const bImg = bCtx.createImageData(W, H);
-  const rImg = rCtx.createImageData(W, H);
-
-  const aData = aImg.data;
-  const eData = eImg.data;
-  const bData = bImg.data;
-  const rData = rImg.data;
-
-  for (let py = 0; py < H; py++) {
-    const v0 = py / H;
-    const sinLat = Math.sin(v0 * Math.PI);
-    const poleFade = Math.sin(Math.max(0.06, Math.min(0.94, v0)) * Math.PI);
-    for (let px = 0; px < W; px++) {
-      const u0 = px / W;
-      const angle = u0 * Math.PI * 2;
-
-      // 유기적 균열용 도메인 워프 (u 경계 심리스 래핑)
-      const warpU = 0.015 * Math.sin(angle * 3 + v0 * 14.0) + 0.008 * Math.cos(angle * 7 - v0 * 21.0);
-      const warpV = 0.016 * Math.cos(angle * 4 + v0 * 11.0) + 0.008 * Math.sin(angle * 6 + v0 * 19.0);
-      const u = (u0 + warpU + 1) % 1;
-      const v = Math.max(0.01, Math.min(0.99, v0 + warpV));
-
-      let d1 = 99;
-      let d2 = 99;
-      for (let i = 0; i < cellCount; i++) {
-        const s = seeds[i];
-        let du = Math.abs(u - s.u);
-        if (du > 0.5) du = 1.0 - du;
-        const scaledDu = du * (1.15 + 0.85 * poleFade);
-        const dv = v - s.v;
-        const d = Math.hypot(scaledDu, dv);
-        if (d < d1) {
-          d2 = d1;
-          d1 = d;
-        } else if (d < d2) {
-          d2 = d;
-        }
-      }
-
-      const edge = d2 - d1;
-      const lump =
-        0.5 +
-        0.24 * Math.sin(angle * 11 + v0 * 29) * Math.cos(angle * 7 - v0 * 19) +
-        0.16 * Math.sin(angle * 23 + v0 * 61) +
-        0.10 * Math.cos(angle * 41 - v0 * 53);
-
-      // (3) 반구 비대칭 마스크: u=0.05~0.48 주맥 반구(강한 용암) vs 반대쪽 반구(잔가지 위주)
-      const hemiRaw = 0.5 + 0.5 * Math.cos(angle - 1.55) * sinLat;
-      const mainHemi = Math.pow(Math.max(0, Math.min(1, (hemiRaw - 0.26) / 0.74)), 1.35);
-
-      const poleWeight = Math.min(1, poleFade * 2.3);
-      const lavaWidth = 0.013 + 0.019 * mainHemi;
-      const charWidth = 0.040 + 0.046 * mainHemi;
-      const lavaMask = Math.max(0, 1 - edge / lavaWidth) * poleWeight;
-      const lavaCore = lavaMask * lavaMask;
-      const charOuter = Math.max(0, 1 - edge / charWidth) * poleWeight;
-      const charCrust = Math.max(0, Math.min(1, (charOuter - lavaMask * 0.72) * 1.65));
-
-      // (1) 거친 비대칭 얼룩 밴드: 한쪽 극에서 적도로 비스듬히 흐르는 굵은 회색/눈 결정 줄무늬 3줄 (대비 1.5배)
-      const bandPhase1 = angle * 1.0 + v0 * 5.2 + 0.52 * Math.sin(angle * 2.0 - v0 * 6.0);
-      const band1 = Math.pow(Math.max(0, Math.cos(bandPhase1)), 3.6) * sinLat;
-
-      const bandPhase2 = angle * 2.0 - v0 * 4.5 + 0.44 * Math.cos(angle * 3.0 + v0 * 7.5);
-      const band2 = Math.pow(Math.max(0, Math.cos(bandPhase2 + 1.4)), 4.8) * (0.35 + 0.65 * sinLat);
-
-      const bandPhase3 = angle * 1.0 - v0 * 6.1 + 2.35 + 0.36 * Math.sin(v0 * 11.0);
-      const ridgeHighlight = Math.pow(Math.max(0, Math.cos(bandPhase3)), 6.0) * sinLat;
-
-      const darkBand = Math.min(1, band1 * 0.85 + band2 * 0.62);
-
-      const idx = (py * W + px) * 4;
-
-      // 1) 눈 껍질: 깨끗한 눈 + 1.5배 대비 비대칭 빙하 회색 얼룩 밴드 + 결정 하이라이트
-      const snowR = 216 + lump * 28 - darkBand * 78 + ridgeHighlight * 20;
-      const snowG = 224 + lump * 25 - darkBand * 64 + ridgeHighlight * 18;
-      const snowB = 234 + lump * 20 - darkBand * 44 + ridgeHighlight * 14;
-
-      // 2) 중간층: 어둡고 거친 화산암/숯 껍질 (#2A1E1B)
-      const charR = 40 + lump * 20;
-      const charG = 28 + lump * 14;
-      const charB = 25 + lump * 12;
-
-      let baseR = snowR * (1 - charCrust) + charR * charCrust;
-      let baseG = snowG * (1 - charCrust) + charG * charCrust;
-      let baseB = snowB * (1 - charCrust) + charB * charCrust;
-
-      // 3) 균열 내부: 주맥 반구는 강렬한 주황/황금, 잔가지 반구는 은은한 잉걸불
-      const veinVis = 0.45 + 0.55 * mainHemi;
-      baseR = baseR * (1 - lavaCore * veinVis) + 255 * lavaCore * veinVis;
-      baseG = baseG * (1 - lavaCore * veinVis) + 148 * lavaCore * veinVis;
-      baseB = baseB * (1 - lavaCore * veinVis) + 32 * lavaCore * veinVis;
-
-      aData[idx] = Math.min(255, Math.max(0, Math.round(baseR)));
-      aData[idx + 1] = Math.min(255, Math.max(0, Math.round(baseG)));
-      aData[idx + 2] = Math.min(255, Math.max(0, Math.round(baseB)));
-      aData[idx + 3] = 255;
-
-      // Emissive: 주맥 반구는 밝게, 반대쪽 반구는 얇은 잔가지 발광으로 반바퀴마다 확연한 명암 전환
-      const hemiEmScale = 0.28 + 0.72 * mainHemi;
-      const rimEm = Math.max(0, 1 - edge / (0.024 + 0.028 * mainHemi)) * poleWeight * 0.34 * hemiEmScale;
-      const em = Math.min(1, lavaCore * 1.25 * hemiEmScale + rimEm);
-      eData[idx] = Math.round(255 * em);
-      eData[idx + 1] = Math.round(255 * Math.min(1, lavaCore * 0.92 * hemiEmScale + rimEm * 0.45));
-      eData[idx + 2] = Math.round(255 * Math.min(1, lavaCore * lavaCore * 0.65 * hemiEmScale));
-      eData[idx + 3] = 255;
-
-      // Bump: 눈 덩어리 요철 + 얼룩 밴드 단차 + 숯/용암 깊은 음각
-      const snowHeight = 0.70 + lump * 0.26 - darkBand * 0.16 + ridgeHighlight * 0.14;
-      const hVal = Math.max(0, Math.min(1, snowHeight * (1 - charCrust * 0.45) * (1 - lavaMask * 0.92)));
-      const bByte = Math.round(hVal * 255);
-      bData[idx] = bData[idx + 1] = bData[idx + 2] = bByte;
-      bData[idx + 3] = 255;
-
-      // Roughness: 눈 0.90, 빙하 밴드 0.68(살짝 반짝이는 얼음결), 화산암 숯 0.82, 용암 0.28
-      const snowRough = 0.90 - darkBand * 0.22;
-      const rVal = snowRough * (1 - charCrust) + 0.82 * charCrust;
-      const rFinal = rVal * (1 - lavaCore * veinVis) + 0.28 * lavaCore * veinVis;
-      const rByte = Math.round(Math.max(0, Math.min(1, rFinal)) * 255);
-      rData[idx] = rData[idx + 1] = rData[idx + 2] = rByte;
-      rData[idx + 3] = 255;
-    }
-  }
-
-  aCtx.putImageData(aImg, 0, 0);
-  eCtx.putImageData(eImg, 0, 0);
-  bCtx.putImageData(bImg, 0, 0);
-  rCtx.putImageData(rImg, 0, 0);
-
-  // 심리스 U-래핑 보조 스트로크 헬퍼 (x - W, x, x + W 3회 복제)
-  const strokeWrapped = (ctx, pts, style, width, cap = 'round') => {
-    ctx.save();
-    ctx.strokeStyle = style;
-    ctx.lineWidth = width;
-    ctx.lineCap = cap;
-    ctx.lineJoin = 'round';
-    for (const ox of [-W, 0, W]) {
-      ctx.beginPath();
-      for (let i = 0; i < pts.length; i++) {
-        const x = pts[i][0] * W + ox;
-        const y = pts[i][1] * H;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
-  };
-
-  // (2) 거친 빙벽 크랙 노멀: 비대칭 굵은 3~5px 크랙 (외곽 밝은 하이라이트 + 내부 짙은 검은색 음각 단차)
-  const iceCracks = [
-    [[0.08, 0.20], [0.16, 0.29], [0.13, 0.42], [0.24, 0.56], [0.33, 0.68], [0.29, 0.80]],
-    [[0.56, 0.18], [0.64, 0.28], [0.71, 0.36], [0.66, 0.50], [0.77, 0.63], [0.84, 0.76]],
-    [[0.40, 0.24], [0.47, 0.34], [0.53, 0.43], [0.48, 0.54]],
-    [[0.78, 0.22], [0.86, 0.33], [0.95, 0.45], [1.04, 0.58]],
-    [[0.22, 0.62], [0.34, 0.70], [0.44, 0.78], [0.55, 0.83]],
-  ];
-  for (let i = 0; i < iceCracks.length; i++) {
-    const pts = iceCracks[i];
-    const crackW = i < 2 ? 4.8 : 3.4;
-    // bumpCanvas: 외곽 밝은 하이라이트 립 + 내부 짙은 검은색 깊은 음각
-    strokeWrapped(bCtx, pts, 'rgba(255, 255, 255, 0.96)', crackW + 4.4);
-    strokeWrapped(bCtx, pts, 'rgba(8, 8, 8, 1.0)', crackW);
-    // albedoCanvas: 차가운 빙벽 음영 + 가장자리 서리 하이라이트
-    strokeWrapped(aCtx, pts, 'rgba(242, 249, 255, 0.55)', crackW + 2.8);
-    strokeWrapped(aCtx, pts, 'rgba(74, 96, 122, 0.62)', crackW * 0.82);
-    // roughCanvas: 얼음 틈새 매끄러운 반사
-    strokeWrapped(rCtx, pts, 'rgba(128, 128, 128, 0.8)', crackW);
-  }
-
-  // (3) 용암 균열 비대칭화: 주맥 반구(u ≈ 0.12..0.44)를 가로지르는 굵은 주맥(Main Vein) + 2갈래 지류
-  const mainLavaVeins = [
-    { pts: [[0.14, 0.16], [0.20, 0.28], [0.27, 0.41], [0.24, 0.56], [0.34, 0.69], [0.40, 0.84]], w: 6.0 },
-    { pts: [[0.27, 0.41], [0.36, 0.46], [0.44, 0.53], [0.49, 0.62]], w: 4.0 },
-    { pts: [[0.24, 0.56], [0.15, 0.63], [0.10, 0.73]], w: 3.6 },
-  ];
-  for (const vein of mainLavaVeins) {
-    // 숯 껍질 테두리 + 용암 코어
-    strokeWrapped(aCtx, vein.pts, 'rgba(34, 22, 18, 0.92)', vein.w + 8.5);
-    strokeWrapped(aCtx, vein.pts, 'rgba(255, 162, 42, 0.96)', vein.w);
-    // 강렬한 HDR 주맥 발광
-    strokeWrapped(eCtx, vein.pts, 'rgba(255, 86, 12, 0.78)', vein.w + 5.5);
-    strokeWrapped(eCtx, vein.pts, 'rgba(255, 228, 118, 1.0)', vein.w * 0.78);
-    // 깊은 용암 협곡 음각
-    strokeWrapped(bCtx, vein.pts, 'rgba(235, 235, 235, 0.85)', vein.w + 5.0);
-    strokeWrapped(bCtx, vein.pts, 'rgba(0, 0, 0, 1.0)', vein.w + 1.0);
-    // 용암 저거칠기
-    strokeWrapped(rCtx, vein.pts, 'rgba(70, 70, 70, 0.9)', vein.w);
-  }
-
-  // 반대쪽 반구(u ≈ 0.60..0.92)는 얇은 잔가지(Fine Twigs) 위주로만 약하게 발광
-  const twigVeins = [
-    [[0.62, 0.34], [0.68, 0.41], [0.73, 0.38]],
-    [[0.75, 0.58], [0.81, 0.64], [0.87, 0.61]],
-    [[0.84, 0.30], [0.90, 0.37]],
-  ];
-  for (const pts of twigVeins) {
-    strokeWrapped(aCtx, pts, 'rgba(52, 36, 30, 0.65)', 3.2);
-    strokeWrapped(eCtx, pts, 'rgba(255, 110, 24, 0.55)', 1.8);
-    strokeWrapped(bCtx, pts, 'rgba(20, 20, 20, 0.85)', 2.0);
-  }
-
-  const mkTex = (canvas, isColor) => {
+/** 마그마 암석 필드를 구워 만든 PBR 텍스처 세트 (껍질 / 용암 마스크 / 요철 / 거칠기) */
+function createBoulderTextures(THREE) {
+  const W = BALANCE.thermalBoulder.textureWidth;
+  const H = BALANCE.thermalBoulder.textureHeight;
+  const maps = paintMagmaRockMaps(W, H);
+  const mkTex = (bytes, isColor) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    canvas.getContext('2d').putImageData(new ImageData(bytes, W, H), 0, 0);
     const t = new THREE.CanvasTexture(canvas);
     if (isColor) t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.ClampToEdgeWrapping;
-    t.anisotropy = 4;
-    t.needsUpdate = true;
+    t.anisotropy = 8;
     return t;
   };
-
   return {
-    albedoMap: mkTex(albedoCanvas, true),
-    emissiveMap: mkTex(emissiveCanvas, true),
-    bumpMap: mkTex(bumpCanvas, false),
-    roughnessMap: mkTex(roughCanvas, false),
+    albedoMap: mkTex(maps.albedo, true),
+    lavaMap: mkTex(maps.lava, false),
+    bumpMap: mkTex(maps.bump, false),
+    roughnessMap: mkTex(maps.rough, false),
   };
 }
 
-/** 울퉁불퉁하게 손으로 뭉친 눈덩이 지오메트리 */
-function createPackedSnowballGeometry(THREE) {
-  const geom = new THREE.SphereGeometry(1, 24, 18);
-  const pos = geom.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const lump =
-      1.0 +
-      0.048 * Math.sin(x * 5.2 + y * 4.1) * Math.cos(z * 4.7 - x * 3.2) +
-      0.025 * Math.cos(y * 7.8 + z * 6.4);
-    pos.setXYZ(i, x * lump, y * lump, z * lump);
-  }
+/** 각진 암석 판과 굳은 마그마 조각이 뭉친 울퉁불퉁한 덩어리 (균열 골짜기는 텍스처와 같은 자리) */
+function createBoulderGeometry(THREE, widthSegs, heightSegs) {
+  const geom = new THREE.SphereGeometry(1, widthSegs, heightSegs);
+  displaceBoulderPositions(geom.attributes.position.array);
   geom.computeVertexNormals();
+  // 경도 0°/360° 이음매와 양 극점의 중복 정점은 법선을 합쳐 줄이 보이지 않게 한다
+  const nor = geom.attributes.normal;
+  const side = widthSegs + 1;
+  const merge = (ids) => {
+    let x = 0, y = 0, z = 0;
+    for (const i of ids) { x += nor.getX(i); y += nor.getY(i); z += nor.getZ(i); }
+    const l = Math.hypot(x, y, z) || 1;
+    for (const i of ids) nor.setXYZ(i, x / l, y / l, z / l);
+  };
+  for (let j = 1; j < heightSegs; j++) merge([j * side, j * side + widthSegs]);
+  merge(Array.from({ length: side }, (_, i) => i));
+  merge(Array.from({ length: side }, (_, i) => heightSegs * side + i));
   return geom;
+}
+
+/**
+ * 용암 암석 머티리얼: 표준 PBR에 균열 발광만 바꿔 끼운다.
+ * emissive = 백열 색조, emissiveIntensity = 상한(clampEmissiveIntensity)을 거친 밝기 -> 블룸 과다를 막는 기존 규칙 유지
+ */
+function createBoulderMaterial(THREE, textures) {
+  const v = BALANCE.thermalBoulder;
+  const uniforms = {
+    uLavaPhase: { value: 0 },  // 누적 호흡 위상 (rad)
+    uLavaHot: { value: 0 },    // 0 = 주황 용암, 1 = 황금빛 용암
+    uSkinHeat: { value: 0 },   // 껍질 전체가 속에서부터 달아오른 정도
+    uLavaDeep: { value: new THREE.Color(v.lavaDeep) },
+    uLavaGold: { value: new THREE.Color(v.lavaHot) },
+  };
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: textures.albedoMap,
+    emissiveMap: textures.lavaMap,
+    bumpMap: textures.bumpMap,
+    bumpScale: 5.5,
+    roughnessMap: textures.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.0,
+    envMapIntensity: 1.25,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: clampEmissiveIntensity(2.6),
+  });
+  mat.userData.lava = uniforms;
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */ `
+        #include <common>
+        uniform float uLavaPhase;
+        uniform float uLavaHot;
+        uniform float uSkinHeat;
+        uniform vec3 uLavaDeep;
+        uniform vec3 uLavaGold;
+      `)
+      .replace('#include <emissivemap_fragment>', /* glsl */ `
+        vec4 lavaTex = texture2D( emissiveMap, vEmissiveMapUv );
+        // 전체가 함께 숨 쉬고(breath), 틈마다 다른 위상으로 끓어오른다(boil)
+        float breath = 0.5 + 0.5 * sin( uLavaPhase );
+        float boil = 0.5 + 0.5 * sin( uLavaPhase * 1.7 + lavaTex.b * 31.0 );
+        float surge = 0.55 * breath + 0.45 * boil;
+        float molten = smoothstep( 0.08, 0.62, lavaTex.r * ( 0.80 + 0.34 * surge ) );
+        float goldMix = clamp( lavaTex.r * lavaTex.r * ( 0.45 + 0.5 * surge ) + uLavaHot * 0.55, 0.0, 1.0 );
+        vec3 lavaCol = mix( uLavaDeep, uLavaGold, goldMix ) * ( 0.58 + 0.42 * surge );
+        // 균열 가장자리: 벌겋게 달아오른 숯 -> 검은 껍질로 식는 그라데이션
+        float charGlow = lavaTex.g * lavaTex.g * ( 1.0 - molten ) * ( 0.55 + 0.45 * breath );
+        vec3 charCol = vec3( 0.34, 0.022, 0.003 ) * charGlow * ( 0.75 + 0.8 * uLavaHot );
+        vec3 skinCol = vec3( 0.26, 0.020, 0.002 ) * uSkinHeat * ( 0.45 + 0.55 * lavaTex.b ) * ( 1.0 - molten );
+        totalEmissiveRadiance *= lavaCol * molten + charCol + skinCol;
+      `);
+  };
+  return mat;
 }
 
 /** 부드러운 바닥 접촉 그림자(Contact Shadow) 원형 텍스처 */
@@ -742,9 +565,9 @@ function createContactShadowTexture(THREE) {
   c.width = c.height = size;
   const ctx = c.getContext('2d');
   const g = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-  g.addColorStop(0.0, 'rgba(18, 28, 42, 0.62)');
-  g.addColorStop(0.48, 'rgba(22, 34, 50, 0.32)');
-  g.addColorStop(1.0, 'rgba(22, 34, 50, 0.0)');
+  g.addColorStop(0.0, 'rgba(14, 9, 7, 0.78)');
+  g.addColorStop(0.48, 'rgba(24, 15, 11, 0.42)');
+  g.addColorStop(1.0, 'rgba(28, 20, 16, 0.0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
   return new THREE.CanvasTexture(c);
@@ -757,28 +580,37 @@ function createSteamPuffTexture(THREE) {
   c.width = c.height = size;
   const ctx = c.getContext('2d');
   const puffs = [
-    [64, 64, 46, 0.42],
-    [48, 56, 30, 0.34],
-    [80, 58, 28, 0.30],
-    [60, 76, 32, 0.28],
+    [64, 66, 54, 0.70],
+    [42, 56, 32, 0.66],
+    [86, 54, 30, 0.64],
+    [56, 86, 34, 0.60],
+    [80, 80, 28, 0.56],
+    [62, 36, 26, 0.56],
   ];
   for (const [x, y, r, a] of puffs) {
     const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-    g.addColorStop(0, `rgba(236, 244, 250, ${a})`);
-    g.addColorStop(0.55, `rgba(218, 232, 244, ${a * 0.45})`);
-    g.addColorStop(1, 'rgba(218, 232, 244, 0)');
+    g.addColorStop(0, `rgba(252, 254, 255, ${a})`);
+    g.addColorStop(0.55, `rgba(240, 247, 252, ${a * 0.5})`);
+    g.addColorStop(1, 'rgba(236, 244, 250, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
+  // 흰 눈밭 위에서도 덩어리로 읽히도록 아래쪽에 옅은 청회색 그늘을 넣는다
+  ctx.globalCompositeOperation = 'source-atop';
+  const shade = ctx.createLinearGradient(0, size * 0.3, 0, size * 0.92);
+  shade.addColorStop(0, 'rgba(120, 142, 164, 0)');
+  shade.addColorStop(1, 'rgba(120, 142, 164, 0.62)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 /**
- * Three.js 3층 PBR 용암 눈덩이 메쉬 풀 + 접촉 그림자 + 수증기 빌보드 + 동적 웜라이트 + 충격파/증기 기둥 뷰
+ * 열기 구체(Thermal Core Boulder) 메쉬 풀 + 접촉 그림자 + 수증기 제트 + 그을음 궤적 + 동적 웜라이트 + 충격파/증기 기둥 뷰
  */
 export class SnowballView {
   constructor(THREE, scene, game) {
@@ -786,11 +618,23 @@ export class SnowballView {
     this.scene = scene;
     this.game = game;
 
-    this.textures = createThermalSnowballTextures(THREE);
+    this.textures = createBoulderTextures(THREE);
     this.contactShadowTex = createContactShadowTexture(THREE);
     this.steamPuffTex = createSteamPuffTexture(THREE);
 
-    this.sphereGeom = createPackedSnowballGeometry(THREE);
+    this.nearGeom = createBoulderGeometry(THREE, 112, 72);
+    this.farGeom = createBoulderGeometry(THREE, 36, 24);
+    // 지나간 자리의 그을음: 지면 셰이더가 읽는 월드 격자 텍스처
+    this.scorch = new ScorchTrailField();
+    this.scorchTex = new THREE.DataTexture(this.scorch.data, this.scorch.size, this.scorch.size, THREE.RedFormat, THREE.UnsignedByteType);
+    this.scorchTex.wrapS = this.scorchTex.wrapT = THREE.RepeatWrapping;
+    this.scorchTex.magFilter = this.scorchTex.minFilter = THREE.LinearFilter;
+    this.scorchTex.needsUpdate = true;
+    this.scorchUniforms = {
+      uScorchMap: { value: this.scorchTex },
+      uScorchWindow: { value: new THREE.Vector3(0, 0, this.scorch.windowM) }, // 중심 x, 중심 z, 창 한 변(m)
+    };
+    this._scorchUploadSec = 0;
     this.coreGeom = new THREE.IcosahedronGeometry(1.0, 1);
     this.coreBaseMat = new THREE.MeshStandardMaterial({
       color: 0xffb347,
@@ -802,14 +646,12 @@ export class SnowballView {
     this.ringGeom = new THREE.RingGeometry(0.84, 1.0, 32);
     this.shadowGeom = new THREE.PlaneGeometry(2.35, 2.35);
 
-    this.colOrange = new THREE.Color(0xff4500);
-    this.colGold = new THREE.Color(0xffb800);
-    this.colWhiteHot = new THREE.Color(0xfff2a6);
-    this._tmpCol = new THREE.Color();
+    this.colLava = new THREE.Color(0xffffff);
+    this.colWhiteHot = new THREE.Color(1.0, 1.0, 1.25);
     this._mA = new THREE.Matrix4();
     this._mB = new THREE.Matrix4();
 
-    // v66: 파쇄 파편 (눈 껍질 + 용암 속) 인스턴스 풀
+    // v66: 파쇄 파편 (현무암 껍질 + 용암 속) 인스턴스 풀
     const fragCap = BALANCE.shatter.fragmentPoolCap;
     const shellGeom = new THREE.IcosahedronGeometry(1, 0);
     const sp = shellGeom.attributes.position;
@@ -822,7 +664,7 @@ export class SnowballView {
     shellGeom.computeVertexNormals();
     this.fragShell = new THREE.InstancedMesh(
       shellGeom,
-      new THREE.MeshStandardMaterial({ color: 0xdfe8f2, roughness: 0.9, metalness: 0.02, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: BALANCE.thermalBoulder.crustLight, roughness: BALANCE.thermalBoulder.crustRoughness, metalness: 0, flatShading: true }),
       fragCap
     );
     this.fragLava = new THREE.InstancedMesh(
@@ -847,19 +689,8 @@ export class SnowballView {
     const cap = BALANCE.snowball.maxActiveBallsCap;
     this.meshSlots = [];
     for (let i = 0; i < cap; i++) {
-      const mat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        map: this.textures.albedoMap,
-        emissiveMap: this.textures.emissiveMap,
-        bumpMap: this.textures.bumpMap,
-        bumpScale: 0.125,
-        roughnessMap: this.textures.roughnessMap,
-        roughness: 1.0,
-        metalness: 0.04,
-        emissive: new THREE.Color(0xff4500),
-        emissiveIntensity: 2.3,
-      });
-      const mesh = new THREE.Mesh(this.sphereGeom, mat);
+      const mat = createBoulderMaterial(THREE, this.textures);
+      const mesh = new THREE.Mesh(this.nearGeom, mat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.visible = false;
@@ -879,7 +710,7 @@ export class SnowballView {
       contactShadow.visible = false;
 
       this.scene.add(mesh, coreMesh, contactShadow);
-      this.meshSlots.push({ mesh, coreMesh, mat, contactShadow, shadowMat });
+      this.meshSlots.push({ mesh, coreMesh, mat, lava: mat.userData.lava, contactShadow, shadowMat, trailId: 0, trailX: 0, trailZ: 0, meltSeen: 0 });
     }
 
     // 대형 활성 구체 주변 하얀 설원을 주황빛으로 물들이는 동적 웜라이트 풀 (3개 상시 활성 -> 셰이더 재컴파일 0회)
@@ -891,12 +722,12 @@ export class SnowballView {
       this.warmLights.push(light);
     }
 
-    // 구르는 동안 바닥에서 피어오르는 하얀 반투명 수증기 빌보드 풀 (28개 재사용)
+    // 접촉면에서 뿜어져 나오는 새하얀 수증기 빌보드 풀 (재사용)
     this.steamBillboards = [];
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 128; i++) {
       const sMat = new THREE.SpriteMaterial({
         map: this.steamPuffTex,
-        color: 0xeaf2f8,
+        color: 0xf4f9fd,
         transparent: true,
         opacity: 0,
         depthWrite: false,
@@ -915,6 +746,10 @@ export class SnowballView {
         dur: 1.0,
         baseScale: 0.5,
         peakOpacity: 0.44,
+        stretch: 1,
+        drag: 0,
+        driftX: 0, // 감속하지 않는 흐름 (함께 움직이는 공의 속도)
+        driftZ: 0,
       });
     }
     this._steamBillboardCursor = 0;
@@ -987,8 +822,54 @@ export class SnowballView {
     sb.sprite.scale.setScalar(sb.baseScale * 0.55);
     sb.mat.opacity = 0.46;
     sb.peakOpacity = 0.44;
+    sb.stretch = 1;
+    sb.drag = 0;
+    sb.driftX = 0;
+    sb.driftZ = 0;
+    sb.mat.rotation = (Math.random() - 0.5) * 0.9;
     sb.sprite.visible = true;
     return sb;
+  }
+
+  /** 눈이 순간 증발하며 (dirX, dirZ) 쪽으로 낮고 빠르게 뿜어지는 고압 수증기. 처음엔 가늘고 길다가 부풀며 느려진다 */
+  spawnSteamJet(x, y, z, size, dirX, dirZ, power = 1) {
+    const sb = this.spawnSteamBillboard(x, y, z, size);
+    sb.dur = 0.62 + Math.random() * 0.5;
+    sb.vx = dirX * (2.6 + Math.random() * 2.2) * power;
+    sb.vz = dirZ * (2.6 + Math.random() * 2.2) * power;
+    sb.vy = (1.7 + Math.random() * 1.9) * power;
+    sb.stretch = 1.9;
+    sb.drag = 3.4;
+    sb.mat.rotation = (Math.random() - 0.5) * 0.5;
+    const eye = this.game.state.player;
+    const near = getSteamNearFade(Math.hypot(x - eye.x, z - eye.z) + BALANCE.render.steamNearFadeM * 0.6, size);
+    sb.peakOpacity = 0.92 * near;
+    sb.mat.opacity = 0;
+    return sb;
+  }
+
+  /** 그을음 궤적을 남긴다 (파편 착탄·파쇄 지점 등 외부 이벤트용) */
+  stampScorch(x, z, radius, strength = 1) {
+    this.scorch.stampSegment(x, z, x, z, radius, strength);
+  }
+
+  /** 새 게임: 남은 그을음을 지운다 */
+  resetTrails() {
+    this.scorch.clear();
+    for (const v of this.meshSlots) v.trailId = 0;
+  }
+
+  _updateScorch(dt) {
+    const p = this.game.state.player;
+    this.scorch.recenter(p.x, p.z);
+    const w = this.scorchUniforms.uScorchWindow.value;
+    this._scorchUploadSec += dt;
+    if (!this.scorch.dirty || this._scorchUploadSec < BALANCE.scorchTrail.uploadMinSec) return;
+    this._scorchUploadSec = 0;
+    this.scorch.dirty = false;
+    w.x = this.scorch.cx * this.scorch.cell;
+    w.y = this.scorch.cz * this.scorch.cell;
+    this.scorchTex.needsUpdate = true;
   }
 
   spawnSteamColumn(x, y, z, radius = 2.5) {
@@ -1064,7 +945,7 @@ export class SnowballView {
           gravity: ember ? -2.4 : 0.6,
           scale: ember ? 0.26 + Math.random() * 0.16 : 0.5 + Math.random() * 0.3,
           maxLife: ember ? 0.36 : 0.5,
-          color: ember ? 0xff8424 : 0xeaf9ff,
+          color: ember ? 0xff5a14 : 0x2b211b,
         });
       }
     }
@@ -1098,10 +979,12 @@ export class SnowballView {
         view.mesh.visible = false;
         view.coreMesh.visible = false;
         view.contactShadow.visible = false;
+        view.trailId = 0;
         continue;
       }
 
       if (ball.state === SNOWBALL_STATES.CORE_THROWN) {
+        view.trailId = 0;
         view.mesh.visible = false;
         view.coreMesh.visible = true;
         view.coreMesh.position.copy(ball.position);
@@ -1152,8 +1035,31 @@ export class SnowballView {
 
       const isOvercharged = ball.isOvercharged();
       const glow = ball.getGlowLevel();
-      // Voronoi 용암 균열 sin 시간 맥동
-      const pulse = 1 + (isOvercharged ? 0.16 : 0.12) * Math.sin(elapsedSec * (5.2 + glow * 6.5) + i * 1.9);
+      const hSpd = Math.hypot(ball.velocity.x, ball.velocity.z);
+      const distP = Math.hypot(ball.position.x - player.x, ball.position.z - player.z);
+      view.mesh.geometry = distP < getBoulderDetailDistance(ball.radius) ? this.nearGeom : this.farGeom;
+
+      // 용암 호흡: 빈도가 변해도 튀지 않도록 위상을 누적한다
+      const lava = view.lava;
+      lava.uLavaPhase.value = (lava.uLavaPhase.value + dt * Math.PI * 2 * getLavaBreatheHz(glow)) % (Math.PI * 20);
+      lava.uLavaHot.value = Math.min(1, glow);
+      lava.uSkinHeat.value = 0;
+
+      // 지나간 자리를 그을린다 (지면에 닿아 있을 때만, 이전 위치와 이어서)
+      const gap = ball.position.y - ball.radius - this.game.getSnowSurfaceY(ball.position.x, ball.position.z);
+      if (gap < ball.radius * BALANCE.scorchTrail.contactGapRatio && ball.state !== SNOWBALL_STATES.EXPLODING) {
+        const joined = view.trailId === ball.id;
+        this.scorch.stampSegment(
+          joined ? view.trailX : ball.position.x, joined ? view.trailZ : ball.position.z,
+          ball.position.x, ball.position.z,
+          getScorchRadius(ball.radius), getScorchStrength(ball.getHeatRatio())
+        );
+        view.trailId = ball.id;
+        view.trailX = ball.position.x;
+        view.trailZ = ball.position.z;
+      } else {
+        view.trailId = 0;
+      }
 
       // 바닥 접촉 그림자(Contact Shadow)
       const surfY = this.game.getSnowSurfaceY(ball.position.x, ball.position.z);
@@ -1174,40 +1080,34 @@ export class SnowballView {
         view.mesh.scale.setScalar(swell);
         view.mat.emissive.copy(this.colWhiteHot);
         view.mat.emissiveIntensity = clampEmissiveIntensity(5.0 * (1 - prog * 0.35));
+        lava.uLavaHot.value = 1;
+        lava.uSkinHeat.value = 1;
         continue;
       }
 
       view.mesh.scale.setScalar(ball.radius);
       if (ball.squashTimer > 0) this._applySquash(view.mesh, ball, getShatterSquash(ball.squashTimer));
 
-      // 균열 용암 발광 (HDR Bloom threshold 1.15 대응: 2.6 ~ 4.4 강도): #FF4500 -> #FFB800 -> 오버차지 #FFF2A6
+      // 균열 용암 밝기: 색(주황↔황금)은 셰이더가, 세기는 발광 상한이 정한다
+      view.mat.emissive.copy(this.colLava);
+      view.mat.emissiveIntensity = clampEmissiveIntensity(2.5 + glow * 0.7);
       if (isOvercharged) {
-        this._tmpCol.copy(this.colWhiteHot).lerp(this.colGold, 0.2 + 0.15 * Math.sin(elapsedSec * 14 + i));
-        view.mat.emissive.copy(this._tmpCol);
-        view.mat.emissiveIntensity = clampEmissiveIntensity(4.4 * pulse);
-      } else if (glow < 0.5) {
-        const t = glow / 0.5;
-        this._tmpCol.copy(this.colOrange).lerp(this.colGold, t);
-        view.mat.emissive.copy(this._tmpCol);
-        view.mat.emissiveIntensity = clampEmissiveIntensity((2.6 + t * 0.85) * pulse);
-      } else {
-        const t = Math.min(1, (glow - 0.5) / 0.65);
-        this._tmpCol.copy(this.colGold).lerp(this.colWhiteHot, t * 0.72);
-        view.mat.emissive.copy(this._tmpCol);
-        view.mat.emissiveIntensity = clampEmissiveIntensity((3.45 + t * 0.95) * pulse);
+        view.mat.emissive.copy(this.colWhiteHot);
+        view.mat.emissiveIntensity = clampEmissiveIntensity(BALANCE.render.emissiveMax);
+        lava.uLavaHot.value = 1;
+        lava.uSkinHeat.value = 0.35 + 0.15 * Math.sin(elapsedSec * 9 + i);
       }
 
       // v66: 최대치 공 — 밝기 상한 안에서 어둡게 가라앉았다 치솟는 강한 맥동 + 타격할수록 백열
-      view.mat.color.setRGB(1, 1, 1);
       if (ball.isMaxed) {
         const prog = ball.getShatterProgress();
         const beat = Math.pow(0.5 + 0.5 * Math.sin(elapsedSec * (6.5 + prog * 9)), 1.6);
         const low = 0.42 + 0.45 * prog;
-        view.mat.emissive.copy(this.colGold).lerp(this.colWhiteHot, 0.25 + 0.75 * prog);
+        view.mat.emissive.copy(this.colLava).lerp(this.colWhiteHot, prog);
+        lava.uLavaHot.value = Math.max(lava.uLavaHot.value, 0.35 + 0.65 * prog);
         view.mat.emissiveIntensity = clampEmissiveIntensity(BALANCE.render.emissiveMax * (low + (1 - low) * beat));
-        // 눈 껍질 자체도 속에서부터 달아오른다 (맥동 + 타격 누적). 발광이 아닌 표면색이라 화면이 하얗게 뜨지 않는다
-        const heatTint = Math.min(1, 0.12 + 0.18 * beat + 0.62 * prog);
-        view.mat.color.setRGB(1, 1 - 0.8 * heatTint, 1 - 0.97 * heatTint);
+        // 암석 껍질 자체도 속에서부터 벌겋게 달아오른다 (맥동 + 타격 누적)
+        lava.uSkinHeat.value = Math.min(1, 0.12 + 0.18 * beat + 0.7 * prog);
         if (emitSteamThisFrame) {
           // 균열에서 바깥으로 뿜어져 나오는 증기: 공 윤곽 밖에서 시작해 옆·위로 분출
           const a = Math.random() * Math.PI * 2;
@@ -1226,65 +1126,55 @@ export class SnowballView {
         }
       }
 
-      // 구르는 동안 바닥에서 피어오르는 하얀 수증기 빌보드, 주황 불티 & 2단 접촉면 좌우 눈보라(Snow Spray)
-      const hSpd = Math.hypot(ball.velocity.x, ball.velocity.z);
-      const distP = Math.hypot(ball.position.x - player.x, ball.position.z - player.z);
-      if (emitSteamThisFrame && (hSpd > 0.8 || ball.id === heldId || isOvercharged)) {
-        if (Math.random() < (ball.id === heldId ? 0.85 : 0.42)) {
-          this.spawnSteamBillboard(
-            ball.position.x + (Math.random() - 0.5) * ball.radius * 0.8,
-            surfY + 0.14,
-            ball.position.z + (Math.random() - 0.5) * ball.radius * 0.8,
-            ball.radius
+      // 접촉면: 눈이 순간 증발하며 좌우·뒤로 뿜는 수증기 제트 + 붉은 불티
+      if (ball.totalMeltedM2 < view.meltSeen) view.meltSeen = 0; // 슬롯이 새 공으로 바뀜
+      const isHeldBall = ball.id === heldId;
+      const rolling = gap < 0.35 && hSpd > 0.35;
+      if (emitSteamThisFrame && (rolling || isOvercharged) && distP < 45) {
+        const inv = hSpd > 1e-3 ? 1 / hSpd : 0;
+        const fwdX = inv > 0 ? ball.velocity.x * inv : Math.sin(player.yaw);
+        const fwdZ = inv > 0 ? ball.velocity.z * inv : Math.cos(player.yaw);
+        // 방금 눈을 녹였을 때만 고압으로 뿜는다. 맨땅에서는 불티와 잔김뿐이다
+        const onSnow = ball.totalMeltedM2 > view.meltSeen;
+        view.meltSeen = ball.totalMeltedM2;
+        const jets = onSnow ? (isHeldBall || distP < 22 ? 4 : 1) : (Math.random() < 0.25 ? 1 : 0);
+        for (let k = 0; k < jets; k++) {
+          const side = (k % 2 === 0 ? 1 : -1) * (Math.random() < 0.5 ? 1 : -1);
+          const nx = -fwdZ * side;
+          const nz = fwdX * side;
+          // 손으로 밀 때는 시야 앞·옆으로, 혼자 구를 때는 옆과 뒤로 뿜는다
+          const back = isHeldBall ? -0.15 - Math.random() * 0.45 : (k < 2 ? 0.15 + Math.random() * 0.35 : 0.7 + Math.random() * 0.6);
+          const lead = isHeldBall ? 0.7 : 0.25;
+          const jet = this.spawnSteamJet(
+            ball.position.x + nx * ball.radius * 0.72 + fwdX * ball.radius * lead,
+            surfY + 0.1 + ball.radius * 0.08,
+            ball.position.z + nz * ball.radius * 0.72 + fwdZ * ball.radius * lead,
+            Math.min(2.2, 0.42 + ball.radius * 0.62),
+            nx * 0.85 - fwdX * back, nz * 0.85 - fwdZ * back,
+            (0.62 + Math.min(0.75, ball.radius * 0.25)) * (onSnow ? 1 : 0.5)
           );
-        }
-        if (spawnParticle && Math.random() < (isOvercharged ? 0.72 : 0.35)) {
-          spawnParticle({
-            x: ball.position.x + (Math.random() - 0.5) * ball.radius * 0.9,
-            y: ball.position.y - ball.radius * 0.3,
-            z: ball.position.z + (Math.random() - 0.5) * ball.radius * 0.9,
-            vx: -ball.velocity.x * 0.15 + (Math.random() - 0.5) * 1.4,
-            vy: 1.2 + Math.random() * 1.6,
-            vz: -ball.velocity.z * 0.15 + (Math.random() - 0.5) * 1.4,
-            gravity: -1.8,
-            scale: 0.30 + Math.random() * 0.24,
-            maxLife: 0.48,
-            color: isOvercharged ? 0xfff2a6 : 0xff8424,
-          });
-        }
-      }
-
-      // 2단 눈보라(Snow Spray): 바닥에 닿아 구를 때 접촉점 좌우(진행 방향 외적 축)로 부채꼴 눈가루 비산
-      if (spawnParticle && clearance < 0.35 && (hSpd > 0.6 || (ball.id === heldId && hSpd > 0.2))) {
-        const isHeldBall = ball.id === heldId;
-        const sprayCount = isHeldBall
-          ? (ball.radius >= 1.0 ? 3 : 2)
-          : (distP < 26 && Math.random() < 0.6 ? (ball.radius >= 1.0 ? 3 : 2) : 0);
-        if (sprayCount > 0) {
-          const invSpd = hSpd > 1e-3 ? 1 / hSpd : 0;
-          const fwdX = invSpd > 0 ? ball.velocity.x * invSpd : Math.sin(player.yaw);
-          const fwdZ = invSpd > 0 ? ball.velocity.z * invSpd : Math.cos(player.yaw);
-          const normalX = -fwdZ;
-          const normalZ = fwdX;
-          const sizeScale = Math.max(0.8, ball.radius / 0.85);
-          const spraySpread = ball.radius >= 1.0 ? 1.0 + (ball.radius - 1.0) * 0.45 : 1.0;
-          for (let k = 0; k < sprayCount; k++) {
-            const side = (k % 2 === 0 ? 1 : -1) * (0.82 + Math.random() * 0.22);
-            const fanOut = (1.6 + Math.random() * 1.9) * spraySpread;
-            const backKick = (0.32 + Math.random() * 0.42) * Math.min(4.5, hSpd * 0.35);
-            spawnParticle({
-              x: ball.position.x + normalX * ball.radius * 0.85 * side - fwdX * ball.radius * 0.22,
-              y: surfY + 0.08,
-              z: ball.position.z + normalZ * ball.radius * 0.85 * side - fwdZ * ball.radius * 0.22,
-              vx: normalX * fanOut * side - fwdX * backKick + (Math.random() - 0.5) * 0.55,
-              vy: (1.5 + Math.random() * 0.9) * Math.min(1.45, 0.92 + sizeScale * 0.18),
-              vz: normalZ * fanOut * side - fwdZ * backKick + (Math.random() - 0.5) * 0.55,
-              gravity: -8.5,
-              scale: (0.34 + Math.random() * 0.24) * Math.min(1.85, sizeScale * spraySpread * 0.88),
-              maxLife: 0.36 + Math.random() * 0.22,
-              color: PALETTE.snowSun,
-            });
+          if (isHeldBall) {
+            jet.driftX = ball.velocity.x * 0.8;
+            jet.driftZ = ball.velocity.z * 0.8;
           }
+        }
+        const sparks = spawnParticle ? (isOvercharged || isHeldBall ? 4 : (distP < 26 ? 2 : 1)) : 0;
+        for (let k = 0; k < sparks; k++) {
+          const side = Math.random() < 0.5 ? 1 : -1;
+          const fan = (1.0 + Math.random() * 2.2) * side;
+          const tone = Math.random();
+          spawnParticle({
+            x: ball.position.x - fwdZ * ball.radius * 0.7 * side + (Math.random() - 0.5) * ball.radius * 0.5,
+            y: surfY + 0.1,
+            z: ball.position.z + fwdX * ball.radius * 0.7 * side + (Math.random() - 0.5) * ball.radius * 0.5,
+            vx: -fwdZ * fan - fwdX * hSpd * 0.25 + (Math.random() - 0.5) * 0.8,
+            vy: 1.7 + Math.random() * 2.6,
+            vz: fwdX * fan - fwdZ * hSpd * 0.25 + (Math.random() - 0.5) * 0.8,
+            gravity: -5.2,
+            scale: 0.15 + Math.random() * 0.17,
+            maxLife: 0.42 + Math.random() * 0.4,
+            color: tone < 0.5 ? 0xff3a08 : tone < 0.85 ? 0xff6a10 : 0xffa200,
+          });
         }
       }
 
@@ -1326,12 +1216,21 @@ export class SnowballView {
         continue;
       }
       const u = sb.t / sb.dur;
-      sb.sprite.position.x += sb.vx * dt;
+      const damp = Math.exp(-sb.drag * dt);
+      sb.vx *= damp;
+      sb.vz *= damp;
+      sb.sprite.position.x += (sb.vx + sb.driftX) * dt;
       sb.sprite.position.y += sb.vy * dt;
-      sb.sprite.position.z += sb.vz * dt;
-      sb.sprite.scale.setScalar(sb.baseScale * (0.55 + u * 1.45));
-      sb.mat.opacity = sb.peakOpacity * Math.sin(Math.min(1, u) * Math.PI);
+      sb.sprite.position.z += (sb.vz + sb.driftZ) * dt;
+      const puff = sb.baseScale * (0.55 + u * 1.45);
+      const tall = 1 + (sb.stretch - 1) * (1 - u);
+      sb.sprite.scale.set(puff / Math.sqrt(tall), puff * tall, 1);
+      sb.mat.opacity = sb.peakOpacity * (sb.drag > 0
+        ? Math.min(1, u * 7) * Math.pow(1 - u, 1.3)   // 제트: 터지듯 나타나 흩어진다
+        : Math.sin(Math.min(1, u) * Math.PI));
     }
+
+    this._updateScorch(dt);
 
     if (ringBall && ringBall.active && ringBall.state !== SNOWBALL_STATES.EXPLODING) {
       const isHeld = ringBall.id === heldId;
@@ -1339,8 +1238,8 @@ export class SnowballView {
       this.aimRing.position.set(ringBall.position.x, ringBall.position.y - ringBall.radius * 0.82 + 0.06, ringBall.position.z);
       const ringScale = ringBall.radius * (1.15 + 0.35 * ringBall.getHeatRatio());
       this.aimRing.scale.setScalar(ringScale);
-      this.aimRingMat.color.setHex(isHeld ? 0xffd066 : 0xff9238);
-      this.aimRingMat.opacity = isHeld ? 0.56 : 0.38;
+      this.aimRingMat.color.setHex(isHeld ? 0xff7a24 : 0xff9238);
+      this.aimRingMat.opacity = isHeld ? 0.3 : 0.38;
     } else {
       this.aimRing.visible = false;
     }

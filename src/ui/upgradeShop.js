@@ -36,7 +36,7 @@ import {
   getFossilRadarRadius,
   formatCash,
   R_MIN,
-} from '../data/balance.js?v=68';
+} from '../data/balance.js?v=69';
 
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 

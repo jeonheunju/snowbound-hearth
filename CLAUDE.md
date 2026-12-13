@@ -47,6 +47,13 @@ npm start                  # http://localhost:4173
 - 불똥 수치는 `BALANCE.ember`. `ball.emberSource`가 있으면 아직 건드리지 않은 불똥이고, 재점화 화로는 이를 빨아들이지 않는다. 기다리는 불똥은 전체 한도의 1/4까지만, 가까운 화로끼리 나눠 쌓인다(`getEmberWaitingCap`). 이 몫을 늘리면 자동 사출기 연쇄가 막힌다.
 - 망치로 날린 움직이는 최대치 공은 리바운드, 멈춘 최대치 공만 파쇄 타격.
 
+### 열기 구체 겉모습 (v69)
+
+- 컨셉은 "불똥이 눈을 녹여 삼키며 커지는 용암 암석 구체"다. 하얀 눈덩이 질감·눈가루 이펙트로 되돌리지 않는다. 색·거칠기·요철 수치는 `BALANCE.thermalBoulder`.
+- `src/art/magmaRock.js`(순수 JS) 필드 하나에서 지오메트리와 텍스처를 같이 만든다. 그래서 용암 틈과 파인 골짜기가 맞는다. 한쪽만 고치지 않는다.
+- 용암 밝기는 `emissiveIntensity`를 `clampEmissiveIntensity`에 통과시켜 정하고, 셰이더는 색과 맥동만 맡는다.
+- 그을음 궤적(`src/scorchTrail.js`)은 플레이어 주변 약 100m 창의 시각 전용 격자다. 해빙 깊이·면적 정산과 무관하고 저장되지 않는다.
+
 ## 폴더 구조
 
 ```
@@ -54,14 +61,14 @@ index.html, style.css
 src/
   config.js            VERSION
   game.js              GameSimulation + 게임 조립
-  snowChunks.js, snowField.js
+  snowChunks.js, snowField.js, scorchTrail.js
   data/                balance.js, worldColliders.js
   core/                player.js, renderer.js
   entities/            snowball, hammer, hearth, fossilMounds, buriedTreasures,
                        contraptions, environment, thawFoliage, viewmodel
   systems/buildMode.js
   ui/                  topHud, upgradeShop, menu, frameImage
-  audio/sfx.js         art/steampunkMaterials.js
+  audio/sfx.js         art/steampunkMaterials.js, magmaRock.js
 test/                  qa.mjs, balance-sim.mjs
 scripts/               dev-server.mjs, deploy-vercel.sh, pre-push-hook.sh, install-deploy-hook.sh
 assets/                models/hearth_stage2.glb, ui/ui_top_center_hud.png

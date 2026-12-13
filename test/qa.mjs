@@ -81,27 +81,31 @@ import {
   getVisualSnowHeight,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from '../src/data/balance.js?v=68';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=68';
-import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=68';
-import { SparseSnowField } from '../src/snowField.js?v=68';
+  getScorchRadius,
+  getScorchStrength,
+} from '../src/data/balance.js?v=69';
+import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=69';
+import { ScorchTrailField } from '../src/scorchTrail.js?v=69';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=69';
+import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=69';
+import { SparseSnowField } from '../src/snowField.js?v=69';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=68';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=68';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=68';
-import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=68';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=68';
+} from '../src/entities/snowball.js?v=69';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=69';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=69';
+import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=69';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=69';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=68';
-import { GameSimulation } from '../src/game.js?v=68';
+} from '../src/ui/menu.js?v=69';
+import { GameSimulation } from '../src/game.js?v=69';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -138,10 +142,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=68 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=68 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=69 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=69 Consistency');
 {
-  assert(VERSION === '68', `config VERSION === '68' (actual=${VERSION})`);
+  assert(VERSION === '69', `config VERSION === '69' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -194,7 +198,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=6
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=68 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=69 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -1157,7 +1161,7 @@ section('13. v59 Hybrid Currency, Prereq Lock, Fossil Codex & 6-SFX Verification
 // ── 14. v65 화이트아웃 상한·카메라 하한·작은 폭발 하한·화석 도감 ──────────────
 section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Codex Safety');
 {
-  const bal = await import('../src/data/balance.js?v=68');
+  const bal = await import('../src/data/balance.js?v=69');
   const r = BALANCE.render;
 
   assert(bal.clampEmissiveIntensity(9.8) === r.emissiveMax && bal.clampEmissiveIntensity(1.9) === 1.9, '발광 세기 상한 클램프');
@@ -1386,6 +1390,60 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
   // (6) 불똥 포물선 역산: 원하는 거리에 떨어진다
   const l = getEmberLaunch(4, 0.8);
   assert(l.vy > 0 && Math.abs(l.speed * l.flightSec - 4) < 0.4, `불똥 발사 속도 역산 (${l.speed.toFixed(2)}m/s, ${l.flightSec.toFixed(2)}s)`);
+}
+
+// ── v69: 열기 구체(Thermal Core Boulder) 겉모습 & 그을음 궤적 ─────────────────
+section('v69. Thermal Core Boulder Look & Scorch Trail');
+{
+  const V = BALANCE.thermalBoulder;
+  const W = 128;
+  const H = 64;
+  const maps = paintMagmaRockMaps(W, H);
+  const [dr, dg, db] = hexToRgb(V.crustDark);
+  const [lr, lg, lb] = hexToRgb(V.crustLight);
+  const iceRgb = hexToRgb(V.iceFilm);
+  let lava = 0, ice = 0, crust = 0, crustOk = 0, brightest = 0;
+  for (let i = 0; i < W * H * 4; i += 4) {
+    const [r, g, b] = maps.albedo.subarray(i, i + 3);
+    brightest = Math.max(brightest, r, g, b);
+    if (maps.lava[i] > 90) { lava++; continue; }
+    if (maps.rough[i] < 90) { ice++; continue; }
+    if (maps.rough[i] < 220) continue; // 얼음과 껍질의 경계
+    crust++;
+    if (r <= lr + 3 && g <= lg + 5 && b <= lb + 7) crustOk++;
+  }
+  const n = W * H;
+  assert(brightest <= Math.max(...iceRgb) * 1.35, `하얀 눈 질감 없음 (가장 밝은 표면색 ${brightest}/255)`);
+  assert(crust / n > 0.3 && crustOk / crust > 0.98 && dr < lr && dg < lg && db < lb, `검갈색 현무암 껍질이 바탕 (${(crust / n * 100).toFixed(0)}%)`);
+  assert(ice / n > 0.08 && ice / n < 0.35 && lava / n > 0.08 && lava / n < 0.3, `얼음 막 ${(ice / n * 100).toFixed(0)}% / 용암 균열 ${(lava / n * 100).toFixed(0)}%`);
+
+  let min = 9, max = 0, sum = 0;
+  const count = 2000;
+  for (let i = 0; i < count; i++) {
+    const y = 1 - (2 * (i + 0.5)) / count;
+    const r = Math.sqrt(1 - y * y);
+    const k = getBoulderRelief(Math.cos(i * 2.4) * r, y, Math.sin(i * 2.4) * r);
+    min = Math.min(min, k); max = Math.max(max, k); sum += k;
+  }
+  assert(min >= V.reliefMin && max <= V.reliefMax && max - min > 0.15 && Math.abs(sum / count - 1) < 0.03, `울퉁불퉁 지형 ${min.toFixed(2)}~${max.toFixed(2)}, 평균 ${(sum / count).toFixed(3)} (물리 반지름과 일치)`);
+
+  const tr = new ScorchTrailField();
+  tr.recenter(0, 0);
+  const rad = getScorchRadius(1);
+  tr.stampSegment(-5, 0, 5, 0, rad, getScorchStrength(1));
+  assert(tr.sample(0, 0) > 0.95 && tr.sample(3, 0) > 0.95 && tr.sample(0, rad + 0.5) === 0, '궤적: 지나간 선은 까맣게, 폭 밖은 그대로');
+  const rimV = tr.sample(0, rad * 0.85);
+  assert(rimV > 0.02 && rimV < 0.9, `궤적 가장자리는 슬러시 띠로 옅어짐 (${rimV.toFixed(2)})`);
+  tr.recenter(tr.windowM * 0.75, 0);
+  assert(tr.sample(tr.windowM, 0) === 0 && tr.data.every((v) => v === 0), '멀리 이동하면 반대편에 옛 궤적이 되살아나지 않음');
+
+  const a = new SparseSnowField();
+  const before = a.meltedAreaM2;
+  tr.stampSegment(0, 0, 10, 0, 2, 1);
+  assert(a.meltedAreaM2 === before && !fs.readFileSync(path.join(ROOT, 'src/scorchTrail.js'), 'utf8').includes('snowField.js'), '궤적은 시각 전용 (해빙 면적·수당에 영향 없음)');
+
+  const view = fs.readFileSync(path.join(ROOT, 'src/entities/snowball.js'), 'utf8');
+  assert(!view.includes('snowSun') && !view.includes('createPackedSnowballGeometry') && view.includes('spawnSteamJet'), '구름 이펙트: 눈가루 제거, 수증기 제트 사용');
 }
 
 console.log(`\n========================================`);

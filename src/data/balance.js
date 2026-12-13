@@ -40,6 +40,50 @@ export const BALANCE = Object.freeze({
     minCameraClearanceM: 0.35, // v65: 카메라가 눈 표면 위로 항상 유지하는 최소 높이
   },
 
+  // v69: 열기 구체(Thermal Core Boulder) 겉모습 — 검갈색 현무암 껍질 + 용암 균열 + 젖은 슬러시 얼음 막
+  thermalBoulder: {
+    crustDark: 0x1e1714,
+    crustLight: 0x2b211b,
+    crustRoughness: 0.88,
+    iceFilm: 0x4a6278,
+    iceRoughness: 0.22,
+    lavaDeep: 0xff4500,
+    lavaHot: 0xffa200,
+    plateCount: 38,          // 큰 암석 판 수 (판 사이 = 용암 균열)
+    shardCount: 170,         // 판 위에 덧붙은 작은 암석 조각 수
+    plateStep: 0.12,         // 판끼리의 높이 차
+    facetMix: 0.62,          // 0 = 둥근 구, 1 = 완전히 각진 다면체
+    clumpAmp: 0.14,
+    shardStep: 0.055,
+    gritAmp: 0.05,
+    crackValleyWidth: 0.15,
+    crackDepth: 0.10,
+    reliefMin: 0.82,
+    reliefMax: 1.12,
+    lavaWidth: 0.052,
+    charRimWidth: 0.045,     // 벌겋게 달아오른 가장자리가 식어 가는 폭
+    iceThreshold: 0.525,
+    textureWidth: 768,
+    textureHeight: 384,
+    nearDetailM: 14,         // 화면에 크게 보이는 공만 고밀도 메시로 그린다 (거리 - 반지름×배율)
+    nearDetailPerRadius: 6,
+    breatheHz: 0.42,         // 용암이 숨 쉬는 기본 빈도
+    breatheHzPerGlow: 0.5,
+  },
+
+  // v69: 구체가 지나간 그을음 궤적 (시각 전용 — 해빙 깊이·면적 정산에는 영향 없음)
+  scorchTrail: {
+    gridCells: 512,          // 2의 거듭제곱
+    cellM: 0.2,
+    radiusPad: 0.10,
+    radiusRatio: 0.92,       // 구체 반지름 대비 그을음 폭
+    coreRatio: 0.58,         // 이 안쪽은 완전히 그을림
+    strengthBase: 0.82,
+    strengthPerHeat: 0.18,
+    contactGapRatio: 0.25,   // 지면과의 틈이 이 비율보다 작을 때만 자국을 남긴다
+    uploadMinSec: 0.05,
+  },
+
   // v65: 블룸·노출·광원 상한 (다중 발광 중첩 시 화이트아웃 방지)
   render: {
     exposure: 1.08,
@@ -1130,6 +1174,35 @@ export function getExplodeDebrisCount(explodeRadius) {
 }
 
 // ── v65 발광·광원·증기 상한 원본 수식 ───────────────────────────────────────
+
+/** v69: 구체 반지름 -> 그을음 궤적 반폭 (m) */
+export function getScorchRadius(ballRadius) {
+  const c = BALANCE.scorchTrail;
+  return c.radiusPad + ballRadius * c.radiusRatio;
+}
+
+/** v69: 열기 비율 -> 그을음 세기 0~1 */
+export function getScorchStrength(heatRatio) {
+  const c = BALANCE.scorchTrail;
+  return Math.min(1, c.strengthBase + c.strengthPerHeat * Math.max(0, heatRatio));
+}
+
+/** v69: 궤적 중심에서의 상대 거리(0~1) -> 그을음 비율 (안쪽은 1, 가장자리로 갈수록 슬러시 띠) */
+export function getScorchFalloff(u) {
+  return 1 - _smoothstep(BALANCE.scorchTrail.coreRatio, 1, u);
+}
+
+/** v69: 용암 호흡 빈도 (Hz) — 달아오를수록 가쁘게 */
+export function getLavaBreatheHz(glow) {
+  const c = BALANCE.thermalBoulder;
+  return c.breatheHz + c.breatheHzPerGlow * Math.max(0, glow);
+}
+
+/** v69: 고밀도 메시로 그릴 최대 거리 (m) */
+export function getBoulderDetailDistance(ballRadius) {
+  const c = BALANCE.thermalBoulder;
+  return c.nearDetailM + ballRadius * c.nearDetailPerRadius;
+}
 
 export function clampEmissiveIntensity(intensity) {
   return Math.max(0, Math.min(BALANCE.render.emissiveMax, intensity));

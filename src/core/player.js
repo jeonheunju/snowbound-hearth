@@ -13,9 +13,9 @@ import {
   getCameraMinY,
   getHoldLean,
   stepRollMomentum,
-} from '../data/balance.js?v=68';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=68';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=68';
+} from '../data/balance.js?v=69';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=69';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=69';
 
 export function createPlayerState() {
   return {
