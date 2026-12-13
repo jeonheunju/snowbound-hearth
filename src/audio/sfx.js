@@ -40,6 +40,7 @@ export class ProceduralSfxEngine {
     this._rollSizzleGain = null;
     this._rollSizzleFilter = null;
     this._lastTickAt = 0;
+    this._lastCashChimeAt = 0;
   }
 
   unlock() {
@@ -348,6 +349,74 @@ export class ProceduralSfxEngine {
     this._tone('triangle', 659.25, 659.25, 0.26, 0.22, 0.07);
     this._tone('triangle', 783.99, 783.99, 0.3, 0.22, 0.14);
     this._tone('sine', 1046.5, 1046.5, 0.38, 0.2, 0.2);
+  }
+
+  playCoreToss(chargeRatio = 0) {
+    this.init();
+    const r = Math.max(0, Math.min(1, chargeRatio));
+    this._noise(0.14, 0.2, 680 + r * 520, 1450 + r * 700, 1.4);
+    this._tone('triangle', 220 + r * 140, 420 + r * 240, 0.12, 0.16);
+  }
+
+  playCoreSizzle() {
+    this.init();
+    this._noise(0.35, 0.34, 4600, 1300, 1.35);
+    this._tone('sine', 165, 58, 0.18, 0.28);
+    this._noise(0.09, 0.18, 920, 320, 1.1, 0.04);
+  }
+
+  playDigHit(toolTier = 0, isFinal = false) {
+    this.init();
+    if (toolTier >= 3) {
+      // 회전 증기 드릴: 고주파 드릴 진동음
+      this._tone('sawtooth', 320, 480, 0.11, 0.16);
+      this._noise(0.12, 0.22, 2200, 1100, 2.0);
+    } else {
+      // 삽/곡괭이: 묵직한 흙+돌 타격음
+      this._noise(0.1, 0.24, toolTier >= 1 ? 1450 : 880, 220, 1.3);
+      this._tone('triangle', toolTier >= 1 ? 260 : 185, 78, 0.12, 0.28);
+    }
+    if (isFinal) {
+      this._noise(0.14, 0.2, 620, 180, 0.9, 0.05);
+    }
+  }
+
+  playFossilFound(tierIndex = 0) {
+    this.init();
+    const scale = [523.25, 659.25, 783.99, 987.77, 1174.66];
+    const count = Math.min(5, Math.max(3, 3 + Math.floor(tierIndex / 2)));
+    for (let i = 0; i < count; i++) {
+      const hz = scale[i];
+      this._tone('triangle', hz, hz * 1.01, 0.28, 0.22, i * 0.07);
+      this._tone('sine', hz * 0.5, hz * 0.5, 0.3, 0.1, i * 0.07);
+    }
+  }
+
+  playSonarPing(detectedCount = 0) {
+    this.init();
+    this._tone('sine', 135, 55, 0.18, 0.24);
+    this._tone('sine', 880, 1240, 0.28, 0.18, 0.06);
+    if (detectedCount > 0) {
+      this._tone('sine', 1174.66, 1479.98, 0.32, 0.18, 0.15);
+    }
+  }
+
+  playCashChime(amount = 0) {
+    if (amount < 100) return;
+    this.init();
+    const nowMs = performance.now();
+    if (nowMs - this._lastCashChimeAt < 350) return;
+    this._lastCashChimeAt = nowMs;
+    this._tone('sine', 1318.51, 1567.98, 0.12, 0.18);
+    this._tone('sine', 1975.53, 2093.0, 0.16, 0.14, 0.055);
+  }
+
+  playFossilDig(excavated = false) {
+    this.playDigHit(0, excavated);
+  }
+
+  playRadarPing(count = 0) {
+    this.playSonarPing(count);
   }
 
   playMilestone() {

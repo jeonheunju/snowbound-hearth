@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SNOWBOUND HEARTH — Phase 3 Buried Treasures (18 Total) & Autonomous Thermal Roll-Bot (3 Units)
  *
  * - 눈 표면 위로 15~25%만 삐져나와 은은히 반짝이며, 주변 반경 눈이 70% 이상 해빙되면 봉인 해제:
@@ -12,37 +12,23 @@
 import {
   BALANCE,
   getZoneAtPosition,
-  getCoreCrystalReward,
-  getPermanentMeltMultiplier,
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
-} from '../data/balance.js?v=64';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=64';
-import { SNOWBALL_STATES } from './snowball.js?v=64';
-import { getSteampunkMaterials, buildPressureGauge } from '../art/steampunkMaterials.js?v=64';
+} from '../data/balance.js?v=59';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=59';
+import { SNOWBALL_STATES } from './snowball.js?v=59';
+import { getSteampunkMaterials, buildPressureGauge } from '../art/steampunkMaterials.js?v=59';
 
-/** 결정론적 18개 매립 보물 좌표 (고대 코어 10 + 지열 간헐천 5 + Roll-Bot 3 = 18) */
+/** 결정론적 8개 지열/오토마톤 좌표 (지열 간헐천 5 + Thermal Roll-Bot 3 = 8; 고대 코어는 fossilMounds.js 화석 지층으로 대체) */
 export const TREASURE_LAYOUT = Object.freeze([
-  // 1) 얼어붙은 고대 열기 코어 (10개: Zone 1 x3, Zone 2 x4, Zone 3 x3)
-  { id: 'core_z1_1', type: 'ancient_core', x: 14, z: 16 },
-  { id: 'core_z1_2', type: 'ancient_core', x: -30, z: 36 },
-  { id: 'core_z1_3', type: 'ancient_core', x: 46, z: -42 },
-  { id: 'core_z2_1', type: 'ancient_core', x: 96, z: 38 },
-  { id: 'core_z2_2', type: 'ancient_core', x: -116, z: 64 },
-  { id: 'core_z2_3', type: 'ancient_core', x: 34, z: -140 },
-  { id: 'core_z2_4', type: 'ancient_core', x: -82, z: -164 },
-  { id: 'core_z3_1', type: 'ancient_core', x: 248, z: 72 },
-  { id: 'core_z3_2', type: 'ancient_core', x: -214, z: 196 },
-  { id: 'core_z3_3', type: 'ancient_core', x: 96, z: -288 },
-
-  // 2) 얼어붙은 지열 간헐천 (5개: Zone 1 x1, Zone 2 x2, Zone 3 x2)
+  // 1) 얼어붙은 지열 간헐천 (5개: Zone 1 x1, Zone 2 x2, Zone 3 x2)
   { id: 'geyser_z1_1', type: 'geothermal_geyser', x: -18, z: -22 },
   { id: 'geyser_z2_1', type: 'geothermal_geyser', x: 114, z: -56 },
   { id: 'geyser_z2_2', type: 'geothermal_geyser', x: -66, z: 148 },
   { id: 'geyser_z3_1', type: 'geothermal_geyser', x: 266, z: -94 },
   { id: 'geyser_z3_2', type: 'geothermal_geyser', x: -256, z: -148 },
 
-  // 3) 얼어붙은 미니 열기 오토마톤 Thermal Roll-Bot (3대: Zone 1·2·3 각 1대)
+  // 2) 얼어붙은 미니 열기 오토마톤 Thermal Roll-Bot (3대: Zone 1·2·3 각 1대)
   { id: 'rollbot_z1', type: 'roll_bot', x: 24, z: -12 },
   { id: 'rollbot_z2', type: 'roll_bot', x: -128, z: -42 },
   { id: 'rollbot_z3', type: 'roll_bot', x: 274, z: 158 },
@@ -94,22 +80,17 @@ export class BuriedTreasureManager {
   }
 
   getUnlockedCoreCount() {
-    let n = 0;
-    for (let i = 0; i < this.items.length; i++) {
-      if (this.items[i].type === 'ancient_core' && this.items[i].unlocked) n++;
-    }
-    return n;
+    return 0;
   }
 
   getUnlockedCounts() {
-    let cores = 0, geysers = 0, bots = 0;
+    let geysers = 0, bots = 0;
     for (const t of this.items) {
       if (!t.unlocked) continue;
-      if (t.type === 'ancient_core') cores++;
-      else if (t.type === 'geothermal_geyser') geysers++;
+      if (t.type === 'geothermal_geyser') geysers++;
       else if (t.type === 'roll_bot') bots++;
     }
-    return { cores, geysers, bots, total: cores + geysers + bots };
+    return { geysers, bots, total: geysers + bots };
   }
 
   _unlockTreasure(t, sim) {
@@ -123,30 +104,13 @@ export class BuriedTreasureManager {
 
     const initD = getInitialSnowDepthAt(t.homeX, t.homeZ);
     const thawedY = getGroundElevation(t.homeX, t.homeZ) + getTerrainSurfaceOffset(0, initD).lift;
-    if (t.type === 'ancient_core' || t.type === 'geothermal_geyser') {
+    if (t.type === 'geothermal_geyser') {
       t.y = thawedY;
     } else if (t.type === 'roll_bot') {
       t.y = sim.getSnowSurfaceY(t.x, t.z);
     }
 
-    if (t.type === 'ancient_core') {
-      const unlockedCores = this.getUnlockedCoreCount();
-      const reward = getCoreCrystalReward(t.zone, sim.state.upgrades.crystalMagnet || 0);
-      sim.state.stats.unlockedCores = unlockedCores;
-      sim._awardCrystal(reward, { x: t.x, y: t.y + 1.1, z: t.z, isExplosion: true });
-      sim.events.push({
-        type: 'treasure_unlocked',
-        treasureType: 'ancient_core',
-        id: t.id,
-        zone: t.zone,
-        x: t.x,
-        y: t.y + 1.0,
-        z: t.z,
-        crystalReward: reward,
-        unlockedCores,
-        permanentMeltMult: getPermanentMeltMultiplier(unlockedCores),
-      });
-    } else if (t.type === 'geothermal_geyser') {
+    if (t.type === 'geothermal_geyser') {
       sim.state.stats.unlockedGeysers = (sim.state.stats.unlockedGeysers || 0) + 1;
       t.pulseTimer = 0.2;
       sim.events.push({
@@ -514,35 +478,6 @@ function createRollBotMesh(THREE) {
   return { root, wheelGroup, bodyGroup, arms, totalHeight: 1.72 };
 }
 
-function createAncientCoreMesh(THREE) {
-  const root = new THREE.Group();
-  const mats = getSteampunkMaterials(THREE);
-  const crystalMat = new THREE.MeshStandardMaterial({
-    color: 0xffd966,
-    emissive: new THREE.Color(0xff7a12),
-    emissiveIntensity: 3.1,
-    roughness: 0.22,
-    metalness: 0.15,
-  });
-
-  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.90, 0.48, 8), mats.stone);
-  ped.position.y = 0.24;
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.06, 6, 16), mats.castIron);
-  collar.rotation.x = Math.PI * 0.5;
-  collar.position.y = 0.48;
-  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.54, 0), crystalMat);
-  crystal.position.y = 1.28;
-  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.055, 8, 22), mats.agedBrass);
-  ring1.position.y = 1.28;
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.048, 8, 18), mats.copper);
-  ring2.position.y = 1.28;
-  ring2.rotation.x = Math.PI * 0.5;
-
-  root.add(ped, collar, crystal, ring1, ring2);
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return { root, crystal, ring1, ring2, crystalMat, totalHeight: 1.94 };
-}
-
 function createGeyserMesh(THREE) {
   const root = new THREE.Group();
   const mats = getSteampunkMaterials(THREE);
@@ -589,8 +524,7 @@ export class BuriedTreasureView {
     for (const item of sim.treasures.items) {
       const holder = new THREE.Group();
       let parts;
-      if (item.type === 'ancient_core') parts = createAncientCoreMesh(THREE);
-      else if (item.type === 'geothermal_geyser') parts = createGeyserMesh(THREE);
+      if (item.type === 'geothermal_geyser') parts = createGeyserMesh(THREE);
       else parts = createRollBotMesh(THREE);
 
       holder.add(parts.root);
@@ -602,7 +536,7 @@ export class BuriedTreasureView {
       holder.add(iceShell);
 
       // 눈 위로 15~25% 삐져나온 부분을 은은히 반짝이게 하는 비콘 스프라이트
-      const shimmerColor = item.type === 'ancient_core' ? 0xffcb52 : item.type === 'geothermal_geyser' ? 0x7ef2ff : 0xff9a44;
+      const shimmerColor = item.type === 'geothermal_geyser' ? 0x7ef2ff : 0xff9a44;
       const shimmerMat = new THREE.SpriteMaterial({
         map: this.shimmerTex,
         color: shimmerColor,
@@ -662,20 +596,7 @@ export class BuriedTreasureView {
       // 해동 완료! (지면 음각 오프셋에 정확히 안착)
       iceShell.visible = false;
 
-      if (item.type === 'ancient_core') {
-        const initD = getInitialSnowDepthAt(item.homeX, item.homeZ);
-        const thawedY = getGroundElevation(item.homeX, item.homeZ) + getTerrainSurfaceOffset(0, initD).lift;
-        holder.position.set(item.homeX, thawedY, item.homeZ);
-        parts.crystal.rotation.y = elapsedSec * 1.8 + item.index;
-        parts.crystal.position.y = 1.28 + Math.sin(elapsedSec * 2.8 + item.index) * 0.1;
-        parts.ring1.rotation.x = elapsedSec * 1.3;
-        parts.ring1.rotation.y = elapsedSec * 0.9;
-        parts.ring2.rotation.z = -elapsedSec * 1.6;
-        parts.crystalMat.emissiveIntensity = 2.6 + 0.5 * Math.sin(elapsedSec * 5.2);
-        shimmer.visible = true;
-        shimmerMat.opacity = 0.35;
-        shimmer.scale.setScalar(1.6);
-      } else if (item.type === 'geothermal_geyser') {
+      if (item.type === 'geothermal_geyser') {
         const initD = getInitialSnowDepthAt(item.homeX, item.homeZ);
         const thawedY = getGroundElevation(item.homeX, item.homeZ) + getTerrainSurfaceOffset(0, initD).lift;
         holder.position.set(item.homeX, thawedY, item.homeZ);

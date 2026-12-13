@@ -7,7 +7,10 @@
 import {
   UPGRADE_TABS,
   UPGRADE_DEFS,
+  FOSSIL_TIERS,
   getUpgradeCostById,
+  getUpgradeCurrency,
+  isUpgradePrereqMet,
   getHammerLaunchSpeed,
   getHammerReboundMultiplier,
   getSnowballExplodeRadius,
@@ -26,9 +29,11 @@ import {
   getMaxDispenserCount,
   getWalkSpeed,
   getSprintMultiplier,
-  getCrystalUpgradeMultiplier,
+  getPayoutRateMult,
+  getFossilRadarRadius,
+  formatCash,
   R_MIN,
-} from '../data/balance.js?v=64';
+} from '../data/balance.js?v=59';
 
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
@@ -47,7 +52,10 @@ const ICON_SVG = {
   dispenser: `<svg viewBox="0 0 36 36"><polygon points="8,7 22,7 19,15 11,15" fill="#d9a148"/><rect x="6" y="14" width="18" height="14" rx="2.5" fill="#6b7b8f"/><rect x="23" y="17" width="9" height="8" rx="1.5" fill="#39424e"/><circle cx="31.5" cy="21" r="2.2" fill="#ffba42"/></svg>`,
   boots: `<svg viewBox="0 0 36 36"><path d="M10,7 h9 v14 l9,3 v5 H9 V7 Z" fill="#6e4b30" stroke="#e0aa4e" stroke-width="1.8" stroke-linejoin="round"/><line x1="9" y1="29" x2="29" y2="29" stroke="#ff9824" stroke-width="2.5"/></svg>`,
   ski_dash: `<svg viewBox="0 0 36 36"><path d="M4,26 L26,26 Q31,26 33,21" fill="none" stroke="#ff9824" stroke-width="3.2" stroke-linecap="round"/><path d="M6,18 L24,18 M10,12 L22,12" stroke="#9be4ff" stroke-width="2.4" stroke-linecap="round"/></svg>`,
-  crystal_mult: `<svg viewBox="0 0 36 36"><polygon points="18,3 29,13 24,32 12,32 7,13" fill="#ffd262" stroke="#7a3e0e" stroke-width="1.8"/><polygon points="18,3 23,14 18,30 13,14" fill="rgba(255,255,255,0.48)"/></svg>`,
+  cash_mult: `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="12" fill="#c9933b" stroke="#3a2109" stroke-width="2"/><text x="18" y="23" text-anchor="middle" font-size="16" font-weight="900" fill="#2b1706" font-family="sans-serif">$</text></svg>`,
+  radar: `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="12" fill="none" stroke="#ffaa38" stroke-width="2"/><circle cx="18" cy="18" r="6.5" fill="none" stroke="#ffd878" stroke-width="1.6" stroke-dasharray="3 2"/><circle cx="18" cy="18" r="2.6" fill="#ff7a1a"/></svg>`,
+  core_throw: `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="7.5" fill="#ff6a14" stroke="#fff09c" stroke-width="2"/><path d="M7,27 Q14,18 27,10" fill="none" stroke="#ffd258" stroke-width="2.2" stroke-dasharray="3 2"/></svg>`,
+  shovel: `<svg viewBox="0 0 36 36"><line x1="11" y1="25" x2="23" y2="13" stroke="#8b5a34" stroke-width="3.2" stroke-linecap="round"/><polygon points="21,11 29,7 25,15" fill="#8fa0b5" stroke="#222" stroke-width="1.4"/></svg>`,
   overdrive: `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="13" fill="none" stroke="#ffd258" stroke-width="2.2"/><circle cx="18" cy="18" r="7.5" fill="#ff8418"/><polygon points="19,8 13,19 18,19 16,28 24,16 19,16" fill="#fffbe0"/></svg>`,
 };
 
@@ -58,6 +66,16 @@ function formatUpgradeStatDelta(id, lvl, maxLvl) {
   const pair = (a, b) => (isMax ? `${a} (MAX)` : `${a} → ${b}`);
 
   switch (id) {
+    case 'unlockThermalHammer':
+      return lvl === 0 ? `미해금 → 스윙·리바운드·폭발` : `열기 망치 장착 완료 (MAX)`;
+    case 'fossilRadar':
+      return pair(`반경 ${getFossilRadarRadius(lvl, R_MIN, 0).toFixed(0)}m`, `${getFossilRadarRadius(next, R_MIN, 0).toFixed(0)}m`);
+    case 'thermalCoreThrow':
+      return pair(`최대 ${getCoreThrowVelocity(1, lvl).toFixed(1)}m/s`, `${getCoreThrowVelocity(1, next).toFixed(1)}m/s`);
+    case 'excavationTool': {
+      const toolName = (l) => (l === 0 ? '삽' : l <= 2 ? '곡괭이' : '증기 드릴');
+      return pair(`${toolName(lvl)} (+${lvl * 18}%)`, `${toolName(next)} (+${next * 18}%)`);
+    }
     case 'hammerPower':
       return pair(
         `${getHammerLaunchSpeed(R_MIN, lvl, false).toFixed(1)}m/s · ${getHammerReboundMultiplier(lvl).toFixed(2)}×`,
@@ -116,8 +134,8 @@ function formatUpgradeStatDelta(id, lvl, maxLvl) {
       return lvl === 0
         ? `[Shift] 해금 → ${getSprintMultiplier(1).toFixed(2)}× + 해빙`
         : pair(`${getSprintMultiplier(lvl).toFixed(2)}× 해빙`, `${getSprintMultiplier(next).toFixed(2)}×`);
-    case 'crystalMagnet':
-      return pair(`결정 ${getCrystalUpgradeMultiplier(lvl).toFixed(2)}×`, `${getCrystalUpgradeMultiplier(next).toFixed(2)}×`);
+    case 'payoutMagnet':
+      return pair(`수당 ${getPayoutRateMult(lvl).toFixed(2)}×`, `${getPayoutRateMult(next).toFixed(2)}×`);
     case 'remoteOverdrive':
       return lvl === 0 ? `[G] 해금 → 전역 5초 폭주 (30s)` : `[G] 전역 오버드라이브 (MAX)`;
     default:
@@ -135,8 +153,10 @@ export class UpgradeShopUI {
     this.modal = document.getElementById('upgrade-shop-modal');
     this.tabBar = document.getElementById('shop-tabs');
     this.grid = document.getElementById('shop-grid');
-    this.elCrystal = document.getElementById('shop-crystal-val');
-    this.elCores = document.getElementById('shop-core-val');
+    this.codexBar = document.getElementById('shop-fossil-codex');
+    this.elCash = document.getElementById('shop-cash-val');
+    this.elFossil = document.getElementById('shop-fossil-val');
+    this.elFossilCount = document.getElementById('shop-fossil-count');
     this.btnClose = document.getElementById('shop-close-btn');
 
     this._renderTabs();
@@ -197,21 +217,26 @@ export class UpgradeShopUI {
   render() {
     if (!this.isOpen || !this.grid) return;
 
-    const crystals = this.sim.state.resources.steamCrystal || 0;
+    const cash = this.sim.state.resources.cash || 0;
+    const fossils = this.sim.state.resources.fossils || 0;
     const upgrades = this.sim.state.upgrades;
-    const unlockedCores = this.sim.treasures?.getUnlockedCoreCount() || 0;
+    const excavatedCount = this.sim.fossils?.getExcavatedCount() || 0;
 
-    if (this.elCrystal) this.elCrystal.textContent = INT_FMT.format(Math.floor(crystals));
-    if (this.elCores) this.elCores.textContent = `${unlockedCores}/10 (+${unlockedCores * 8}%)`;
+    if (this.elCash) this.elCash.textContent = formatCash(cash);
+    if (this.elFossil) this.elFossil.textContent = INT_FMT.format(Math.floor(fossils));
+    if (this.elFossilCount) this.elFossilCount.textContent = `${excavatedCount}`;
 
     if (this.tabBar) {
       this.tabBar.querySelectorAll('.shop-tab-btn').forEach((btn) => {
         const isAct = btn.dataset.tab === this.activeTab;
         btn.classList.toggle('is-active', isAct);
-        // 탭 내 구매 가능한 항목이 있으면 은은한 알림 점 표시
-        const hasAffordable = UPGRADE_DEFS.some(
-          (u) => u.tab === btn.dataset.tab && (upgrades[u.id] || 0) < u.maxLevel && crystals + 1e-6 >= getUpgradeCostById(u.id, upgrades[u.id] || 0)
-        );
+        const hasAffordable = UPGRADE_DEFS.some((u) => {
+          const lvl = upgrades[u.id] || 0;
+          if (u.tab !== btn.dataset.tab || lvl >= u.maxLevel) return false;
+          if (!isUpgradePrereqMet(u, upgrades)) return false;
+          const bal = getUpgradeCurrency(u, lvl) === 'fossils' ? fossils : cash;
+          return bal + 1e-6 >= getUpgradeCostById(u.id, lvl);
+        });
         btn.classList.toggle('has-ready', hasAffordable);
       });
     }
@@ -221,13 +246,22 @@ export class UpgradeShopUI {
       .map((u) => {
         const lvl = upgrades[u.id] || 0;
         const isMax = lvl >= u.maxLevel;
+        const prereqMet = isUpgradePrereqMet(u, upgrades);
         const cost = getUpgradeCostById(u.id, lvl);
-        const canBuy = !isMax && crystals + 1e-6 >= cost;
+        const isFossil = getUpgradeCurrency(u, lvl) === 'fossils';
+        const bal = isFossil ? fossils : cash;
+        const canBuy = prereqMet && !isMax && bal + 1e-6 >= cost;
         const statText = formatUpgradeStatDelta(u.id, lvl, u.maxLevel);
-        const iconHtml = ICON_SVG[u.icon] || ICON_SVG.crystal_mult;
+        const iconHtml = ICON_SVG[u.icon] || ICON_SVG.cash_mult;
+        const btnClass = isMax ? '' : !prereqMet ? 'is-prereq-locked' : isFossil ? 'is-fossil-btn' : 'is-cash-btn';
+        const costHtml = !prereqMet
+          ? `<span>🔒 열기 망치 해금 필요</span>`
+          : isFossil
+            ? `<span>🦴</span><span>${INT_FMT.format(cost)}</span>`
+            : `<span class="slot-cash">$</span><span>${INT_FMT.format(cost)}</span>`;
 
         return `
-          <div class="shop-card ${isMax ? 'is-max' : ''} ${canBuy ? 'is-ready' : ''}">
+          <div class="shop-card ${isMax ? 'is-max' : ''} ${canBuy ? 'is-ready' : ''} ${!prereqMet ? 'is-locked' : ''}">
             <div class="shop-card-top">
               <div class="shop-icon-wrap">${iconHtml}</div>
               <div class="shop-card-meta">
@@ -236,12 +270,27 @@ export class UpgradeShopUI {
               </div>
             </div>
             <div class="shop-card-stat">${statText}</div>
-            <button type="button" class="shop-buy-btn" data-upgrade-id="${u.id}" ${!canBuy ? 'disabled' : ''}>
-              ${isMax ? 'MAX' : `<span class="slot-gem"></span><span>${INT_FMT.format(cost)}</span>`}
+            <button type="button" class="shop-buy-btn ${btnClass}" data-upgrade-id="${u.id}" ${!canBuy ? 'disabled' : ''}>
+              ${isMax ? 'MAX' : costHtml}
             </button>
           </div>
         `;
       })
       .join('');
+
+    if (this.codexBar) {
+      const codex = this.sim.state.fossilCodex || {};
+      let speciesFound = 0;
+      let totalFound = 0;
+      const badges = FOSSIL_TIERS.map((t) => {
+        const cnt = codex[t.id] || 0;
+        if (cnt > 0) {
+          speciesFound++;
+          totalFound += cnt;
+        }
+        return `<span class="codex-badge ${cnt > 0 ? 'is-found' : 'is-unknown'}" title="${cnt > 0 ? t.name : '미발견 화석'}">${cnt > 0 ? `🦴 ${t.name} ×${cnt}` : '🦴 ???'}</span>`;
+      }).join('');
+      this.codexBar.innerHTML = `<div class="codex-summary">화석 도감 <b>${speciesFound}/${FOSSIL_TIERS.length}종 · 총 ${totalFound}점</b></div><div class="codex-list">${badges}</div>`;
+    }
   }
 }

@@ -433,17 +433,25 @@ body {
   color: #c2ccd6;
 }
 
-/* 우상단 주재화 HUD: 상단 롤러 카운터와 통일된 주철 프레임 + 황동 테두리 + 리벳 + 웜아이보리(#FFF5DF) 숫자 */
-.crystal-hud {
+/* 우상단 이중 재화 HUD: 상단 롤러 카운터와 통일된 주철 프레임 + 황동 테두리 + 리벳 + 웜아이보리(#FFF5DF) 숫자 */
+.currency-hud {
   position: fixed;
   top: 12px;
   right: 16px;
   z-index: 14;
   pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.crystal-hud {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 18px 8px 14px;
+  padding: 7px 16px 7px 13px;
   background:
     radial-gradient(circle at 6px 6px, #4d3514 0 1.6px, #e3bc74 1.7px 2.6px, transparent 2.9px),
     radial-gradient(circle at calc(100% - 6px) 6px, #4d3514 0 1.6px, #e3bc74 1.7px 2.6px, transparent 2.9px),
@@ -457,6 +465,37 @@ body {
     inset 0 -2px 4px rgba(0, 0, 0, 0.72),
     0 4px 14px rgba(0, 0, 0, 0.58);
   font-variant-numeric: tabular-nums;
+}
+
+.core-charge-bar {
+  width: 64px;
+  height: 5px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: rgba(15, 18, 24, 0.72);
+  border: 1px solid rgba(255, 186, 84, 0.55);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
+.core-charge-bar.is-active {
+  opacity: 1;
+}
+
+.core-charge-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #ff7a1a, #ffd66b);
+}
+
+.slot-cash {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  color: #f3c46b;
+  margin-right: 2px;
 }
 
 .crystal-icon {
@@ -1283,4 +1322,75 @@ body {
   font-weight: 700;
   color: #8ee6b0;
   font-variant-numeric: tabular-nums;
+}
+
+.shop-card.is-locked {
+  opacity: 0.72;
+  border-color: rgba(140, 110, 80, 0.35);
+}
+
+.shop-buy-btn.is-cash-btn:not(:disabled) {
+  background: linear-gradient(180deg, #4b8f5c, #2f6640);
+  border-color: #c8a252;
+  color: #fff8e4;
+}
+
+.shop-buy-btn.is-fossil-btn:not(:disabled) {
+  background: linear-gradient(180deg, #d6963e, #9a601b);
+  border-color: #f3d79e;
+  color: #1f1104;
+}
+
+.shop-buy-btn.is-prereq-locked {
+  font-size: 0.74rem;
+  color: #d6a47a;
+  background: rgba(38, 28, 22, 0.9);
+}
+
+.shop-fossil-codex {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(18, 16, 15, 0.78);
+  border: 1.5px solid rgba(184, 137, 68, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.codex-summary {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #e8d8bc;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.codex-summary b {
+  color: #ffd57a;
+}
+
+.codex-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.codex-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border: 1px solid rgba(184, 137, 68, 0.35);
+}
+
+.codex-badge.is-found {
+  background: rgba(184, 137, 68, 0.2);
+  color: #fff2d6;
+}
+
+.codex-badge.is-unknown {
+  background: rgba(24, 24, 26, 0.65);
+  color: #7c766d;
 }

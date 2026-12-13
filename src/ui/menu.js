@@ -9,10 +9,17 @@ const SETTINGS_KEY = 'snowbound_hearth_settings_v1';
 const ONBOARDING_KEY = 'snowbound_hearth_onboarding_v1';
 
 export const ONBOARDING_STEPS = Object.freeze([
-  { id: 'summon', key: 'F', label: '생성' },
-  { id: 'strike', key: 'LMB', label: '굴리기·타격' },
-  { id: 'slam', key: 'RMB', label: '폭발' },
-  { id: 'shop', key: 'Tab', label: '강화' },
+  { id: 'summon', key: 'F', label: '열탄 던지기(홀드=멀리)' },
+  { id: 'strike', key: 'LMB 홀드', label: '굴리기' },
+  { id: 'dig', key: '흙무덤', label: '삽질' },
+  { id: 'shop', key: 'Tab', label: '망치 해금' },
+]);
+
+export const ONBOARDING_STEPS_HAMMER = Object.freeze([
+  { id: 'strike', key: 'LMB', label: '망치 타격' },
+  { id: 'slam', key: 'RMB', label: '폭발·탐지' },
+  { id: 'radar', key: 'V', label: '음파 핑' },
+  { id: 'build', key: '1~4', label: '장치 설치' },
 ]);
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -115,6 +122,7 @@ export class GameMenuUI {
 
     this.settings = loadUserSettings();
     this.onboarding = new OnboardingTracker();
+    this.hammerUnlocked = (sim?.state?.upgrades?.unlockThermalHammer || 0) >= 1;
     this.isOpen = false;
     this._resetArmed = false;
 
@@ -224,15 +232,27 @@ export class GameMenuUI {
     this.elSaveStatus.textContent = `${prefix} ${hh}:${mm}:${ss}`;
   }
 
+  setHammerUnlocked(unlocked) {
+    const next = Boolean(unlocked);
+    if (this.hammerUnlocked === next) return;
+    this.hammerUnlocked = next;
+    this._renderOnboarding();
+  }
+
+  _getActiveSteps() {
+    return this.hammerUnlocked ? ONBOARDING_STEPS_HAMMER : ONBOARDING_STEPS;
+  }
+
   _renderOnboarding() {
     if (!this.hintsRoot) return;
-    if (this.onboarding.isAllDone()) {
+    const steps = this._getActiveSteps();
+    if (steps.every((s) => this.onboarding.isDone(s.id))) {
       this.hintsRoot.innerHTML = '';
       this.hintsRoot.style.display = 'none';
       return;
     }
     this.hintsRoot.style.display = 'flex';
-    this.hintsRoot.innerHTML = ONBOARDING_STEPS.map((s) => {
+    this.hintsRoot.innerHTML = steps.map((s) => {
       const done = this.onboarding.isDone(s.id);
       return `<div class="hint-chip ${done ? 'is-done' : ''}" data-hint="${s.id}"><kbd>${s.key}</kbd><span>${s.label}</span></div>`;
     }).join('');
@@ -240,13 +260,14 @@ export class GameMenuUI {
 
   completeOnboarding(stepId) {
     const normalized = stepId === 'roll' ? 'strike' : stepId;
-    if (!ONBOARDING_STEPS.some((s) => s.id === normalized)) return;
+    const steps = this._getActiveSteps();
+    if (!steps.some((s) => s.id === normalized)) return;
     if (!this.onboarding.markDone(normalized)) return;
     const chip = this.hintsRoot?.querySelector(`.hint-chip[data-hint="${normalized}"]`);
     if (chip) {
       chip.classList.add('is-done');
       setTimeout(() => {
-        if (this.onboarding.isAllDone() && this.hintsRoot) {
+        if (this._getActiveSteps().every((s) => this.onboarding.isDone(s.id)) && this.hintsRoot) {
           this.hintsRoot.style.display = 'none';
         }
       }, 420);

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SNOWBOUND HEARTH — 10,000,000 m² 희소 청크 설원 스트리밍 + 4단계 해빙 지면 셰이더
  *
  * - 보존된 Sparse Chunk 엔진(0~80m NEAR 1m, 80~200m MID 4m, 치마 skirt, dirtyChunks 점진 리빌드) 100% 유지
@@ -11,8 +11,8 @@
  */
 
 import * as THREE from 'three';
-import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=64';
-import { getGroundElevation } from './config.js?v=64';
+import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=59';
+import { getGroundElevation } from './config.js?v=59';
 
 const NEAR = 0;
 const MID = 1;

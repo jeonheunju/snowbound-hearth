@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SNOWBOUND HEARTH — Phase 1 Thermal Snowball System (Object Pool + Physics + Three.js View)
  *
  * - Headless Node.js QA(test/qa.mjs)와 브라우저 Three.js(src/game.js) 양쪽에서 동작하도록
@@ -12,10 +12,12 @@ import {
   getSnowballMaxActive,
   getSnowballMaxHeat,
   getSnowballMaxRadius,
-} from '../data/balance.js?v=64';
-import { PALETTE } from '../config.js?v=64';
+} from '../data/balance.js?v=59';
+import { PALETTE } from '../config.js?v=59';
 
 export const SNOWBALL_STATES = Object.freeze({
+  CORE_THROWN: 'CORE_THROWN',
+  CORE_FORMING: 'CORE_FORMING',
   HELD_ROLLING: 'HELD_ROLLING',
   FREE_ROLLING: 'FREE_ROLLING',
   AIRBORNE: 'AIRBORNE',
@@ -213,6 +215,11 @@ export class ThermalSnowball {
     this.collectorId = opts.collectorId ?? null;
     this.reheatTimer = Math.max(0, Number(opts.reheatTimer) || 0);
     this.fromCourse = Boolean(opts.fromCourse);
+    this.formTimer = Math.max(0, Number(opts.formTimer) || 0);
+    this.formStartRadius = Number(opts.formStartRadius) || BALANCE.thermalCore.coreRadiusM;
+    this.formTargetRadius = Number(opts.formTargetRadius) || R_MIN;
+    this.formCarryVx = Number(opts.formCarryVx) || 0;
+    this.formCarryVz = Number(opts.formCarryVz) || 0;
     return this;
   }
 
@@ -232,6 +239,9 @@ export class ThermalSnowball {
     this.collectorId = null;
     this.reheatTimer = 0;
     this.fromCourse = false;
+    this.formTimer = 0;
+    this.formCarryVx = 0;
+    this.formCarryVz = 0;
   }
 
   isOvercharged() {
@@ -737,6 +747,14 @@ export class SnowballView {
     this.steamPuffTex = createSteamPuffTexture(THREE);
 
     this.sphereGeom = createPackedSnowballGeometry(THREE);
+    this.coreGeom = new THREE.IcosahedronGeometry(1.0, 1);
+    this.coreBaseMat = new THREE.MeshStandardMaterial({
+      color: 0xffb347,
+      emissive: new THREE.Color(0xff5e14),
+      emissiveIntensity: 4.2,
+      roughness: 0.35,
+      metalness: 0.65,
+    });
     this.ringGeom = new THREE.RingGeometry(0.84, 1.0, 32);
     this.shadowGeom = new THREE.PlaneGeometry(2.35, 2.35);
 
@@ -745,7 +763,7 @@ export class SnowballView {
     this.colWhiteHot = new THREE.Color(0xfff2a6);
     this._tmpCol = new THREE.Color();
 
-    // 최대 40슬롯 PBR 용암 눈덩이 + 바닥 접촉 그림자 사전 할당
+    // 최대 40슬롯 PBR 용암 눈덩이 + 열탄 코어 + 바닥 접촉 그림자 사전 할당
     const cap = BALANCE.snowball.maxActiveBallsCap;
     this.meshSlots = [];
     for (let i = 0; i < cap; i++) {
@@ -766,6 +784,10 @@ export class SnowballView {
       mesh.receiveShadow = true;
       mesh.visible = false;
 
+      const coreMesh = new THREE.Mesh(this.coreGeom, this.coreBaseMat);
+      coreMesh.castShadow = true;
+      coreMesh.visible = false;
+
       const shadowMat = new THREE.MeshBasicMaterial({
         map: this.contactShadowTex,
         transparent: true,
@@ -776,8 +798,8 @@ export class SnowballView {
       contactShadow.rotation.x = -Math.PI * 0.5;
       contactShadow.visible = false;
 
-      this.scene.add(mesh, contactShadow);
-      this.meshSlots.push({ mesh, mat, contactShadow, shadowMat });
+      this.scene.add(mesh, coreMesh, contactShadow);
+      this.meshSlots.push({ mesh, coreMesh, mat, contactShadow, shadowMat });
     }
 
     // 대형 활성 구체 주변 하얀 설원을 주황빛으로 물들이는 동적 웜라이트 풀 (3개 상시 활성 -> 셰이더 재컴파일 0회)
@@ -937,10 +959,50 @@ export class SnowballView {
       const view = this.meshSlots[i];
       if (!ball.active || ball.state === SNOWBALL_STATES.REHEATING) {
         view.mesh.visible = false;
+        view.coreMesh.visible = false;
         view.contactShadow.visible = false;
         continue;
       }
 
+      if (ball.state === SNOWBALL_STATES.CORE_THROWN) {
+        view.mesh.visible = false;
+        view.coreMesh.visible = true;
+        view.coreMesh.position.copy(ball.position);
+        view.coreMesh.rotation.set(elapsedSec * 9.0 + i, elapsedSec * 12.0, elapsedSec * 6.0);
+        view.coreMesh.scale.setScalar(ball.radius);
+
+        const surfYCore = this.game.getSnowSurfaceY(ball.position.x, ball.position.z);
+        const clrCore = Math.max(0, ball.position.y - ball.radius - surfYCore);
+        const sfCore = Math.max(0, 1 - clrCore / 4.5);
+        if (sfCore > 0.05) {
+          view.contactShadow.visible = true;
+          view.contactShadow.position.set(ball.position.x, surfYCore + 0.04, ball.position.z);
+          view.contactShadow.scale.setScalar(ball.radius * 1.4);
+          view.shadowMat.opacity = 0.45 * sfCore;
+        } else {
+          view.contactShadow.visible = false;
+        }
+
+        if (spawnParticle && Math.random() < 0.72) {
+          spawnParticle({
+            x: ball.position.x + (Math.random() - 0.5) * 0.12,
+            y: ball.position.y + (Math.random() - 0.5) * 0.12,
+            z: ball.position.z + (Math.random() - 0.5) * 0.12,
+            vx: -ball.velocity.x * 0.1 + (Math.random() - 0.5) * 0.9,
+            vy: 0.6 + Math.random() * 1.1,
+            vz: -ball.velocity.z * 0.1 + (Math.random() - 0.5) * 0.9,
+            gravity: -2.2,
+            scale: 0.24 + Math.random() * 0.16,
+            maxLife: 0.34,
+            color: 0xff7a1a,
+          });
+        }
+
+        lightCandidates.push({ ball, score: 4.0, isOvercharged: false, glow: 1.15 });
+        continue;
+      }
+
+      view.coreMesh.visible = false;
       view.mesh.visible = true;
       const allowShadow = shadowCount < 10 && (ball.generation === 0 || ball.radius >= 0.7);
       view.mesh.castShadow = allowShadow;

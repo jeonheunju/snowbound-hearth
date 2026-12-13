@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SNOWBOUND HEARTH — Restored c2b325c Central Hearth (GLB Stone Firepit + GLSL Stylized Roaring Flame + Warm Glow)
  *
  * [c2b325c 초기 중앙 화로 시각 복원 — 기능은 신규 '열기 눈덩이 소환 거점([E])'으로 유지]
@@ -8,8 +8,8 @@
  * - 따뜻한 주황 웜라이트(PointLight #ff6b1a) + 화로 열기 충전 영역 링(4.0m)
  */
 
-import { BALANCE } from '../data/balance.js?v=64';
-import { PALETTE, VERSION, WORLD, getGroundElevation } from '../config.js?v=64';
+import { BALANCE } from '../data/balance.js?v=59';
+import { PALETTE, VERSION, WORLD, getGroundElevation } from '../config.js?v=59';
 
 export function isNearHearth(x, z, range = BALANCE.hearth.summonRangeM) {
   return Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) <= range;

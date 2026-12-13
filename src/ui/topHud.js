@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 보존 모듈 + 신규 증기 결정 HUD 컨트롤러:
  * - 상단 중앙 기계식 롤러 카운터: 10,000,000 m² 차감식 카운트다운(72%) + 볼트 고정 황동 명판 백분율 소수 5자리(28%), 하단 게이지 바 0%
  * - 우측 상단 증기 결정(Steam Crystal): 깔끔한 아이콘 + tabular-nums 숫자 (텍스트 라벨 최소화)
@@ -17,14 +17,15 @@ import {
   isContraptionUnlocked,
   getOverchargeDurationSec,
   getOverchargeMeltMultiplier,
-  getOverchargeCrystalMultiplier,
-} from '../data/balance.js?v=64';
-import { loadUiFrames } from './frameImage.js?v=64';
+  getOverchargeCashMultiplier,
+  formatCash,
+} from '../data/balance.js?v=59';
+import { loadUiFrames } from './frameImage.js?v=59';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
-const POPUP_CRYSTAL_SVG = `<svg viewBox="0 0 28 28" aria-hidden="true"><polygon points="14,2 23,10 19,25 9,25 5,10" fill="#ffd262" stroke="#4c260a" stroke-width="1.6" /><polygon points="14,2 18,11 14,24 10,11" fill="rgba(255,255,255,0.5)" /></svg>`;
+const POPUP_CASH_SVG = `<svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="11" fill="#c9933b" stroke="#3a2109" stroke-width="1.8" /><text x="14" y="18.5" text-anchor="middle" font-size="13.5" font-weight="800" fill="#2b1706" font-family="sans-serif">$</text></svg>`;
 
 export class TopHud {
   constructor() {
@@ -32,6 +33,8 @@ export class TopHud {
     this.rollerDrum = document.querySelector('.roller-drum');
     this.bottomPopupLayer = document.getElementById('bottom-crystal-popup-layer');
     this.elCrosshairDot = document.getElementById('crosshair-dot');
+    this.elCoreChargeBar = document.getElementById('core-charge-bar');
+    this.elCoreChargeFill = document.getElementById('core-charge-fill');
     this.elCrosshairPrompt = document.getElementById('crosshair-prompt');
     this.elCrosshairFeedback = document.getElementById('crosshair-feedback');
     this.elComboBanner = document.getElementById('combo-banner');
@@ -123,8 +126,8 @@ export class TopHud {
     this.noticeTimeout = setTimeout(() => this.root.classList.remove('is-notice'), NOTICE_MS);
   }
 
-  /** 대량 폭발 시 화면 중앙 하단에 "+NNN" 경쾌한 팝업 표시 (최대 3개 동시 유지) */
-  spawnBottomCrystalPopup(amount) {
+  /** 대량 폭발 시 화면 중앙 하단에 "+$NNN" 경쾌한 팝업 표시 (최대 3개 동시 유지) */
+  spawnBottomCashPopup(amount) {
     if (!this.bottomPopupLayer) return;
     while (this.bottomPopupLayer.children.length >= 3) {
       this.bottomPopupLayer.firstElementChild?.remove();
@@ -132,7 +135,7 @@ export class TopHud {
     const rounded = Math.max(1, Math.round(amount || 0));
     const pop = document.createElement('div');
     pop.className = 'bottom-crystal-popup';
-    pop.innerHTML = `${POPUP_CRYSTAL_SVG}<span>+${INT_FMT.format(rounded)}</span>`;
+    pop.innerHTML = `${POPUP_CASH_SVG}<span>+${formatCash(rounded)}</span>`;
     this.bottomPopupLayer.appendChild(pop);
     setTimeout(() => pop.remove(), 1180);
   }
@@ -143,16 +146,16 @@ export class TopHud {
     overcharged = false,
     overchargeSec = getOverchargeDurationSec(0),
     meltMult = getOverchargeMeltMultiplier(true, 0),
-    crystalMult = getOverchargeCrystalMultiplier(true, 0)
+    cashMult = getOverchargeCashMultiplier(true, 0)
   ) {
     if (!this.elComboBanner) return;
     const el = this.elComboBanner;
     el.className = 'combo-banner';
     const secStr = Number(overchargeSec).toFixed(1);
     const meltStr = Number(meltMult).toFixed(1);
-    const crysStr = Number(crystalMult).toFixed(1);
+    const cashStr = Number(cashMult).toFixed(1);
     const sub = overcharged
-      ? `오버차지 ${secStr}초! · 분열+1 · 해빙 ${meltStr}× · 결정 ${crysStr}×`
+      ? `오버차지 ${secStr}초! · 분열+1 · 해빙 ${meltStr}× · 수당 ${cashStr}×`
       : `리바운드 강타 · 열기 ${Math.round(heatRatio * 100)}% · 추진 1.25×`;
     el.innerHTML = `<strong>+${combo} COMBO!</strong><span>${sub}</span>`;
     void el.offsetWidth;
@@ -197,8 +200,12 @@ export class TopHud {
   }
 
   handleEvent(ev) {
-    if (ev.type === 'crystal_popup') {
-      this.spawnBottomCrystalPopup(ev.amount);
+    if (ev.type === 'cash_popup') {
+      this.spawnBottomCashPopup(ev.amount);
+    } else if (ev.type === 'fossil_excavated') {
+      this.showMilestoneToast(`+${INT_FMT.format(ev.fossilGain)} 🦴 ${ev.tierName} 발굴!`, `제설 보너스 +${formatCash(ev.bonusCash)}`, 3400);
+    } else if (ev.type === 'fossil_radar_ping') {
+      this.showFeedback(ev.count > 0 ? `음파 탐지: 화석 지층 ${ev.count}곳 포착!` : '탐지 반경 내 미발견 화석 없음', 1100);
     } else if (ev.type === 'snowball_rebound') {
       this.showComboBanner(
         ev.combo,
@@ -206,18 +213,12 @@ export class TopHud {
         Boolean(ev.overcharged),
         ev.overchargeSec ?? getOverchargeDurationSec(0),
         ev.overchargeMeltMult ?? getOverchargeMeltMultiplier(true, 0),
-        ev.overchargeCrystalMult ?? getOverchargeCrystalMultiplier(true, 0)
+        ev.overchargeCashMult ?? getOverchargeCashMultiplier(true, 0)
       );
     } else if (ev.type === 'milestone_reached') {
       this.showMilestoneToast(ev.title, ev.subtitle, ev.id === 'm_250k' ? 6800 : 4600);
     } else if (ev.type === 'treasure_unlocked') {
-      if (ev.treasureType === 'ancient_core') {
-        this.showMilestoneToast(
-          `고대 열기 코어 해동! (${ev.unlockedCores}/10)`,
-          `증기 결정 +${INT_FMT.format(ev.crystalReward)} · 영구 해빙 배율 ${Math.round(ev.permanentMeltMult * 100)}%`,
-          4200
-        );
-      } else if (ev.treasureType === 'geothermal_geyser') {
+      if (ev.treasureType === 'geothermal_geyser') {
         this.showMilestoneToast('지열 간헐천 개방!', '지나가는 눈덩이 열기 즉시 100% 재충전', 3800);
       } else if (ev.treasureType === 'roll_bot') {
         this.showMilestoneToast('미니 열기 오토마톤 가동!', '멈춘 눈덩이를 찾아 코스 장치로 자율 운반합니다', 4200);
@@ -225,7 +226,7 @@ export class TopHud {
     } else if (ev.type === 'remote_overdrive') {
       this.showMilestoneToast('원격 코스 오버드라이브!', `맵 전체 눈덩이 ${ev.count}개 · 5초간 황금 백열 폭주`, 3200);
     } else if (ev.type === 'snowball_summon_cooldown') {
-      this.showFeedback(`소환 쿨타임 ${ev.remaining.toFixed(1)}s`, 650);
+      this.showFeedback(`열탄 쿨타임 ${ev.remaining.toFixed(1)}s`, 650);
     } else if (ev.type === 'build_locked') {
       const def = getContraptionDef(ev.contraptionType);
       this.showFeedback(`[Tab] 강화소에서 ${def?.name || '장치'} 해금 필요`, 1100);
@@ -235,8 +236,8 @@ export class TopHud {
           ? '[Tab] 강화소에서 해금 필요'
           : ev.reason === 'dispenser_cap'
             ? '사출기 최대 설치 한도 도달 (강화소 확장)'
-            : ev.reason === 'insufficient_crystal'
-              ? `증기 결정 부족 (필요 ${INT_FMT.format(ev.cost || 0)})`
+            : ev.reason === 'insufficient_cash'
+              ? `현금 부족 (필요 ${formatCash(ev.cost || 0)})`
               : ev.reason === 'limit_reached'
                 ? '최대 배치 한도 도달'
                 : ev.reason === 'blocked_landmark'
@@ -245,13 +246,13 @@ export class TopHud {
       this.showFeedback(reasonText, 950);
     } else if (ev.type === 'contraption_placed') {
       const def = getContraptionDef(ev.item?.type);
-      this.showFeedback(`${def?.name || '장치'} 배치 완료 (-${INT_FMT.format(ev.cost || 0)})`, 900);
+      this.showFeedback(`${def?.name || '장치'} 배치 완료 (-${formatCash(ev.cost || 0)})`, 900);
     } else if (ev.type === 'contraption_demolished') {
       const def = getContraptionDef(ev.item?.type);
-      this.showFeedback(`${def?.name || '장치'} 철거 · 100% 환급 (+${INT_FMT.format(ev.refund || 0)})`, 1050);
+      this.showFeedback(`${def?.name || '장치'} 철거 · 100% 환급 (+${formatCash(ev.refund || 0)})`, 1050);
     } else if (ev.type === 'zone_unlocked') {
       const z = getZoneDef(ev.zone);
-      if (z) this.showNotice(`${z.shortName} 진입 (결정 ×${z.zoneMultiplier})`);
+      if (z) this.showNotice(`${z.shortName} 진입 (수당 ×${z.zoneMultiplier})`);
     }
   }
 
@@ -314,15 +315,33 @@ export class TopHud {
     const pct = Math.min(100, (this._displayedMelted / TOTAL_AREA_M2) * 100);
     set('pct', `${pct.toFixed(5)}%`);
 
-    // 2. 우상단 증기 결정 (아이콘 + tabular-nums 숫자)
-    set('crystal', INT_FMT.format(Math.floor(resources.steamCrystal || 0)));
+    // 2. 우상단 현금($) & 화석 표본 배지
+    set('cash', formatCash(resources.cash || 0));
+    set('fossils', INT_FMT.format(Math.floor(resources.fossils || 0)));
 
-    // 3. 좌상단 눈덩이 활성 수 & [F] 소환 · [R] 자석 · [G] 오버드라이브
+    // 3. 좌상단 눈덩이 활성 수 & [F] 열탄 · [V] 탐지 · [R] 자석 · [G] 오버드라이브
     const maxBalls = getSnowballMaxActive(upgrades.maxActiveBalls || 0);
     set('ballCount', `${snowballPool.getActiveCount()}/${maxBalls}`);
     const cd = p.summonCooldown || 0;
     if (el.summonReady) el.summonReady.classList.toggle('is-cooldown', cd > 0.02);
-    set('summonText', cd > 0.02 ? `${cd.toFixed(1)}s` : '소환');
+    set('summonText', cd > 0.02 ? `${cd.toFixed(1)}s` : '열탄');
+
+    if (el.radarPill) {
+      const rcd = p.radarCooldown || 0;
+      el.radarPill.classList.toggle('is-cooldown', rcd > 0.05);
+      set('radarText', rcd > 0.05 ? `${rcd.toFixed(1)}s` : '탐지');
+    }
+
+    if (this.elCoreChargeBar && this.elCoreChargeFill) {
+      const charging = Boolean(p.coreCharging);
+      this.elCoreChargeBar.classList.toggle('is-active', charging);
+      if (charging) {
+        const pctCharge = Math.min(100, (p.coreChargeSec / Math.max(0.01, BALANCE.thermalCore.maxChargeSec)) * 100);
+        this.elCoreChargeFill.style.width = `${pctCharge.toFixed(1)}%`;
+      } else {
+        this.elCoreChargeFill.style.width = '0%';
+      }
+    }
 
     if (el.magnetPill) {
       const hasMagnet = (upgrades.magnetPull || 0) >= 1;
@@ -364,7 +383,7 @@ export class TopHud {
     const bm = sim.buildMode;
     const contraptions = sim.contraptions;
     if (bm && contraptions) {
-      const crystals = resources.steamCrystal || 0;
+      const cash = resources.cash || 0;
       const activeSlot = bm.getSelectedSlot();
       for (let i = 0; i < CONTRAPTION_ORDER.length; i++) {
         const type = CONTRAPTION_ORDER[i];
@@ -377,7 +396,7 @@ export class TopHud {
         if (slotEl) {
           slotEl.classList.toggle('is-locked', !unlocked);
           slotEl.classList.toggle('is-selected', activeSlot === i + 1);
-          slotEl.classList.toggle('is-unaffordable', unlocked && crystals + 1e-6 < cost);
+          slotEl.classList.toggle('is-unaffordable', unlocked && cash + 1e-6 < cost);
         }
       }
 
@@ -387,8 +406,8 @@ export class TopHud {
           const pv = bm.preview;
           const status = pv.valid
             ? '설치 가능'
-            : pv.reason === 'insufficient_crystal'
-              ? `증기 결정 부족 (${INT_FMT.format(pv.cost)})`
+            : pv.reason === 'insufficient_cash'
+              ? `현금 부족 (${formatCash(pv.cost)})`
               : '설치 불가';
           const html = `${def?.name || ''} (${bm.getYawDeg()}°) · ${status} · <kbd>Q/E</kbd> 15° 회전 · <kbd>좌클릭</kbd> 배치 · <kbd>우클릭/ESC</kbd> 취소`;
           if (html !== this._lastBuildStrip) {

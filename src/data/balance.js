@@ -127,12 +127,12 @@ export const BALANCE = Object.freeze({
     heatRetentionPerLevel: 0.25,
     meltRadiusBaseMult: 1.15,
     meltRadiusHeatMult: 0.35,
-    rollMeltDepthPerM: 0.34,
+    rollMeltDepthPerM: 0.52,
     explodeBaseMult: 2.6,
     explodeHeatMult: 0.9,
     explodeHitCountMult: 0.12,
     explodeBlastPerLevel: 0.04,
-    explodeBaseMeltDepth: 1.65,
+    explodeBaseMeltDepth: 2.25,
     explodeAnimSec: 0.14,
     splitThresholdMult: 2.2,
     maxGeneration: 2,
@@ -155,8 +155,9 @@ export const BALANCE = Object.freeze({
     idleDespawnSec: 60.0,
   },
 
-  // 열기 망치(Thermal Hammer) & [R] 자기장 끌어당김 원본 파라미터
+  // 열기 망치(Thermal Hammer), 맨손 밀기 & [R] 자기장 끌어당김 원본 파라미터
   hammer: {
+    basePushForce: 9.0,
     baseHammerForce: 15.5,
     forcePerLevel: 0.18,
     massExponent: 0.35,
@@ -179,6 +180,21 @@ export const BALANCE = Object.freeze({
     magnetCooldownSec: 0.85,
   },
 
+  // v58: 달궈진 열탄(쇳덩이) 투척 & 눈덩이 형성 원본 파라미터
+  thermalCore: {
+    coreRadiusM: 0.14,
+    minThrowSpeed: 5.5,
+    maxThrowSpeed: 17.5,
+    maxChargeSec: 0.72,
+    tapThresholdSec: 0.15,
+    formDurationSec: 0.32,
+    impactMeltRadiusM: 0.85,
+    impactMeltDepthM: 0.48,
+    throwPowerPerLevel: 0.08,
+    bareGroundRadiusM: 0.24,
+    formCarrySpeedRatio: 0.45,
+  },
+
   // 수동-자동 시너지: 리바운드 오버차지 & [G] 원격 코스 오버드라이브
   overcharge: {
     durationSec: 6.0,
@@ -186,8 +202,8 @@ export const BALANCE = Object.freeze({
     splitBonus: 1,
     meltRadiusMult: 1.6,
     meltRadiusPerLevel: 0.12,
-    crystalMult: 2.0,
-    crystalPerLevel: 0.25,
+    cashMult: 2.0,
+    cashPerLevel: 0.25,
     remoteOverdriveDurationSec: 5.0,
     remoteOverdriveCooldownSec: 30.0,
   },
@@ -250,7 +266,7 @@ export const BALANCE = Object.freeze({
       impactAirTimeMult: 0.8,
       impactHitCountMult: 0.15,
       impactPowerPerLevel: 0.05,
-      impactBaseMeltDepth: 1.25,
+      impactBaseMeltDepth: 1.65,
       impactRollRetention: 0.65,
     },
 
@@ -296,12 +312,12 @@ export const BALANCE = Object.freeze({
     },
   },
 
-  // Phase 3: 눈 속 매립 보물 18개 원본 파라미터
+  // Phase 3: 지열 간헐천(5개) & Thermal Roll-Bot(3대) 원본 파라미터
   treasures: {
     thawUnlockRatio: 0.7, // 주변 반경 눈 70% 이상 해빙 시 봉인 해제
     sampleRadiusM: 2.8,
-    corePermanentMeltBonus: 0.08, // 고대 열기 코어 1개당 영구 해빙 배율 +8%
-    coreBaseCrystalReward: 220,
+    corePermanentMeltBonus: 0.08, // 영구 해빙 배율 보너스 (호환 유지)
+    coreBaseCashReward: 220,
     geyserRechargeRadiusM: 3.2,
     geyserPulseIntervalSec: 2.6,
     rollBotSpeed: 6.4,
@@ -310,11 +326,33 @@ export const BALANCE = Object.freeze({
     rollBotIdleBallMaxSpeed: 1.4,
   },
 
-  // 단일 주재화: 증기 결정 (Steam Crystal)
-  crystal: {
-    baseCrystalPerM2: 0.46,
+  // v58: 지층 화석 흙무덤 & 화석 음파 탐지기 원본 파라미터
+  fossils: {
+    exposeMeltRatio: 0.75,
+    outlineMeltRatio: 0.50,
+    sampleRadiusM: 2.2,
+    interactRangeM: 3.8,
+    baseFossilReward: 10,
+    tierGrowth: 1.55,
+    rewardPerToolLevel: 0.18,
+    bonusCashPerFossil: 14,
+    radarCooldownSec: 4.0,
+    radarBaseRadiusM: 24.0,
+    radarPerLevelM: 8.0,
+    radarBallRadiusBonus: 4.0,
+    radarHeatBonusM: 6.0,
+    radarMaxBeacons: 6,
+    radarBeaconDurationSec: 3.8,
+    spawnCountZ1: 35,
+    spawnCountZ2: 65,
+    spawnCountZ3: 90,
+  },
+
+  // 주재화: 제설 수당 현금 ($, cash)
+  cash: {
+    baseDollarPerM2: 0.46,
     hitCountBonusPerHit: 0.25,
-    magnetBonusPerLevel: 0.15,
+    payoutRatePerLevel: 0.15,
   },
 
   // Phase 3: 30분 데모 마일스톤 5단계 (상단 비차단 토스트)
@@ -327,38 +365,49 @@ export const BALANCE = Object.freeze({
   ],
 });
 
-// Phase 3: 신규 강화소 4개 탭 · 16종 업그레이드 정의 (비용은 반드시 getUpgradeCost 원본 수식 사용)
+export const FOSSIL_TIERS = Object.freeze([
+  { id: 'claw_tooth', name: '고대 발톱 & 송곳니', zone: 1, baseHits: 3, tierIndex: 0 },
+  { id: 'ammonite', name: '나선 암모나이트 석화', zone: 1, baseHits: 3, tierIndex: 1 },
+  { id: 'vertebrae', name: '연쇄 거대 척추뼈', zone: 2, baseHits: 4, tierIndex: 2 },
+  { id: 'mammoth_tusk', name: '휘어진 매머드 상아', zone: 2, baseHits: 4, tierIndex: 3 },
+  { id: 'giant_ribs', name: '거대 갈비뼈 아치', zone: 3, baseHits: 5, tierIndex: 4 },
+  { id: 'apex_skull', name: '고대 포식자 두개골', zone: 3, baseHits: 5, tierIndex: 5 },
+]);
+
 export const UPGRADE_TABS = Object.freeze([
-  { id: 'hammer', label: '열기 망치' },
+  { id: 'hammer', label: '장비 & 발굴' },
   { id: 'snowball', label: '눈덩이 물리' },
   { id: 'contraption', label: '코스 장치' },
-  { id: 'mobility', label: '이동 & 개척' },
+  { id: 'mobility', label: '이동 & 수당' },
 ]);
 
 export const UPGRADE_DEFS = Object.freeze([
-  // [탭 A. 열기 망치]
-  { id: 'hammerPower', tab: 'hammer', name: '망치 충격력', icon: 'hammer_power', maxLevel: 10, baseCost: 160, growthRate: 4.35 },
-  { id: 'pressureBlast', tab: 'hammer', name: '압력 폭발', icon: 'pressure_blast', maxLevel: 10, baseCost: 220, growthRate: 4.55 },
-  { id: 'overchargeChain', tab: 'hammer', name: '오버차지 연쇄', icon: 'overcharge', maxLevel: 5, baseCost: 2200, growthRate: 6.8 },
-  { id: 'magnetPull', tab: 'hammer', name: '자기장 끌어당김', icon: 'magnet', maxLevel: 5, baseCost: 850, growthRate: 5.2 },
+  // [탭 A. 장비 & 발굴]
+  { id: 'unlockThermalHammer', tab: 'hammer', name: '열기 망치 해금', icon: 'hammer_power', currency: 'fossils', maxLevel: 1, baseCost: 30, growthRate: 1.0 },
+  { id: 'excavationTool', tab: 'hammer', name: '발굴 도구 강화', icon: 'shovel', currency: 'fossils', maxLevel: 5, baseCost: 25, growthRate: 1.85 },
+  { id: 'fossilRadar', tab: 'hammer', name: '화석 음파 탐지기', icon: 'radar', currency: 'fossils', maxLevel: 4, baseCost: 40, growthRate: 2.0 },
+  { id: 'hammerPower', tab: 'hammer', name: '망치 충격력', icon: 'hammer_power', currency: 'cash', requires: 'unlockThermalHammer', maxLevel: 10, baseCost: 160, growthRate: 4.35 },
+  { id: 'pressureBlast', tab: 'hammer', name: '압력 폭발', icon: 'pressure_blast', currency: 'cash', requires: 'unlockThermalHammer', maxLevel: 10, baseCost: 220, growthRate: 4.55 },
+  { id: 'overchargeChain', tab: 'hammer', name: '오버차지 연쇄', icon: 'overcharge', currency: 'cash', requires: 'unlockThermalHammer', maxLevel: 5, baseCost: 2200, growthRate: 6.8 },
+  { id: 'magnetPull', tab: 'hammer', name: '자기장 끌어당김', icon: 'magnet', currency: 'cash', maxLevel: 5, baseCost: 850, growthRate: 5.2 },
 
-  // [탭 B. 눈덩이 물리]
-  { id: 'maxSnowballSize', tab: 'snowball', name: '최대 눈덩이 크기', icon: 'size', maxLevel: 10, baseCost: 260, growthRate: 6.8 },
-  { id: 'snowAbsorption', tab: 'snowball', name: '눈 흡수율', icon: 'absorb', maxLevel: 8, baseCost: 200, growthRate: 4.8 },
-  { id: 'lavaCoreHeat', tab: 'snowball', name: '용암 코어 축열', icon: 'heat', maxLevel: 10, baseCost: 180, growthRate: 4.4 },
-  { id: 'maxActiveBalls', tab: 'snowball', name: '동시 구체 한도', icon: 'balls', maxLevel: 6, baseCost: 4800, growthRate: 8.6 },
+  // [탭 B. 눈덩이 물리] (전부 cash)
+  { id: 'maxSnowballSize', tab: 'snowball', name: '최대 눈덩이 크기', icon: 'size', currency: 'cash', maxLevel: 10, baseCost: 260, growthRate: 6.8 },
+  { id: 'snowAbsorption', tab: 'snowball', name: '눈 흡수율', icon: 'absorb', currency: 'cash', maxLevel: 8, baseCost: 200, growthRate: 4.8 },
+  { id: 'lavaCoreHeat', tab: 'snowball', name: '용암 코어 축열', icon: 'heat', currency: 'cash', maxLevel: 10, baseCost: 180, growthRate: 4.4 },
+  { id: 'maxActiveBalls', tab: 'snowball', name: '동시 구체 한도', icon: 'balls', currency: 'cash', maxLevel: 6, baseCost: 2800, growthRate: 5.6 },
 
-  // [탭 C. 코스 장치]
-  { id: 'unlockSplitGate', tab: 'contraption', name: '분열 게이트', icon: 'split_gate', maxLevel: 4, baseCost: 220, growthRate: 9.5 },
-  { id: 'unlockLaunchRamp', tab: 'contraption', name: '점프 램프', icon: 'launch_ramp', maxLevel: 5, baseCost: 1400, growthRate: 9.0 },
-  { id: 'unlockCollector', tab: 'contraption', name: '재점화 화로', icon: 'collector', maxLevel: 5, baseCost: 5200, growthRate: 8.6 },
-  { id: 'unlockDispenser', tab: 'contraption', name: '자동 사출기', icon: 'dispenser', maxLevel: 6, baseCost: 18000, growthRate: 8.2 },
+  // [탭 C. 코스 장치] (Lv0->1 해금: fossils, Lv1+ 강화: cash)
+  { id: 'unlockSplitGate', tab: 'contraption', name: '분열 게이트', icon: 'split_gate', hybridCurrency: true, maxLevel: 4, baseCost: 75, growthRate: 14.0 },
+  { id: 'unlockLaunchRamp', tab: 'contraption', name: '점프 램프', icon: 'launch_ramp', hybridCurrency: true, maxLevel: 5, baseCost: 180, growthRate: 8.5 },
+  { id: 'unlockCollector', tab: 'contraption', name: '재점화 화로', icon: 'collector', hybridCurrency: true, maxLevel: 5, baseCost: 480, growthRate: 11.0 },
+  { id: 'unlockDispenser', tab: 'contraption', name: '자동 사출기', icon: 'dispenser', hybridCurrency: true, maxLevel: 6, baseCost: 950, growthRate: 18.0 },
 
-  // [탭 D. 이동 & 개척]
-  { id: 'snowBoots', tab: 'mobility', name: '설원 질주 부츠', icon: 'boots', maxLevel: 6, baseCost: 240, growthRate: 4.6 },
-  { id: 'thermalSkiDash', tab: 'mobility', name: '열기 스키 대시', icon: 'ski_dash', maxLevel: 4, baseCost: 1300, growthRate: 6.4 },
-  { id: 'crystalMagnet', tab: 'mobility', name: '결정 자석 & 배율', icon: 'crystal_mult', maxLevel: 8, baseCost: 600, growthRate: 6.0 },
-  { id: 'remoteOverdrive', tab: 'mobility', name: '원격 코스 오버드라이브', icon: 'overdrive', maxLevel: 1, baseCost: 185000, growthRate: 1.0 },
+  // [탭 D. 이동 & 수당] (전부 cash)
+  { id: 'snowBoots', tab: 'mobility', name: '설원 질주 부츠', icon: 'boots', currency: 'cash', maxLevel: 6, baseCost: 240, growthRate: 4.6 },
+  { id: 'thermalSkiDash', tab: 'mobility', name: '열기 스키 대시', icon: 'ski_dash', currency: 'cash', maxLevel: 4, baseCost: 1300, growthRate: 6.4 },
+  { id: 'payoutMagnet', tab: 'mobility', name: '제설 수당 단가', icon: 'cash_mult', currency: 'cash', maxLevel: 8, baseCost: 600, growthRate: 6.0 },
+  { id: 'remoteOverdrive', tab: 'mobility', name: '원격 코스 오버드라이브', icon: 'overdrive', currency: 'cash', maxLevel: 1, baseCost: 68000, growthRate: 1.0 },
 ]);
 
 export const UPGRADE_MAP = Object.freeze(Object.fromEntries(UPGRADE_DEFS.map((u) => [u.id, u])));
@@ -387,6 +436,21 @@ export function getUpgradeCostById(id, level = 0) {
   return getUpgradeCost(def.baseCost, def.growthRate, level);
 }
 
+/** 하이브리드 재화 규칙: 코스 장치 4종은 Lv0->1 해금 시 'fossils', Lv1+ 강화 시 'cash' */
+export function getUpgradeCurrency(defOrId, level = 0) {
+  const def = typeof defOrId === 'string' ? UPGRADE_MAP[defOrId] : defOrId;
+  if (!def) return 'cash';
+  if (def.hybridCurrency) return level <= 0 ? 'fossils' : 'cash';
+  return def.currency === 'fossils' ? 'fossils' : 'cash';
+}
+
+/** 선행 업그레이드(unlockThermalHammer 등) 충족 여부 */
+export function isUpgradePrereqMet(defOrId, upgrades = {}) {
+  const def = typeof defOrId === 'string' ? UPGRADE_MAP[defOrId] : defOrId;
+  if (!def || !def.requires) return true;
+  return (upgrades[def.requires] || 0) >= 1;
+}
+
 // ── 3구역 동심원 월드 · 적설 깊이 · 열저항 원본 수식 ──────────────────────
 
 export function getWorldSize() {
@@ -411,7 +475,7 @@ export function getZoneAtPosition(x, z, hearthX = 0, hearthZ = 0) {
   return BALANCE.zones[BALANCE.zones.length - 1].id;
 }
 
-export function getZoneCrystalMultiplier(zone = 1) {
+export function getZoneCashMultiplier(zone = 1) {
   return getZoneDef(zone).zoneMultiplier;
 }
 
@@ -538,17 +602,56 @@ export function getPlayerFloorOffset(snowDepth) {
   return Math.max(0, visualSnow - sink);
 }
 
-// ── 매립 보물 원본 수식 ───────────────────────────────────────────────────
+// ── 매립 보물 & 화석 지층 원본 수식 ────────────────────────────────────────
 
-/** 고대 열기 코어 영구 해빙 배율: 1 + 0.08 * coreCount */
+/** 영구 해빙 배율: 1 + 0.08 * bonusCount */
 export function getPermanentMeltMultiplier(unlockedCores = 0) {
   return 1 + BALANCE.treasures.corePermanentMeltBonus * Math.max(0, Math.floor(unlockedCores));
 }
 
-/** 고대 열기 코어 해동 시 즉시 증기 결정 보상 */
-export function getCoreCrystalReward(zoneId = 1, crystalMagnetLevel = 0) {
-  const zMult = getZoneCrystalMultiplier(zoneId);
-  return Math.round(BALANCE.treasures.coreBaseCrystalReward * zMult * getCrystalUpgradeMultiplier(crystalMagnetLevel));
+/** 열탄 투척 속도 원본 수식 */
+export function getCoreThrowVelocity(chargeRatio = 0, throwPowerLevel = 0) {
+  const tc = BALANCE.thermalCore;
+  const t = Math.max(0, Math.min(1, chargeRatio));
+  return (
+    (tc.minThrowSpeed + (tc.maxThrowSpeed - tc.minThrowSpeed) * Math.pow(t, 0.85)) *
+    (1 + tc.throwPowerPerLevel * Math.max(0, throwPowerLevel))
+  );
+}
+
+/** 맨손 밀기 속도 원본 수식 */
+export function getGentlePushSpeed(radius, pushLevel = 0) {
+  const h = BALANCE.hammer;
+  const rRatio = Math.max(0.5, radius / BALANCE.snowball.rMin);
+  return (h.basePushForce * (1 + 0.1 * Math.max(0, pushLevel))) / Math.pow(rRatio, h.massExponent);
+}
+
+/** 화석 흙무덤 필요 타수: Math.max(1, baseHits - Math.floor(toolLevel / 2)) */
+export function getFossilRequiredHits(baseHits = 3, toolLevel = 0) {
+  return Math.max(1, Math.floor(baseHits) - Math.floor(Math.max(0, toolLevel) / 2));
+}
+
+/** 화석 발굴 표본 보상 */
+export function getFossilReward(tierIndex = 0, zoneIndex = 1, toolLevel = 0) {
+  const f = BALANCE.fossils;
+  const zMult = getZoneDef(zoneIndex).zoneMultiplier;
+  return Math.round(
+    f.baseFossilReward *
+      Math.pow(f.tierGrowth, Math.max(0, tierIndex)) *
+      zMult *
+      (1 + f.rewardPerToolLevel * Math.max(0, toolLevel))
+  );
+}
+
+/** 화석 음파 탐지기 반경 */
+export function getFossilRadarRadius(radarLevel = 0, ballRadius = BALANCE.snowball.rMin, heatRatio = 0) {
+  const f = BALANCE.fossils;
+  return (
+    f.radarBaseRadiusM +
+    f.radarPerLevelM * Math.max(0, radarLevel) +
+    Math.max(0, ballRadius - BALANCE.snowball.rMin) * f.radarBallRadiusBonus +
+    Math.max(0, Math.min(1, heatRatio)) * f.radarHeatBonusM
+  );
 }
 
 // ── 이동 & 열기 스키 대시 원본 수식 ────────────────────────────────────────
@@ -597,10 +700,10 @@ export function getOverchargeMeltMultiplier(isOvercharged = false, overchargeLev
   return o.meltRadiusMult + o.meltRadiusPerLevel * Math.max(0, overchargeLevel);
 }
 
-export function getOverchargeCrystalMultiplier(isOvercharged = false, overchargeLevel = 0) {
+export function getOverchargeCashMultiplier(isOvercharged = false, overchargeLevel = 0) {
   if (!isOvercharged) return 1.0;
   const o = BALANCE.overcharge;
-  return o.crystalMult + o.crystalPerLevel * Math.max(0, overchargeLevel);
+  return o.cashMult + o.cashPerLevel * Math.max(0, overchargeLevel);
 }
 
 export function getRemoteOverdriveParams(level = 0) {
@@ -939,30 +1042,35 @@ export function getDispenserLaunchSpeed(unlockLevel = 1) {
   return d.launchSpeedBase + d.launchSpeedPerLevel * eff;
 }
 
-// ── 증기 결정(Steam Crystal) 원본 수식 ────────────────────────────────────
+// ── 제설 수당 현금 ($, cash) 원본 수식 ─────────────────────────────────────
 
-export function getCrystalUpgradeMultiplier(crystalMagnetLevel = 0) {
-  return 1 + BALANCE.crystal.magnetBonusPerLevel * Math.max(0, crystalMagnetLevel);
+const CASH_INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+
+export function formatCash(amount = 0) {
+  return '$' + CASH_INT_FMT.format(Math.max(0, Math.round(amount || 0)));
 }
 
-/** gainCrystal = deltaAreaM2 * baseCrystalPerM2 * (1 + 0.25 * hitCount) * zoneMultiplier * overchargeMult * crystalUpgradeMult */
-export function getSteamCrystalGain(
+export function getPayoutRateMult(payoutLevel = 0) {
+  return 1 + BALANCE.cash.payoutRatePerLevel * Math.max(0, payoutLevel);
+}
+
+/** 제설 수당 정산: deltaAreaM2 * baseDollarPerM2 * (1 + 0.25 * hitCount) * zoneMultiplier * getPayoutRateMult(payoutLevel) * permanentMult */
+export function getSnowClearPayout(
   deltaAreaM2,
   hitCount = 0,
-  zone = 1,
-  isOvercharged = false,
-  crystalMagnetLevel = 0,
-  overchargeLevel = 0
+  zoneMultiplier = 1,
+  payoutLevel = 0,
+  permanentMult = 1
 ) {
   if (deltaAreaM2 <= 0) return 0;
-  const c = BALANCE.crystal;
+  const c = BALANCE.cash;
   return (
     deltaAreaM2 *
-    c.baseCrystalPerM2 *
+    c.baseDollarPerM2 *
     (1 + c.hitCountBonusPerHit * Math.max(0, hitCount)) *
-    getZoneCrystalMultiplier(zone) *
-    getOverchargeCrystalMultiplier(isOvercharged, overchargeLevel) *
-    getCrystalUpgradeMultiplier(crystalMagnetLevel)
+    zoneMultiplier *
+    getPayoutRateMult(payoutLevel) *
+    permanentMult
   );
 }
 

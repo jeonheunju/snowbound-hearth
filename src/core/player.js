@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SNOWBOUND HEARTH — New First-Person Player Controller (WASD, Jump, PointerLock, Camera Feel)
  */
 
@@ -10,9 +10,9 @@ import {
   getSnowSpeedMultiplier,
   getSkiDashTrailParams,
   getPlayerFloorOffset,
-} from '../data/balance.js?v=64';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=64';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=64';
+} from '../data/balance.js?v=59';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=59';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=59';
 
 export function createPlayerState() {
   return {
@@ -32,6 +32,9 @@ export function createPlayerState() {
     swingCooldown: 0,
     magnetCooldown: 0,
     overdriveCooldown: 0,
+    radarCooldown: 0,
+    coreCharging: false,
+    coreChargeSec: 0,
     walkCycleDist: 0,
     skiTrailAccum: 0,
     targetInfo: null,
@@ -116,6 +119,10 @@ export class PlayerController {
     if (p.hearthSummonCooldown > 0) p.hearthSummonCooldown = Math.max(0, p.hearthSummonCooldown - dt);
     if (p.magnetCooldown > 0) p.magnetCooldown = Math.max(0, p.magnetCooldown - dt);
     if (p.overdriveCooldown > 0) p.overdriveCooldown = Math.max(0, p.overdriveCooldown - dt);
+    if (p.radarCooldown > 0) p.radarCooldown = Math.max(0, p.radarCooldown - dt);
+    if (p.coreCharging) {
+      p.coreChargeSec = Math.min(BALANCE.thermalCore.maxChargeSec, p.coreChargeSec + dt);
+    }
 
     const fx = Math.sin(p.yaw);
     const fz = Math.cos(p.yaw);
@@ -311,6 +318,8 @@ export class PlayerController {
     this._lmbDown = false;
     this._lmbResolvedHold = false;
     this._fallbackDrag = false;
+    this.state.coreCharging = false;
+    this.state.coreChargeSec = 0;
   }
 
   /** 브라우저 PointerLock · 키보드 · 마우스 입력 바인딩 */
@@ -469,7 +478,11 @@ export class PlayerController {
           break;
         case 'KeyF':
           e.preventDefault();
-          if (!e.repeat) handlers.onSummonField?.();
+          if (!e.repeat) handlers.onCoreChargeStart?.();
+          break;
+        case 'KeyV':
+          e.preventDefault();
+          if (!e.repeat) handlers.onFossilRadar?.();
           break;
         case 'KeyR':
           e.preventDefault();
@@ -486,6 +499,10 @@ export class PlayerController {
 
     window.addEventListener('keyup', (e) => {
       switch (e.code) {
+        case 'KeyF':
+          e.preventDefault();
+          handlers.onCoreThrowRelease?.();
+          break;
         case 'KeyW':
         case 'ArrowUp':
           this.input.forward = false;

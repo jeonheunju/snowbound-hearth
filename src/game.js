@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SNOWBOUND HEARTH — New Phase 1 Core Simulation & First-Person Three.js Scene Controller
  *
  * - GameSimulation: 순수 시뮬레이션/물리/오브젝트 풀/희소 청크 해빙/증기 결정 엔진 (Node.js QA 직접 실행 가능)
@@ -12,6 +12,8 @@ import {
   UPGRADE_MAP,
   getContraptionDef,
   getUpgradeCostById,
+  getUpgradeCurrency,
+  isUpgradePrereqMet,
   getRemainingSnowAreaM2,
   getSnowballMaxRadius,
   getSnowballMaxHeat,
@@ -22,17 +24,21 @@ import {
   getSnowballMeltRadius,
   getSnowballRollMeltDepth,
   getHammerLaunchSpeed,
+  getGentlePushSpeed,
+  getCoreThrowVelocity,
+  getFossilRadarRadius,
   getMagnetPullRange,
   getSnowballExplodeRadius,
   getSnowballExplodeMeltDepth,
   shouldSnowballSplit,
   getSnowballSplitCount,
   getZoneAtPosition,
-  getSteamCrystalGain,
+  getZoneCashMultiplier,
+  getSnowClearPayout,
   getImpactHitstopSec,
   getOverchargeDurationSec,
   getOverchargeMeltMultiplier,
-  getOverchargeCrystalMultiplier,
+  getOverchargeCashMultiplier,
   getRemoteOverdriveParams,
   getMeteorImpactRadius,
   getMeteorImpactMeltDepth,
@@ -40,31 +46,34 @@ import {
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from './data/balance.js?v=64';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=64';
-import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=64';
-import { SparseSnowField } from './snowField.js?v=64';
-import { PlayerController, createPlayerState } from './core/player.js?v=64';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=64';
+  formatCash,
+} from './data/balance.js?v=59';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=59';
+import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=59';
+import { SparseSnowField } from './snowField.js?v=59';
+import { PlayerController, createPlayerState } from './core/player.js?v=59';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=59';
 import {
   SnowballPool,
   SnowballView,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=64';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=64';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=64';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=64';
+} from './entities/snowball.js?v=59';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=59';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=59';
+import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=59';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=59';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
 export function createInitialState() {
   return {
-    version: '3.0.0-phase3',
+    version: '3.1.0-v58',
     elapsedSec: 0,
     player: createPlayerState(),
     resources: {
-      steamCrystal: 0,
+      cash: 0,
+      fossils: 0,
     },
     world: {
       currentZone: 1,
@@ -76,11 +85,14 @@ export function createInitialState() {
     },
     upgrades: {
       // Tab A: 열기 망치
+      unlockThermalHammer: 0,
       hammerPower: 0,
       pressureBlast: 0,
       overchargeChain: 0,
       magnetPull: 0,
+      fossilRadar: 0,
       // Tab B: 눈덩이 물리
+      thermalCoreThrow: 0,
       maxSnowballSize: 0,
       snowAbsorption: 0,
       lavaCoreHeat: 0,
@@ -91,14 +103,19 @@ export function createInitialState() {
       unlockCollector: 0,
       unlockDispenser: 0,
       // Tab D: 이동 & 개척
+      excavationTool: 0,
       snowBoots: 0,
       thermalSkiDash: 0,
-      crystalMagnet: 0,
+      payoutMagnet: 0,
       remoteOverdrive: 0,
     },
+    fossilCodex: {},
     milestones: [],
     stats: {
-      totalSteamCrystals: 0,
+      totalCash: 0,
+      totalFossils: 0,
+      excavatedFossils: 0,
+      totalCoresThrown: 0,
       totalSummons: 0,
       totalStrikes: 0,
       totalRebounds: 0,
@@ -108,7 +125,6 @@ export function createInitialState() {
       totalContraptionTriggers: 0,
       totalPlaced: 0,
       totalUpgradesPurchased: 0,
-      unlockedCores: 0,
       unlockedGeysers: 0,
       unlockedRollBots: 0,
       maxCombo: 0,
@@ -138,6 +154,7 @@ export class GameSimulation {
     this.snowballPool = new SnowballPool();
     this.contraptions = new ContraptionManager(this.snowGrid);
     this.treasures = new BuriedTreasureManager();
+    this.fossils = new FossilMoundManager();
     this.buildMode = new BuildModeController();
     this.events = [];
     this._trailAccum = 0;
@@ -181,17 +198,22 @@ export class GameSimulation {
     }
   }
 
-  /** 강화소 16종 업그레이드 구매 (원본 수식 getUpgradeCostById 호출) */
+  /** 강화소 업그레이드 구매 (원본 수식 getUpgradeCostById + getUpgradeCurrency + 선행 조건 검사) */
   purchaseUpgrade(id) {
     const def = UPGRADE_MAP[id];
     if (!def) return { purchased: false, reason: 'unknown' };
+    if (!isUpgradePrereqMet(def, this.state.upgrades)) {
+      return { purchased: false, reason: 'prereq_not_met', requires: def.requires };
+    }
     const curLvl = this.state.upgrades[id] || 0;
     if (curLvl >= def.maxLevel) return { purchased: false, reason: 'maxed', level: curLvl };
     const cost = getUpgradeCostById(id, curLvl);
-    if (this.state.resources.steamCrystal + 1e-6 < cost) {
-      return { purchased: false, reason: 'insufficient_crystal', cost, level: curLvl };
+    const currency = getUpgradeCurrency(def, curLvl);
+    const balance = this.state.resources[currency] || 0;
+    if (balance + 1e-6 < cost) {
+      return { purchased: false, reason: currency === 'fossils' ? 'insufficient_fossils' : 'insufficient_cash', cost, level: curLvl, currency };
     }
-    this.state.resources.steamCrystal = Math.max(0, this.state.resources.steamCrystal - cost);
+    this.state.resources[currency] = Math.max(0, balance - cost);
     this.state.upgrades[id] = curLvl + 1;
     this.state.stats.totalUpgradesPurchased = (this.state.stats.totalUpgradesPurchased || 0) + 1;
     this.events.push({
@@ -200,8 +222,9 @@ export class GameSimulation {
       name: def.name,
       level: curLvl + 1,
       cost,
+      currency,
     });
-    return { purchased: true, id, level: curLvl + 1, cost };
+    return { purchased: true, id, level: curLvl + 1, cost, currency };
   }
 
   /** [R] 자기장 끌어당김: 멀리 있는 눈덩이를 플레이어 앞쪽으로 빠르게 끌어옴 */
@@ -386,13 +409,39 @@ export class GameSimulation {
     }
   }
 
+  /** [F] 홀드 차지 시작: 쿨타임·구체 한도 체크 */
+  startCoreCharge() {
+    const p = this.state.player;
+    if (p.summonCooldown > 0) {
+      this.events.push({ type: 'snowball_summon_cooldown', remaining: p.summonCooldown });
+      return false;
+    }
+    p.coreCharging = true;
+    p.coreChargeSec = 0;
+    return true;
+  }
+
+  /** [F] 릴리즈 투척: 0.15s 미만 짧은 탭은 근거리 톡 던짐, 홀드는 최대 ~15m 포물선 투척 */
+  releaseCoreThrow() {
+    const p = this.state.player;
+    if (!p.coreCharging) return null;
+    const heldSec = p.coreChargeSec;
+    p.coreCharging = false;
+    p.coreChargeSec = 0;
+    const tc = BALANCE.thermalCore;
+    const chargeRatio = heldSec < tc.tapThresholdSec ? 0.05 : Math.min(1, heldSec / tc.maxChargeSec);
+    return this.summonSnowball('field', chargeRatio);
+  }
+
   /**
-   * [F] 설원 어디서나 소환 (1.5초 쿨타임) 또는 중앙 화로 근처 [E] 소환
-   * 플레이어 전방 2.0m 지점에 새 열기 눈덩이 생성
+   * [F] 달궈진 열탄(쇳덩이) 투척 또는 중앙 화로 근처 [E] 열탄 튕겨내기
+   * 허공 소환 없이 CORE_THROWN 상태로 날아가 눈밭 착지 시 급속 눈덩이 형성
    */
-  summonSnowball(source = 'field') {
+  summonSnowball(source = 'field', chargeRatio = 0) {
     const p = this.state.player;
     const s = BALANCE.snowball;
+    const tc = BALANCE.thermalCore;
+    const up = this.state.upgrades;
 
     if (source === 'field') {
       if (p.summonCooldown > 0) {
@@ -406,53 +455,73 @@ export class GameSimulation {
       p.hearthSummonCooldown = 0.35;
     }
 
-    const fx = Math.sin(p.yaw);
-    const fz = Math.cos(p.yaw);
-    let sx = p.x + fx * s.summonDistM;
-    let sz = p.z + fz * s.summonDistM;
+    const maxHeat = getSnowballMaxHeat(up.lavaCoreHeat || 0);
+    let sx, sy, sz, vx, vy, vz, initHeat;
 
-    // 화로 내부로 겹치지 않게 바깥 안전 지점으로 보정
-    const minSep = BALANCE.hearth.colliderRadiusM + R_MIN + 0.35;
-    if (Math.hypot(sx - WORLD.hearthPos.x, sz - WORLD.hearthPos.z) < minSep) {
+    if (source === 'hearth') {
       const px = p.x - WORLD.hearthPos.x;
       const pz = p.z - WORLD.hearthPos.z;
-      const pLen = Math.hypot(px, pz) || 1;
-      sx = WORLD.hearthPos.x + (px / pLen) * minSep + (-pz / pLen) * 0.45;
-      sz = WORLD.hearthPos.z + (pz / pLen) * minSep + (px / pLen) * 0.45;
+      const len = Math.hypot(px, pz) || 1;
+      const nx = px / len;
+      const nz = pz / len;
+      const gy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
+      sx = WORLD.hearthPos.x + nx * 1.4;
+      sy = gy + 1.15;
+      sz = WORLD.hearthPos.z + nz * 1.4;
+      const spd = 5.4;
+      vx = nx * spd;
+      vy = 3.2;
+      vz = nz * spd;
+      initHeat = maxHeat * BALANCE.hearth.spawnHeatRatio;
+    } else {
+      const fx = Math.sin(p.yaw);
+      const fz = Math.cos(p.yaw);
+      // 왼손 오프셋 (카메라 기준 왼쪽 아래 앞)
+      const lx = -Math.cos(p.yaw) * 0.24;
+      const lz = Math.sin(p.yaw) * 0.24;
+      sx = p.x + fx * 0.42 + lx;
+      sy = p.y + PLAYER.eyeHeight - 0.18;
+      sz = p.z + fz * 0.42 + lz;
+
+      const throwPitch = Math.max(-0.55, Math.min(1.05, p.pitch + (10 * Math.PI) / 180));
+      const cosP = Math.cos(throwPitch);
+      const throwSpeed = getCoreThrowVelocity(chargeRatio, up.thermalCoreThrow || 0);
+      vx = fx * cosP * throwSpeed;
+      vy = Math.sin(throwPitch) * throwSpeed;
+      vz = fz * cosP * throwSpeed;
+      initHeat = maxHeat * 0.2;
     }
 
-    sx = Math.max(-PLAYER.worldBound + R_MIN, Math.min(PLAYER.worldBound - R_MIN, sx));
-    sz = Math.max(-PLAYER.worldBound + R_MIN, Math.min(PLAYER.worldBound - R_MIN, sz));
-    const sy = this.getSnowSurfaceY(sx, sz) + R_MIN * 0.88;
-
-    const maxHeat = getSnowballMaxHeat(this.state.upgrades.lavaCoreHeat || 0);
-    const initHeat = source === 'hearth' ? maxHeat * BALANCE.hearth.spawnHeatRatio : 0;
+    sx = Math.max(-PLAYER.worldBound + tc.coreRadiusM, Math.min(PLAYER.worldBound - tc.coreRadiusM, sx));
+    sz = Math.max(-PLAYER.worldBound + tc.coreRadiusM, Math.min(PLAYER.worldBound - tc.coreRadiusM, sz));
 
     const ball = this.snowballPool.acquire(
       {
         x: sx,
         y: sy,
         z: sz,
-        radius: R_MIN,
+        vx,
+        vy,
+        vz,
+        radius: tc.coreRadiusM,
         heat: initHeat,
         maxHeat,
         hitCount: 0,
         generation: 0,
-        state: SNOWBALL_STATES.FREE_ROLLING,
+        state: SNOWBALL_STATES.CORE_THROWN,
         launchedByHammer: false,
       },
-      this.state.upgrades.maxActiveBalls || 0
+      up.maxActiveBalls || 0
     );
     if (!ball) return null;
 
-    this._resolveBallWorldCollisions(ball, false);
-    ball.position.y = this.getSnowSurfaceY(ball.position.x, ball.position.z) + ball.radius * 0.88;
-
     this.state.stats.totalSummons += 1;
+    this.state.stats.totalCoresThrown = (this.state.stats.totalCoresThrown || 0) + 1;
     this.events.push({
       type: 'snowball_summoned',
       id: ball.id,
       source,
+      chargeRatio,
       x: ball.position.x,
       y: ball.position.y,
       z: ball.position.z,
@@ -565,12 +634,56 @@ export class GameSimulation {
   }
 
   /** [E] 상호작용: 굴리기 해제 -> 3.2m 눈덩이 굴리기 토글 -> 중앙 화로 근처 소환 */
+  /** [V] 화석 음파 탐지 핑 (쿨타임 4초) */
+  performFossilRadar(ox = null, oz = null, ballRadius = R_MIN, heatRatio = 0, ignoreCooldown = false) {
+    const p = this.state.player;
+    if (!ignoreCooldown) {
+      if (p.radarCooldown > 0) return { pinged: false, count: 0 };
+      p.radarCooldown = BALANCE.fossils.radarCooldownSec;
+    }
+    const cx = ox ?? p.x;
+    const cz = oz ?? p.z;
+    const radius = getFossilRadarRadius(this.state.upgrades.fossilRadar || 0, ballRadius, heatRatio);
+    const found = this.fossils.triggerRadarPing(cx, cz, radius);
+    this.events.push({
+      type: 'fossil_radar_ping',
+      x: cx,
+      y: p.y + 0.2,
+      z: cz,
+      radius,
+      count: found.length,
+    });
+    return { pinged: true, radius, count: found.length, mounds: found };
+  }
+
+  /** 시선 내 EXPOSED 화석 흙무덤 발굴 타격 */
+  _tryExcavateAimedMound() {
+    const p = this.state.player;
+    const { dx, dy, dz } = this.getLookDirection();
+    const target = this.fossils.getExposedTarget(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz);
+    if (!target) return null;
+    p.swingCooldown = 0.26;
+    const res = this.fossils.hitMound(target.id, this);
+    if (res) {
+      this.events.push({
+        type: 'fossil_excavate_swing',
+        toolLevel: this.state.upgrades.excavationTool || 0,
+        excavated: res.excavated,
+      });
+    }
+    return res;
+  }
+
   performInteract() {
     const p = this.state.player;
     if (p.heldSnowballId) {
       const rel = this.releaseHeldSnowball(true);
       if (rel) return { action: 'release_snowball', id: rel.id };
     }
+
+    const digRes = this._tryExcavateAimedMound();
+    if (digRes) return { action: 'excavate_fossil', ...digRes };
+
     const grabbed = this.tryGrabSnowball('toggle');
     if (grabbed) return { action: 'grab_snowball', id: grabbed.id };
 
@@ -581,10 +694,17 @@ export class GameSimulation {
     return null;
   }
 
-  /** [좌클릭 단타] 망치 횡스윙 — 날리기 & 리바운드 강타 (Rebound Strike) */
+  /** [좌클릭 단타] 화석 자동 발굴 -> 맨손 밀기(미해금) / 열기 망치 횡스윙(해금) */
   performHammerSwing() {
     const p = this.state.player;
     if (p.swingCooldown > 0) return null;
+
+    // 1) 3.8m 이내 EXPOSED 화석 흙무덤 조준 시 자동 발굴 도구 전환 타격
+    if (!p.heldSnowballId) {
+      const digRes = this._tryExcavateAimedMound();
+      if (digRes) return { hit: true, action: 'excavate_fossil', ...digRes };
+    }
+
     p.swingCooldown = BALANCE.hammer.swingCooldownSec;
 
     let ball = null;
@@ -603,9 +723,43 @@ export class GameSimulation {
       if (found) ball = found.ball;
     }
 
+    const hammerUnlocked = (this.state.upgrades.unlockThermalHammer || 0) >= 1;
+
     if (!ball) {
-      this.events.push({ type: 'hammer_swing_start', hit: false, isRebound: false });
+      this.events.push({
+        type: hammerUnlocked ? 'hammer_swing_start' : 'hammer_push_start',
+        hit: false,
+        isRebound: false,
+      });
       return { hit: false };
+    }
+
+    // 맨손 모드: 리바운드/오버차지 없이 부드러운 맨손 밀기(Gentle Push)
+    if (!hammerUnlocked) {
+      const pushSpeed = getGentlePushSpeed(ball.radius, 0);
+      const pushPitch = Math.max(0.08, Math.min(0.45, p.pitch + 0.12));
+      const cosP = Math.cos(pushPitch);
+      ball.velocity.set(
+        Math.sin(p.yaw) * cosP * pushSpeed,
+        Math.sin(pushPitch) * pushSpeed * 0.55,
+        Math.cos(p.yaw) * cosP * pushSpeed
+      );
+      ball.state = SNOWBALL_STATES.FREE_ROLLING;
+      ball.idleSec = 0;
+      this.state.stats.totalStrikes += 1;
+      this.events.push({ type: 'hammer_push_start', hit: true, isRebound: false });
+      this.events.push({
+        type: 'snowball_strike',
+        id: ball.id,
+        hitCount: ball.hitCount,
+        launchSpeed: pushSpeed,
+        x: ball.position.x,
+        y: ball.position.y,
+        z: ball.position.z,
+        hitstopSec: 0,
+        gentlePush: true,
+      });
+      return { hit: true, isRebound: false, overcharged: false, ball, launchSpeed: pushSpeed, gentlePush: true };
     }
 
     const curSpeed = ball.velocity.length();
@@ -616,7 +770,6 @@ export class GameSimulation {
     if (isRebound) {
       ball.hitCount += 1;
       ball.heat = Math.min(ball.maxHeat, ball.heat + ball.maxHeat * BALANCE.hammer.reboundHeatGainRatio);
-      // 수동-자동 시너지: 리바운드 강타 시 오버차지(기본 6초 + 연쇄 업그레이드) 부여
       ball.overchargeTimer = getOverchargeDurationSec(this.state.upgrades.overchargeChain || 0);
       this.state.stats.totalRebounds += 1;
       this.state.stats.totalOvercharges += 1;
@@ -655,7 +808,7 @@ export class GameSimulation {
         overcharged: true,
         overchargeSec: ball.overchargeTimer,
         overchargeMeltMult: getOverchargeMeltMultiplier(true, ocLvl),
-        overchargeCrystalMult: getOverchargeCrystalMultiplier(true, ocLvl),
+        overchargeCashMult: getOverchargeCashMultiplier(true, ocLvl),
         x: ball.position.x,
         y: ball.position.y + ball.radius + 0.35,
         z: ball.position.z,
@@ -677,9 +830,13 @@ export class GameSimulation {
     return { hit: true, isRebound, overcharged: isRebound, ball, launchSpeed, hitCount: ball.hitCount };
   }
 
-  /** [우클릭] 망치 내려찍기 — 증기-용암 압력 폭발 & 잔열 분열 */
+  /** [우클릭] 망치 내려찍기 — 해금 시 압력 폭발 & 화석 음파 탐지 */
   performHammerSlam() {
     const p = this.state.player;
+    if ((this.state.upgrades.unlockThermalHammer || 0) < 1) {
+      this.events.push({ type: 'hammer_locked_notice' });
+      return { hit: false, exploded: false, locked: true };
+    }
     if (p.swingCooldown > 0) return null;
     p.swingCooldown = BALANCE.hammer.slamCooldownSec;
 
@@ -696,7 +853,11 @@ export class GameSimulation {
     this.events.push({ type: 'hammer_slam_start', hit: Boolean(ball) });
     if (!ball) return { hit: false, exploded: false };
 
-    return this._explodeSnowball(ball, true);
+    const res = this._explodeSnowball(ball, true);
+    if (res && res.exploded) {
+      this.performFossilRadar(ball.position.x, ball.position.z, ball.radius, ball.getHeatRatio(), true);
+    }
+    return res;
   }
 
   _explodeSnowball(ball, byPlayer = true) {
@@ -723,8 +884,9 @@ export class GameSimulation {
     const deltaAreaM2 = this.snowGrid.meltCircle(bx, bz, explodeRadius, meltDepth);
 
     const zone = getZoneAtPosition(bx, bz, WORLD.hearthPos.x, WORLD.hearthPos.z);
-    const crystalGain = getSteamCrystalGain(deltaAreaM2, hitCount, zone, isOver, up.crystalMagnet || 0, up.overchargeChain || 0);
-    this._awardCrystal(crystalGain, { x: bx, y: by, z: bz, isExplosion: true, deltaAreaM2 });
+    const overCashMult = getOverchargeCashMultiplier(isOver, up.overchargeChain || 0);
+    const cashGain = getSnowClearPayout(deltaAreaM2, hitCount, getZoneCashMultiplier(zone) * overCashMult, up.payoutMagnet || 0, 1);
+    this._awardCash(cashGain, { x: bx, y: by, z: bz, isExplosion: true, deltaAreaM2 });
 
     // 폭발 당시 radius >= R_MIN * 2.2이면 잔열로 소형 불구슬(generation + 1) 분열
     let childCount = 0;
@@ -780,23 +942,23 @@ export class GameSimulation {
       radius,
       explodeRadius,
       deltaAreaM2,
-      crystalGain,
+      cashGain,
       hitCount,
       generation,
       childCount,
       hitstopSec: byPlayer ? BALANCE.hammer.slamHitstopSec : 0,
     });
 
-    return { hit: true, exploded: true, explodeRadius, deltaAreaM2, crystalGain, childCount };
+    return { hit: true, exploded: true, explodeRadius, deltaAreaM2, cashGain, childCount };
   }
 
-  _awardCrystal(amount, { x = 0, y = 1, z = 0, isExplosion = false, deltaAreaM2 = 0 } = {}) {
+  _awardCash(amount, { x = 0, y = 1, z = 0, isExplosion = false, deltaAreaM2 = 0 } = {}) {
     if (amount <= 0) return 0;
-    this.state.resources.steamCrystal += amount;
-    this.state.stats.totalSteamCrystals += amount;
+    this.state.resources.cash += amount;
+    this.state.stats.totalCash += amount;
     if (isExplosion && amount >= 0.5) {
       this.events.push({
-        type: 'crystal_popup',
+        type: 'cash_popup',
         amount: Math.max(1, Math.round(amount)),
         exactAmount: amount,
         deltaAreaM2,
@@ -804,6 +966,16 @@ export class GameSimulation {
         y,
         z,
       });
+    }
+    return amount;
+  }
+
+  _awardFossil(amount, tierId, tierName, { x = 0, y = 1, z = 0 } = {}) {
+    if (amount <= 0) return 0;
+    this.state.resources.fossils += amount;
+    this.state.stats.totalFossils += amount;
+    if (tierId) {
+      this.state.fossilCodex[tierId] = (this.state.fossilCodex[tierId] || 0) + 1;
     }
     return amount;
   }
@@ -829,11 +1001,15 @@ export class GameSimulation {
     if (deltaAreaM2 > 0) {
       ball.totalMeltedM2 += deltaAreaM2;
       const zone = getZoneAtPosition(ball.position.x, ball.position.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-      this._awardCrystal(getSteamCrystalGain(deltaAreaM2, ball.hitCount, zone, isOver, up.crystalMagnet || 0, up.overchargeChain || 0), {
-        x: ball.position.x,
-        y: ball.position.y,
-        z: ball.position.z,
-      });
+      const overCashMult = getOverchargeCashMultiplier(isOver, up.overchargeChain || 0);
+      this._awardCash(
+        getSnowClearPayout(deltaAreaM2, ball.hitCount, getZoneCashMultiplier(zone) * overCashMult, up.payoutMagnet || 0, 1),
+        {
+          x: ball.position.x,
+          y: ball.position.y,
+          z: ball.position.z,
+        }
+      );
 
       this._trailAccum += dt;
       if (this._trailAccum >= 0.045) {
@@ -879,6 +1055,84 @@ export class GameSimulation {
 
       if (ball.state === SNOWBALL_STATES.REHEATING) {
         // 재점화 회수 화로 내부에서 0.8초 재가열 중 (ContraptionManager.update에서 관리)
+        continue;
+      }
+
+      if (ball.state === SNOWBALL_STATES.CORE_FORMING) {
+        const tc = BALANCE.thermalCore;
+        ball.formTimer -= dt;
+        const progress = Math.min(1, 1 - Math.max(0, ball.formTimer) / Math.max(0.01, tc.formDurationSec));
+        // easeOutBack
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        const u = progress - 1;
+        const eased = 1 + c3 * u * u * u + c1 * u * u;
+        ball.radius = Math.max(tc.coreRadiusM, ball.formStartRadius + (ball.formTargetRadius - ball.formStartRadius) * eased);
+        ball.position.y = this.getSnowSurfaceY(ball.position.x, ball.position.z) + ball.radius * 0.88;
+        if (ball.formTimer <= 0) {
+          ball.radius = ball.formTargetRadius;
+          ball.state = SNOWBALL_STATES.FREE_ROLLING;
+          ball.velocity.set(ball.formCarryVx || 0, 0, ball.formCarryVz || 0);
+          ball.idleSec = 0;
+        }
+        continue;
+      }
+
+      if (ball.state === SNOWBALL_STATES.CORE_THROWN) {
+        ball.velocity.y -= s.gravity * dt;
+        const drag = Math.max(0, 1 - s.airDrag * dt);
+        ball.velocity.x *= drag;
+        ball.velocity.z *= drag;
+        ball.position.x += ball.velocity.x * dt;
+        ball.position.y += ball.velocity.y * dt;
+        ball.position.z += ball.velocity.z * dt;
+        this._resolveBallWorldCollisions(ball, true);
+
+        const surfY = this.getSnowSurfaceY(ball.position.x, ball.position.z);
+        const floorY = surfY + ball.radius * 0.88;
+        if (ball.position.y <= floorY) {
+          ball.position.y = floorY;
+          const tc = BALANCE.thermalCore;
+          const snowDepth = this.snowGrid.getDepthAtWorld(ball.position.x, ball.position.z);
+
+          if (snowDepth >= 0.05) {
+            const dArea = this.snowGrid.meltCircle(ball.position.x, ball.position.z, tc.impactMeltRadiusM, tc.impactMeltDepthM);
+            if (dArea > 0) {
+              const zone = getZoneAtPosition(ball.position.x, ball.position.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
+              this._awardCash(getSnowClearPayout(dArea, 0, getZoneCashMultiplier(zone), up.payoutMagnet || 0, 1));
+            }
+            ball.state = SNOWBALL_STATES.CORE_FORMING;
+            ball.formTimer = tc.formDurationSec;
+            ball.formStartRadius = tc.coreRadiusM;
+            ball.formTargetRadius = R_MIN;
+            ball.formCarryVx = ball.velocity.x * tc.formCarrySpeedRatio;
+            ball.formCarryVz = ball.velocity.z * tc.formCarrySpeedRatio;
+            ball.velocity.set(0, 0, 0);
+            this.events.push({
+              type: 'core_sizzle',
+              id: ball.id,
+              x: ball.position.x,
+              y: surfY + 0.2,
+              z: ball.position.z,
+              radius: tc.impactMeltRadiusM,
+            });
+          } else {
+            // 맨땅에 떨어진 경우 소형 열탄 상태로 굴러가다 눈에 닿으면 정상 성장
+            ball.radius = tc.bareGroundRadiusM;
+            ball.state = SNOWBALL_STATES.FREE_ROLLING;
+            ball.velocity.set(ball.velocity.x * tc.formCarrySpeedRatio, 0, ball.velocity.z * tc.formCarrySpeedRatio);
+            ball.position.y = this.getSnowSurfaceY(ball.position.x, ball.position.z) + ball.radius * 0.88;
+            this.events.push({
+              type: 'core_sizzle',
+              id: ball.id,
+              x: ball.position.x,
+              y: surfY + 0.15,
+              z: ball.position.z,
+              radius: 0.45,
+              bareGround: true,
+            });
+          }
+        }
         continue;
       }
 
@@ -951,12 +1205,13 @@ export class GameSimulation {
             const impactDepth = getMeteorImpactMeltDepth(ball.radius, airTimeSec, ball.hitCount, rampLvl, unlockedCores);
             const deltaAreaM2 = this.snowGrid.meltCircle(ball.position.x, ball.position.z, impactRadius, impactDepth);
 
-            let crystalGain = 0;
+            let cashGain = 0;
             if (deltaAreaM2 > 0) {
               ball.totalMeltedM2 += deltaAreaM2;
               const zone = getZoneAtPosition(ball.position.x, ball.position.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-              crystalGain = getSteamCrystalGain(deltaAreaM2, ball.hitCount, zone, isOver, up.crystalMagnet || 0, up.overchargeChain || 0);
-              this._awardCrystal(crystalGain, {
+              const overCashMult = getOverchargeCashMultiplier(isOver, up.overchargeChain || 0);
+              cashGain = getSnowClearPayout(deltaAreaM2, ball.hitCount, getZoneCashMultiplier(zone) * overCashMult, up.payoutMagnet || 0, 1);
+              this._awardCash(cashGain, {
                 x: ball.position.x,
                 y: ball.position.y,
                 z: ball.position.z,
@@ -984,7 +1239,7 @@ export class GameSimulation {
               impactRadius,
               airTime: airTimeSec,
               deltaAreaM2,
-              crystalGain,
+              cashGain,
               isOvercharged: isOver,
             });
           } else if (ball.state === SNOWBALL_STATES.AIRBORNE && Math.abs(ball.velocity.y) > 1.8) {
@@ -1004,7 +1259,8 @@ export class GameSimulation {
             );
             if (splashArea > 0) {
               const zone = getZoneAtPosition(ball.position.x, ball.position.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-              this._awardCrystal(getSteamCrystalGain(splashArea, ball.hitCount, zone, isOver, up.crystalMagnet || 0, up.overchargeChain || 0));
+              const overCashMult = getOverchargeCashMultiplier(isOver, up.overchargeChain || 0);
+              this._awardCash(getSnowClearPayout(splashArea, ball.hitCount, getZoneCashMultiplier(zone) * overCashMult, up.payoutMagnet || 0, 1));
             }
             this.events.push({
               type: 'snowball_bounce',
@@ -1061,7 +1317,8 @@ export class GameSimulation {
           const popArea = this.snowGrid.meltCircle(ball.position.x, ball.position.z, popR, 1.8 * getPermanentMeltMultiplier(unlockedCores));
           if (popArea > 0) {
             const zone = getZoneAtPosition(ball.position.x, ball.position.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-            this._awardCrystal(getSteamCrystalGain(popArea, ball.hitCount, zone, isOver, up.crystalMagnet || 0, up.overchargeChain || 0));
+            const overCashMult = getOverchargeCashMultiplier(isOver, up.overchargeChain || 0);
+            this._awardCash(getSnowClearPayout(popArea, ball.hitCount, getZoneCashMultiplier(zone) * overCashMult, up.payoutMagnet || 0, 1));
           }
           this.snowballPool.release(ball);
           continue;
@@ -1161,16 +1418,31 @@ export class GameSimulation {
       p.heldSnowballMode = null;
     }
 
+    // 3.8m 이내 EXPOSED 화석 흙무덤 조준 시 자동 발굴 프롬프트
+    const fossilTarget = this.fossils.getExposedTarget(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz);
+    if (fossilTarget) {
+      const rem = this.fossils.getRemainingHits(fossilTarget, this.state.upgrades.excavationTool || 0);
+      p.targetInfo = {
+        kind: 'fossil',
+        id: fossilTarget.id,
+        critReady: true,
+        prompt: `${fossilTarget.tierName} · [LMB / E] 파내기 (남은 타수 ${rem})`,
+      };
+      return;
+    }
+
     const hit = this.findTargetSnowball(BALANCE.hammer.swingRangeM, false);
     if (hit) {
       const { ball, dist } = hit;
       const pct = Math.round(ball.getHeatRatio() * 100);
-      const reboundReady = (ball.state === SNOWBALL_STATES.AIRBORNE || ball.state === SNOWBALL_STATES.FREE_ROLLING)
+      const hammerUnlocked = (this.state.upgrades.unlockThermalHammer || 0) >= 1;
+      const reboundReady = hammerUnlocked
+        && (ball.state === SNOWBALL_STATES.AIRBORNE || ball.state === SNOWBALL_STATES.FREE_ROLLING)
         && (ball.launchedByHammer || ball.velocity.length() >= BALANCE.hammer.reboundMinSpeed || ball.generation > 0);
       const cmds = [];
       if (dist <= BALANCE.snowball.grabRangeM) cmds.push(reboundReady ? '[E] 굴리기' : '[E/좌홀드] 굴리기');
-      cmds.push(reboundReady ? '[좌클릭] 리바운드(오버차지!)' : '[좌클릭] 날리기');
-      if (dist <= BALANCE.hammer.slamRangeM) cmds.push('[우클릭] 압력 폭발');
+      cmds.push(hammerUnlocked ? (reboundReady ? '[좌클릭] 리바운드(오버차지!)' : '[좌클릭] 날리기') : '[좌클릭] 밀기');
+      if (hammerUnlocked && dist <= BALANCE.hammer.slamRangeM) cmds.push('[우클릭] 압력 폭발');
       p.targetInfo = {
         kind: 'snowball',
         id: ball.id,
@@ -1184,13 +1456,13 @@ export class GameSimulation {
       const gy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
       const tH = raySphereHit(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz, WORLD.hearthPos.x, gy + 0.7, WORLD.hearthPos.z, 1.45, BALANCE.hearth.summonRangeM);
       if (tH < Infinity) {
-        p.targetInfo = { kind: 'hearth', critReady: true, prompt: '[E] 중앙 화로에서 열기 눈덩이 소환' };
+        p.targetInfo = { kind: 'hearth', critReady: true, prompt: '[E] 화로에서 달궈진 열탄 꺼내기' };
         return;
       }
     }
 
     if (this.snowballPool.getActiveCount() === 0 && this.contraptions.items.length === 0) {
-      p.targetInfo = { kind: 'hint', critReady: false, prompt: '[F] 눈덩이 소환 · [1~4] 코스 장치 배치' };
+      p.targetInfo = { kind: 'hint', critReady: false, prompt: '[F] 열탄 던지기 (홀드 차지) · [V] 화석 탐지' };
       return;
     }
     p.targetInfo = null;
@@ -1207,12 +1479,13 @@ export class GameSimulation {
       const dArea = this.snowGrid.meltCircle(x, z, r, depth * getPermanentMeltMultiplier(unlockedCores));
       if (dArea > 0) {
         const zId = getZoneAtPosition(x, z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-        this._awardCrystal(getSteamCrystalGain(dArea, 0, zId, false, up.crystalMagnet || 0, up.overchargeChain || 0));
+        this._awardCash(getSnowClearPayout(dArea, 0, getZoneCashMultiplier(zId), up.payoutMagnet || 0, 1));
       }
     });
     this._updateSnowballs(clampedDt);
     this.contraptions.update(clampedDt, this);
     this.treasures.update(clampedDt, this);
+    this.fossils.update(clampedDt, this);
     if (this.buildMode.active) this.buildMode.updatePreview(this);
     this._syncSnowStats();
     this._checkMilestones();
@@ -1221,16 +1494,23 @@ export class GameSimulation {
 
   saveToStorage() {
     try {
+      const excavatedMoundIds = [];
+      for (let i = 0; i < this.fossils.mounds.length; i++) {
+        if (this.fossils.mounds[i].state === MOUND_STATES.EXCAVATED) {
+          excavatedMoundIds.push(this.fossils.mounds[i].id);
+        }
+      }
       const payload = {
-        v: 3,
+        v: 4,
         state: {
           ...this.state,
-          player: { ...this.state.player, heldSnowballId: null, heldSnowballMode: null, targetInfo: null },
+          player: { ...this.state.player, heldSnowballId: null, heldSnowballMode: null, targetInfo: null, coreCharging: false, coreChargeSec: 0 },
         },
         snowChunks: this.snowGrid.serialize(),
         snowballs: this.snowballPool.serialize(),
         contraptions: this.contraptions.serialize(),
         treasures: this.treasures.serialize(),
+        excavatedMoundIds,
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
       return true;
@@ -1244,23 +1524,48 @@ export class GameSimulation {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      if (!parsed || parsed.v !== 3 || !parsed.state) return false;
+      if (!parsed || (parsed.v !== 3 && parsed.v !== 4) || !parsed.state) return false;
       const fresh = createInitialState();
+      const oldRes = parsed.state.resources || {};
+      const oldUp = parsed.state.upgrades || {};
+      const oldStats = parsed.state.stats || {};
+
+      // 구버전(steamCrystal / crystalMagnet) -> 현금(cash / payoutMagnet) & 화석(fossils) 안전 마이그레이션
+      const migratedCash = oldRes.cash ?? oldRes.steamCrystal ?? 0;
+      const migratedFossils = oldRes.fossils ?? 0;
+      const migratedUpgrades = { ...fresh.upgrades, ...oldUp };
+      if (oldUp.crystalMagnet !== undefined && oldUp.payoutMagnet === undefined) {
+        migratedUpgrades.payoutMagnet = oldUp.crystalMagnet;
+      }
+      delete migratedUpgrades.crystalMagnet;
+
       this.state = {
         ...fresh,
         ...parsed.state,
-        player: { ...fresh.player, ...(parsed.state.player || {}), heldSnowballId: null, heldSnowballMode: null, targetInfo: null },
-        resources: { ...fresh.resources, ...(parsed.state.resources || {}) },
+        player: { ...fresh.player, ...(parsed.state.player || {}), heldSnowballId: null, heldSnowballMode: null, targetInfo: null, coreCharging: false, coreChargeSec: 0 },
+        resources: { cash: migratedCash, fossils: migratedFossils },
         world: { ...fresh.world, ...(parsed.state.world || {}) },
-        upgrades: { ...fresh.upgrades, ...(parsed.state.upgrades || {}) },
+        upgrades: migratedUpgrades,
+        fossilCodex: { ...(parsed.state.fossilCodex || {}) },
         milestones: Array.isArray(parsed.state.milestones) ? parsed.state.milestones.slice() : [],
-        stats: { ...fresh.stats, ...(parsed.state.stats || {}) },
+        stats: {
+          ...fresh.stats,
+          ...oldStats,
+          totalCash: oldStats.totalCash ?? oldStats.totalSteamCrystals ?? 0,
+        },
       };
       this.playerCtrl.state = this.state.player;
       if (parsed.snowChunks) this.snowGrid.deserialize(parsed.snowChunks);
       this.snowballPool.deserialize(parsed.snowballs || [], this.state.upgrades);
       this.contraptions.deserialize(parsed.contraptions || []);
       this.treasures.deserialize(parsed.treasures || []);
+      this.fossils.reset();
+      if (Array.isArray(parsed.excavatedMoundIds)) {
+        const set = new Set(parsed.excavatedMoundIds);
+        for (const m of this.fossils.mounds) {
+          if (set.has(m.id)) m.state = MOUND_STATES.EXCAVATED;
+        }
+      }
       this.buildMode.cancel();
       this._syncSnowStats();
       return true;
@@ -1277,6 +1582,7 @@ export class GameSimulation {
     this.snowballPool.clear();
     this.contraptions.clear();
     this.treasures.reset();
+    this.fossils.reset();
     this.buildMode.cancel();
     const resetSnow = this.snowGrid.getDepthAtWorld(this.state.player.x, this.state.player.z);
     this.state.player.y = getGroundElevation(this.state.player.x, this.state.player.z) + getPlayerFloorOffset(resetSnow);
@@ -1305,15 +1611,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=64'),
-    import('./snowChunks.js?v=64'),
-    import('./entities/environment.js?v=64'),
-    import('./entities/hammer.js?v=64'),
-    import('./entities/thawFoliage.js?v=64'),
-    import('./ui/topHud.js?v=64'),
-    import('./ui/upgradeShop.js?v=64'),
-    import('./ui/menu.js?v=64'),
-    import('./audio/sfx.js?v=64'),
+    import('./core/renderer.js?v=59'),
+    import('./snowChunks.js?v=59'),
+    import('./entities/environment.js?v=59'),
+    import('./entities/viewmodel.js?v=59'),
+    import('./entities/thawFoliage.js?v=59'),
+    import('./ui/topHud.js?v=59'),
+    import('./ui/upgradeShop.js?v=59'),
+    import('./ui/menu.js?v=59'),
+    import('./audio/sfx.js?v=59'),
   ]);
 
   const sim = new GameSimulation();
@@ -1333,14 +1639,19 @@ export async function bootGame(canvas) {
   const snowballView = new SnowballView(THREE, scene, sim);
   const contraptionView = new ContraptionView(THREE, scene, sim.contraptions);
   const treasureView = new BuriedTreasureView(THREE, scene, sim);
+  const fossilView = new FossilMoundView(THREE, scene, sim);
   const foliageView = new ThawFoliageView(THREE, scene, sim);
   const buildModeView = new BuildModeView(THREE, scene, sim);
   const hammerView = new ThermalHammerView(THREE, camera);
+  hammerView.setHammerUnlocked((sim.state.upgrades.unlockThermalHammer || 0) >= 1);
   const hud = new TopHud();
   hud.onCounterTick = (intensity) => sfx.playCounterTick(intensity);
 
   const upgradeShop = new UpgradeShopUI(sim, () => {
     sfx.playUpgradeBuy();
+    const unlocked = (sim.state.upgrades.unlockThermalHammer || 0) >= 1;
+    hammerView.setHammerUnlocked(unlocked);
+    menu.setHammerUnlocked(unlocked);
     hud.update(sim, 1 / 60);
   });
   hud.bindHotbarClick((slot) => sim.buildMode.selectSlot(slot, sim));
@@ -1462,7 +1773,9 @@ export async function bootGame(canvas) {
     onBuildPlace: () => sim.buildMode.tryPlace(sim),
     onBuildCancel: () => sim.buildMode.cancel(),
     onBuildDemolish: () => sim.buildMode.tryDemolish(sim),
-    onSummonField: () => sim.summonSnowball('field'),
+    onCoreChargeStart: () => sim.startCoreCharge(),
+    onCoreThrowRelease: () => sim.releaseCoreThrow(),
+    onFossilRadar: () => sim.performFossilRadar(),
     onInteract: () => sim.performInteract(),
     canGrabSlowSnowball: () => sim.canGrabSlowSnowball(),
     onGrabHold: () => sim.tryGrabSnowball('hold'),
@@ -1482,23 +1795,51 @@ export async function bootGame(canvas) {
     if (ev.type === 'footstep') {
       sfx.playFootstep(ev.surface);
     } else if (ev.type === 'snowball_summoned') {
-      sfx.playSnowballSummon(ev.source === 'hearth');
+      if (ev.source === 'field') {
+        sfx.playCoreToss(ev.chargeRatio || 0);
+        hammerView.triggerCoreThrow();
+      } else {
+        sfx.playSnowballSummon(true);
+      }
       menu.completeOnboarding('summon');
-      const n = scaledCount(16);
+      const n = scaledCount(10);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + Math.random() * 0.3;
-        const spd = 1.4 + Math.random() * 2.2;
+        const spd = 1.0 + Math.random() * 1.6;
         spawnParticle({
-          x: ev.x + Math.cos(a) * 0.25,
+          x: ev.x + Math.cos(a) * 0.14,
           y: ev.y,
-          z: ev.z + Math.sin(a) * 0.25,
+          z: ev.z + Math.sin(a) * 0.14,
           vx: Math.cos(a) * spd,
-          vy: 1.5 + Math.random() * 1.9,
+          vy: 0.8 + Math.random() * 1.2,
+          vz: Math.sin(a) * spd,
+          gravity: -6.5,
+          scale: 0.28 + Math.random() * 0.2,
+          maxLife: 0.36,
+          color: PALETTE.fireMid,
+        });
+      }
+    } else if (ev.type === 'core_sizzle') {
+      sfx.playCoreSizzle?.();
+      snowballView.spawnBlastRing(ev.x, ev.y, ev.z, ev.radius * 1.15, true);
+      for (let s = 0; s < 5; s++) {
+        snowballView.spawnSteamBillboard(ev.x + (Math.random() - 0.5) * 0.6, ev.y + 0.12, ev.z + (Math.random() - 0.5) * 0.6, 0.75);
+      }
+      const n = scaledCount(22);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 1.8 + Math.random() * 3.4;
+        spawnParticle({
+          x: ev.x,
+          y: ev.y + 0.08,
+          z: ev.z,
+          vx: Math.cos(a) * spd,
+          vy: 1.8 + Math.random() * 2.6,
           vz: Math.sin(a) * spd,
           gravity: -7.5,
-          scale: 0.45 + Math.random() * 0.38,
-          maxLife: 0.48,
-          color: i % 3 === 0 ? PALETTE.fireMid : PALETTE.snowSun,
+          scale: 0.42 + Math.random() * 0.34,
+          maxLife: 0.5,
+          color: i % 3 === 0 ? PALETTE.goldEmber : (i % 3 === 1 ? PALETTE.fireMid : PALETTE.snowSun),
         });
       }
     } else if (ev.type === 'snowball_grabbed') {
@@ -1506,8 +1847,53 @@ export async function bootGame(canvas) {
     } else if (ev.type === 'hammer_swing_start') {
       hammerView.triggerSwing(ev.isRebound);
       if (!ev.hit) sfx.playHammerSwing(false, false, 0);
+    } else if (ev.type === 'hammer_push_start') {
+      hammerView.triggerPushSwing();
+      if (!ev.hit) sfx.playFootstep('snow');
     } else if (ev.type === 'hammer_slam_start') {
       hammerView.triggerSlam();
+    } else if (ev.type === 'fossil_excavate_swing') {
+      hammerView.triggerExcavate(ev.toolLevel || 0);
+    } else if (ev.type === 'cash_popup') {
+      sfx.playCashChime(ev.amount || 0);
+    } else if (ev.type === 'fossil_hit') {
+      sfx.playDigHit(ev.toolLevel || 0, false);
+      menu.completeOnboarding('dig');
+      sim.playerCtrl.addTrauma(0.14);
+      const n = scaledCount(14);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 1.6 + Math.random() * 2.8;
+        spawnParticle({
+          x: ev.x, y: ev.y, z: ev.z,
+          vx: Math.cos(a) * spd, vy: 1.8 + Math.random() * 2.2, vz: Math.sin(a) * spd,
+          gravity: -10.5, scale: 0.32 + Math.random() * 0.24, maxLife: 0.44,
+          color: i % 2 === 0 ? 0x4d3a2c : 0x7b7e84,
+        });
+      }
+    } else if (ev.type === 'fossil_excavated') {
+      sfx.playDigHit(ev.toolLevel || 0, true);
+      sfx.playFossilFound(ev.tierIndex || 0);
+      menu.completeOnboarding('dig');
+      sim.playerCtrl.addTrauma(0.28);
+      spawnWorldFloat(ev.x, ev.y + 0.5, ev.z, `+${ev.fossilGain} 🦴 · +${formatCash(ev.bonusCash)}`, 'is-treasure');
+      const n = scaledCount(26);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 2.0 + Math.random() * 3.8;
+        spawnParticle({
+          x: ev.x, y: ev.y, z: ev.z,
+          vx: Math.cos(a) * spd, vy: 2.2 + Math.random() * 3.0, vz: Math.sin(a) * spd,
+          gravity: -8.5, scale: 0.42 + Math.random() * 0.3, maxLife: 0.56,
+          color: i % 3 === 0 ? 0xf2e4c8 : (i % 3 === 1 ? PALETTE.goldEmber : 0x5c4433),
+        });
+      }
+    } else if (ev.type === 'fossil_radar_ping') {
+      sfx.playSonarPing(ev.count || 0);
+      menu.completeOnboarding('radar');
+      snowballView.spawnBlastRing(ev.x, ev.y, ev.z, Math.min(28, ev.radius * 0.65), true);
+    } else if (ev.type === 'hammer_locked_notice') {
+      hud.showNotice('강화소[Tab]에서 열기 망치를 해금하세요');
     } else if (ev.type === 'snowball_strike') {
       sfx.playHammerSwing(true, false, ev.hitCount || 0);
       menu.completeOnboarding('strike');
@@ -1765,6 +2151,7 @@ export async function bootGame(canvas) {
     } else if (ev.type === 'game_reset') {
       foliageView.reset();
       snowChunks.markAllDirty();
+      hammerView.setHammerUnlocked(false);
       hud.syncImmediate(sim);
     }
     hud.handleEvent(ev);
@@ -1785,6 +2172,7 @@ export async function bootGame(canvas) {
     snowballView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
     contraptionView.update(Math.max(0, worldDt), sim.state.elapsedSec, sim.state.upgrades);
     treasureView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
+    fossilView.update(Math.max(0, worldDt), sim.state.elapsedSec);
     foliageView.update(Math.max(0, worldDt), sim.state.elapsedSec);
     buildModeView.update(sim.state.elapsedSec);
 
@@ -1811,7 +2199,8 @@ export async function bootGame(canvas) {
 
     sim.playerCtrl.syncCamera(camera, dt);
     const moveSpd = Math.hypot(p.vx || 0, p.vz || 0);
-    hammerView.update(dt, sim.state.elapsedSec, moveSpd, Boolean(p.heldSnowballId), p.yaw, p.pitch);
+    const chargeRatio = p.coreCharging ? Math.min(1, p.coreChargeSec / BALANCE.thermalCore.maxChargeSec) : 0;
+    hammerView.update(dt, sim.state.elapsedSec, moveSpd, Boolean(p.heldSnowballId), p.yaw, p.pitch, chargeRatio);
 
     // 파티클 업데이트
     const pDt = Math.min(dt, Math.max(0, worldDt) + (dt - Math.min(dt, worldDt)) * 0.2);
@@ -1934,6 +2323,7 @@ export async function bootGame(canvas) {
     valleyEnv,
     contraptionView,
     treasureView,
+    fossilView,
     foliageView,
     buildModeView,
     hammerView,

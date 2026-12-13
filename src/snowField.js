@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SNOWBOUND HEARTH — 10,000,000 m² 희소 청크(Sparse Chunk) 적설 모델 (보존 모듈)
  *
  * - 월드는 32m x 32m 청크로 나누고, 실제로 눈이 녹은 청크만 Float32Array를 할당함.
@@ -12,8 +12,8 @@ import {
   getInitialSnowDepthAt,
   getMeltResistanceAt,
   getWorldSize,
-} from './data/balance.js?v=64';
-import { WORLD } from './config.js?v=64';
+} from './data/balance.js?v=59';
+import { WORLD } from './config.js?v=59';
 
 const MELT_EPS = 1e-7;
 const BARE_INIT = 0.001;

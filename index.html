@@ -1,10 +1,10 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH — 열기 눈덩이 &amp; 열기 망치</title>
-  <link rel="stylesheet" href="./style.css?v=64" />
+  <link rel="stylesheet" href="./style.css?v=59" />
   <script type="importmap">
     {
       "imports": {
@@ -20,9 +20,12 @@
   <!-- 화면 가장자리 따뜻한 열기 글로우 & 타격/폭발 열기 펄스 비네트 -->
   <div id="screen-heat-vignette" class="screen-heat-vignette" aria-hidden="true"></div>
 
-  <!-- 정중앙 1인칭 크로스헤어 & 1줄 컨텍스트 프롬프트 -->
+  <!-- 정중앙 1인칭 크로스헤어 & 1줄 컨텍스트 프롬프트 & 열탄 투척 차지 게이지 -->
   <div class="crosshair-wrap">
     <div id="crosshair-dot" class="crosshair-dot"></div>
+    <div id="core-charge-bar" class="core-charge-bar" aria-hidden="true">
+      <div id="core-charge-fill" class="core-charge-fill"></div>
+    </div>
     <div id="crosshair-prompt" class="crosshair-prompt"></div>
     <div id="crosshair-feedback" class="crosshair-feedback"></div>
   </div>
@@ -40,7 +43,11 @@
     </span>
     <span class="mini-pill mini-summon" data-top="summonReady">
       <kbd>F</kbd>
-      <b data-top="summonText">소환</b>
+      <b data-top="summonText">열탄</b>
+    </span>
+    <span class="mini-pill mini-skill-pill" data-top="radarPill">
+      <kbd>V</kbd>
+      <b data-top="radarText">탐지</b>
     </span>
     <span class="mini-pill mini-shop-pill" data-top="shopHint">
       <kbd>Tab</kbd>
@@ -73,21 +80,23 @@
     <div class="top-goal" data-top="goal" data-fit></div>
   </section>
 
-  <!-- 신규 우상단 주재화 HUD: 증기 결정 (아이콘 + tabular-nums 숫자, 텍스트 라벨 최소화) -->
-  <header class="crystal-hud" aria-label="증기 결정">
-    <svg class="crystal-icon" viewBox="0 0 28 28" aria-hidden="true">
-      <defs>
-        <linearGradient id="crystalGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#fff9db" />
-          <stop offset="48%" stop-color="#ffd262" />
-          <stop offset="100%" stop-color="#ff7a1a" />
-        </linearGradient>
-      </defs>
-      <polygon points="14,2 23,10 19,25 9,25 5,10" fill="url(#crystalGrad)" stroke="#4c260a" stroke-width="1.6" />
-      <polygon points="14,2 18,11 14,24 10,11" fill="rgba(255,255,255,0.48)" />
-      <line x1="5" y1="10" x2="23" y2="10" stroke="rgba(255,255,255,0.55)" stroke-width="1" />
-    </svg>
-    <b class="crystal-value" data-top="crystal">0</b>
+  <!-- 우상단 이중 재화 HUD: 현금($) 배지 + 화석 표본 배지 -->
+  <header class="currency-hud" aria-label="보유 현금 및 화석 표본">
+    <div class="crystal-hud cash-hud" title="제설 수당 (현금 $)">
+      <svg class="crystal-icon" viewBox="0 0 28 28" aria-hidden="true">
+        <circle cx="14" cy="14" r="11" fill="#c9933b" stroke="#3a2109" stroke-width="1.8" />
+        <circle cx="14" cy="14" r="8.4" fill="none" stroke="#ffe5a3" stroke-width="1.2" opacity="0.7" />
+        <text x="14" y="18.5" text-anchor="middle" font-size="13.5" font-weight="800" fill="#2b1706" font-family="sans-serif">$</text>
+      </svg>
+      <b class="crystal-value" data-top="cash">$0</b>
+    </div>
+    <div class="crystal-hud fossil-hud" title="발굴 화석 표본">
+      <svg class="crystal-icon" viewBox="0 0 28 28" aria-hidden="true">
+        <path d="M14 4c5.5 0 10 4.2 10 9.6 0 4.6-3.4 8.4-8 8.4-3.7 0-6.5-2.6-6.5-6 0-2.8 2-5 4.8-5 2.1 0 3.7 1.5 3.7 3.5 0 1.6-1.2 2.8-2.7 2.8-1.2 0-2.1-.9-2.1-2" fill="none" stroke="#efe2c4" stroke-width="2.5" stroke-linecap="round" />
+        <circle cx="14.5" cy="14.5" r="1.4" fill="#d4b986" />
+      </svg>
+      <b class="crystal-value" data-top="fossils">0</b>
+    </div>
   </header>
 
   <!-- 대량 폭발·착탄 시 화면 중앙 하단 "+NNN" 경쾌한 팝업 레이어 -->
@@ -174,15 +183,17 @@
       <div class="shop-header">
         <div class="shop-title-group">
           <h2>열기 강화소</h2>
-          <span class="shop-core-badge" title="해동된 고대 열기 코어 (개당 영구 해빙 +8%)">코어 <b id="shop-core-val">0/10 (+0%)</b></span>
+          <span class="shop-core-badge" title="발굴 완료 화석 지층">화석 발굴 <b id="shop-fossil-count">0</b></span>
         </div>
         <div class="shop-header-right">
-          <span class="shop-crystal-pill"><span class="slot-gem"></span><b id="shop-crystal-val">0</b></span>
+          <span class="shop-crystal-pill"><span class="slot-cash">$</span><b id="shop-cash-val">$0</b></span>
+          <span class="shop-crystal-pill shop-fossil-pill"><span>🦴</span><b id="shop-fossil-val">0</b></span>
           <button id="shop-close-btn" type="button" class="pause-btn">닫기 [Tab]</button>
         </div>
       </div>
       <div id="shop-tabs" class="shop-tabs" role="tablist"></div>
       <div id="shop-grid" class="shop-grid"></div>
+      <div id="shop-fossil-codex" class="shop-fossil-codex" aria-label="화석 도감"></div>
     </div>
   </div>
 
@@ -221,7 +232,7 @@
       </div>
 
       <div class="pause-controls">
-        <div><kbd>F</kbd> 생성 · <kbd>좌홀드/E</kbd> 굴리기 · <kbd>좌클릭</kbd> 망치/리바운드 · <kbd>우클릭</kbd> 내려찍기</div>
+        <div><kbd>F</kbd> 열탄 투척(홀드 차지) · <kbd>좌홀드/E</kbd> 굴리기·파내기 · <kbd>좌클릭</kbd> 밀기/망치 · <kbd>우클릭</kbd> 폭발+탐지 · <kbd>V</kbd> 음파 탐지</div>
         <div><kbd>1~4</kbd> 장치 · <kbd>Q/E</kbd> 15° 회전 · <kbd>X</kbd> 철거(100% 환급) · <kbd>Tab</kbd> 강화소 · <kbd>R</kbd> 자석 · <kbd>G</kbd> 폭주</div>
       </div>
 
@@ -235,6 +246,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/game.js?v=64"></script>
+  <script type="module" src="./src/game.js?v=59"></script>
 </body>
 </html>

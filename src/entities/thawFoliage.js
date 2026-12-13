@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SNOWBOUND HEARTH — Restored c2b325c Thawed Ground Details (Pebbles + Pine Needles/Twigs + Alpine Grass)
  *
  * - c2b325c _initThawedGroundDetails()의 자갈(0x73777c/0x5c4f43/0x86817a) + 떨어진 솔잎/잔가지(0x6b4d33/0x425233/0x7a6345)
@@ -6,8 +6,8 @@
  * - InstancedMesh 3드로우콜로 50FPS+ 유지
  */
 
-import { getInitialSnowDepthAt, getTerrainSurfaceOffset } from '../data/balance.js?v=64';
-import { getGroundElevation } from '../config.js?v=64';
+import { getInitialSnowDepthAt, getTerrainSurfaceOffset } from '../data/balance.js?v=59';
+import { getGroundElevation } from '../config.js?v=59';
 
 function hash2D(ix, iz, salt = 0) {
   let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(salt, 1442695041);

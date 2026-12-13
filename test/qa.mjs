@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SNOWBOUND HEARTH — Phase 1 + 2 + 3 + 4 Full Automated QA Suite
  * 실행: node test/qa.mjs
  */
@@ -15,6 +15,8 @@ import {
   UPGRADE_DEFS,
   getUpgradeCost,
   getUpgradeCostById,
+  getUpgradeCurrency,
+  isUpgradePrereqMet,
   getRemainingSnowAreaM2,
   getZoneAtPosition,
   getZoneDef,
@@ -32,8 +34,8 @@ import {
   getSnowballMeltRadius,
   getHammerLaunchSpeed,
   getSnowballExplodeRadius,
-  getSteamCrystalGain,
-  getZoneCrystalMultiplier,
+  getSnowClearPayout,
+  getZoneCashMultiplier,
   getContraptionBuildCost,
   getContraptionRefund,
   isContraptionUnlocked,
@@ -51,30 +53,35 @@ import {
   getDispenserIntervalSec,
   getOverchargeDurationSec,
   getOverchargeMeltMultiplier,
-  getOverchargeCrystalMultiplier,
+  getOverchargeCashMultiplier,
+  getCoreThrowVelocity,
+  getFossilRequiredHits,
+  getFossilReward,
+  getFossilRadarRadius,
   getVisualSnowHeight,
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
-} from '../src/data/balance.js?v=64';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=64';
-import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=64';
-import { SparseSnowField } from '../src/snowField.js?v=64';
+} from '../src/data/balance.js?v=59';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=59';
+import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=59';
+import { SparseSnowField } from '../src/snowField.js?v=59';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=64';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=64';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=64';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=64';
+} from '../src/entities/snowball.js?v=59';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=59';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=59';
+import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=59';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=59';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=64';
-import { GameSimulation } from '../src/game.js?v=64';
+} from '../src/ui/menu.js?v=59';
+import { GameSimulation } from '../src/game.js?v=59';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -111,10 +118,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=64 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=64 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=59 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=59 Consistency');
 {
-  assert(VERSION === '64', `config VERSION === '64' (actual=${VERSION})`);
+  assert(VERSION === '59', `config VERSION === '59' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -167,7 +174,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=6
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=64 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=59 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -214,7 +221,7 @@ section('2. Original Formulas (Phase 1 + 2 + 3)');
 {
   assert(TOTAL_AREA_M2 === 10_000_000 && approx(R_MIN, 0.45), 'TOTAL_AREA_M2=10,000,000 & R_MIN=0.45m');
   assert(getRemainingSnowAreaM2(2965) === 9_997_035, 'getRemainingSnowAreaM2 차감 수식 정확');
-  assert(UPGRADE_TABS.length === 4 && UPGRADE_DEFS.length === 16, `강화소 4탭 · 16종 업그레이드 정의 (tabs=${UPGRADE_TABS.length}, defs=${UPGRADE_DEFS.length})`);
+  assert(UPGRADE_TABS.length === 4 && UPGRADE_DEFS.length === 19, `강화소 4탭 · 19종 업그레이드 정의 (tabs=${UPGRADE_TABS.length}, defs=${UPGRADE_DEFS.length})`);
 
   // 모든 16종 업그레이드 비용이 getUpgradeCost(baseCost, growthRate, level) 원본 수식과 일치
   let allCostsMatch = true;
@@ -244,7 +251,7 @@ section('2. Original Formulas (Phase 1 + 2 + 3)');
   assert(approx(getSnowballHeatDelta(2.5, 3, 0), 2.5 * getSnowballHeatGainPerMeter(0) * 1.45, 1e-6), 'dHeat 원본 수식');
   assert(approx(getSnowballMeltRadius(0.9, 60, 100, true, 0, 0), 0.9 * (1.15 + 0.35 * 0.6) * 1.6, 1e-6), 'meltRadius 오버차지 1.6×');
   assert(approx(getMeteorImpactRadius(0.8, 1.25, 2, true, 1, 0, 0), 0.8 * (2.2 + 0.8 * 1.25) * 1.3 * 1.6, 1e-6), '운석 착탄 반경 & 오버차지 1.6×');
-  assert(approx(getSteamCrystalGain(10, 2, 3, true, 0, 0), 10 * BALANCE.crystal.baseCrystalPerM2 * 1.5 * 7.5 * 2.0, 1e-6), '증기 결정 Zone 3(7.5×) + 오버차지(2.0×)');
+  assert(approx(getSnowClearPayout(10, 2, getZoneCashMultiplier(3) * getOverchargeCashMultiplier(true, 0), 0, 1), 10 * BALANCE.cash.baseDollarPerM2 * 1.5 * 7.5 * 2.0, 1e-6), '제설 수당($) Zone 3(7.5×) + 오버차지(2.0×)');
   assert(approx(getPermanentMeltMultiplier(10), 1.8, 1e-6), '고대 열기 코어 10개 영구 해빙 배율 +80% (1.8×)');
 }
 
@@ -277,25 +284,19 @@ section('3. 3-Zone Concentric Snowfield, Slopes, Ice Trench & No Invisible Walls
   assert(sim.state.player.x > xBefore + 1.0 && sim.state.world.currentZone === 3, 'Zone 3 깊은 설원 자유 이동 확인');
 }
 
-// ── 4. 매립 보물 18개 (고대 코어 10 + 간헐천 5 + Roll-Bot 3) 검증 ────────────
-section('4. 18 Buried Treasures & Autonomous Thermal Roll-Bot');
+// ── 4. 지열 간헐천(5) + Thermal Roll-Bot(3) + 지층 화석(~190) 검증 ───────────
+section('4. Geothermal Geysers, Thermal Roll-Bot & Fossil Mounds');
 {
-  const cores = TREASURE_LAYOUT.filter((t) => t.type === 'ancient_core');
   const geysers = TREASURE_LAYOUT.filter((t) => t.type === 'geothermal_geyser');
   const bots = TREASURE_LAYOUT.filter((t) => t.type === 'roll_bot');
-  assert(TREASURE_LAYOUT.length === 18 && cores.length === 10 && geysers.length === 5 && bots.length === 3, '매립 보물 총 18개 구성 (코어 10 + 간헐천 5 + Roll-Bot 3)');
+  assert(TREASURE_LAYOUT.length === 8 && geysers.length === 5 && bots.length === 3, '지열 간헐천 5 + Thermal Roll-Bot 3 구성');
+  assert(FOSSIL_LAYOUT.length >= 180, `지층 화석 흙무덤 절차적 배치 (count=${FOSSIL_LAYOUT.length})`);
 
   const botZones = bots.map((b) => getZoneAtPosition(b.x, b.z)).sort();
   assert(botZones[0] === 1 && botZones[1] === 2 && botZones[2] === 3, `Thermal Roll-Bot 3대 Zone 1·2·3 각 1대 배치 (zones=${botZones.join(',')})`);
 
   const sim = new GameSimulation();
-  // (1) 고대 열기 코어 70% 이상 해빙 -> 해동 + 증기 결정 + 영구 해빙 배율 +8%
-  const core1 = sim.treasures.getById('core_z1_1');
-  sim.snowGrid.meltCircle(core1.homeX, core1.homeZ, 4.0, 10.0);
-  for (let i = 0; i < 10; i++) sim.update(0.05, {});
-  assert(core1.unlocked && sim.treasures.getUnlockedCoreCount() === 1 && sim.state.resources.steamCrystal > 100, `고대 열기 코어 70% 해빙 해제 + 결정 보상 (${sim.state.resources.steamCrystal.toFixed(0)})`);
-
-  // (2) 지열 간헐천 해동 -> 지나가는 눈덩이 heat 즉시 100% 재충전
+  // (1) 지열 간헐천 해동 -> 지나가는 눈덩이 heat 즉시 100% 재충전
   const geyser1 = sim.treasures.getById('geyser_z1_1');
   sim.snowGrid.meltCircle(geyser1.homeX, geyser1.homeZ, 4.0, 10.0);
   for (let i = 0; i < 10; i++) sim.update(0.05, {});
@@ -329,7 +330,8 @@ section('4. 18 Buried Treasures & Autonomous Thermal Roll-Bot');
 section('5. 16-Upgrade Shop, [R]/[Shift]/[G] Skills & 5 Milestones');
 {
   const sim = new GameSimulation();
-  sim.state.resources.steamCrystal = 1_000_000;
+  sim.state.resources.cash = 1_000_000;
+  sim.state.resources.fossils = 10_000;
 
   // 잠긴 장치(Lv 0)는 배치 모드 진입 차단 -> 강화소에서 Lv 1 구매 시 해금
   assert(!isContraptionUnlocked('split_gate', sim.state.upgrades), '초기 분열 게이트 잠금 상태');
@@ -345,12 +347,12 @@ section('5. 16-Upgrade Shop, [R]/[Shift]/[G] Skills & 5 Milestones');
   const deg0 = sim.buildMode.getYawDeg();
   sim.buildMode.rotateStep(1, sim);
   assert(sim.buildMode.getYawDeg() === (deg0 + 15) % 360, '[E] +15° 회전 정상');
-  const crysBeforePlace = sim.state.resources.steamCrystal;
+  const cashBeforePlace = sim.state.resources.cash;
   const placed = sim.buildMode.tryPlace(sim);
   sim.buildMode.cancel();
   p.x = placed.item.x; p.z = placed.item.z - 4.0; p.yaw = 0; p.pitch = -0.15;
   const demo = sim.buildMode.tryDemolish(sim);
-  assert(placed.placed && demo.demolished && approx(sim.state.resources.steamCrystal, crysBeforePlace), '장치 배치 및 [X] 철거 100% 환급 정확');
+  assert(placed.placed && demo.demolished && approx(sim.state.resources.cash, cashBeforePlace), '장치 배치 및 [X] 철거 100% 환급 정확');
 
   // [R] 자기장 끌어당김 해금 & 작동
   assert(!sim.performMagnetPull().pulled, '미해금 시 [R] 자기장 미작동');
@@ -434,12 +436,14 @@ section('7. Save / Load / Reset Roundtrip (Full Phase 3 State)');
   };
 
   const sim1 = new GameSimulation();
-  sim1.state.resources.steamCrystal = 10_000;
+  sim1.state.resources.cash = 10_000;
+  sim1.state.resources.fossils = 1_000;
+  sim1.purchaseUpgrade('unlockThermalHammer');
   sim1.purchaseUpgrade('hammerPower');
   sim1.purchaseUpgrade('unlockSplitGate');
   sim1.contraptions.place('split_gate', 4, 8, Math.PI / 6, 40);
-  const core = sim1.treasures.getById('core_z1_1');
-  sim1.snowGrid.meltCircle(core.homeX, core.homeZ, 4.0, 10.0);
+  const geyserSave = sim1.treasures.getById('geyser_z1_1');
+  sim1.snowGrid.meltCircle(geyserSave.homeX, geyserSave.homeZ, 4.0, 10.0);
   for (let i = 0; i < 6; i++) sim1.update(0.05, {});
   assert(sim1.saveToStorage(), 'saveToStorage 성공');
 
@@ -448,7 +452,7 @@ section('7. Save / Load / Reset Roundtrip (Full Phase 3 State)');
   assert(
     sim2.state.upgrades.hammerPower === 1 &&
     sim2.contraptions.items.length === 1 &&
-    sim2.treasures.getById('core_z1_1').unlocked === true,
+    sim2.treasures.getById('geyser_z1_1').unlocked === true,
     '업그레이드·코스 장치·매립 보물 해동 상태 복원 정확'
   );
   sim2.resetStorage();
@@ -699,18 +703,19 @@ section('9. v57 Unified Visual Snow Height, Zone 1~3 Camera Clearance & Contrapt
 
   // (5) 매립 보물 70% 해빙 해제 시 반경 2.8m 완전 해빙 및 음각 안착 검증
   const trSim = new GameSimulation();
-  const z2Core = trSim.treasures.items.find((t) => t.id === 'core_z2_1');
-  trSim.snowGrid.meltCircle(z2Core.homeX, z2Core.homeZ, 4.0, 20.0);
+  const z2Geyser = trSim.treasures.items.find((t) => t.id === 'geyser_z2_1');
+  trSim.snowGrid.meltCircle(z2Geyser.homeX, z2Geyser.homeZ, 4.0, 20.0);
   trSim.treasures.update(0.2, trSim);
-  const depthAtCore = trSim.snowGrid.getDepthAtWorld(z2Core.homeX, z2Core.homeZ);
-  const expectedCoreY = getGroundElevation(z2Core.homeX, z2Core.homeZ) + getTerrainSurfaceOffset(0, getInitialSnowDepthAt(z2Core.homeX, z2Core.homeZ)).lift;
+  const depthAtGeyser = trSim.snowGrid.getDepthAtWorld(z2Geyser.homeX, z2Geyser.homeZ);
+  const expectedGeyserY = getGroundElevation(z2Geyser.homeX, z2Geyser.homeZ) + getTerrainSurfaceOffset(0, getInitialSnowDepthAt(z2Geyser.homeX, z2Geyser.homeZ)).lift;
   assert(
-    z2Core.unlocked && depthAtCore === 0 && approx(z2Core.y, expectedCoreY, 0.01),
-    `Zone 2 매립 보물 해동 시 반경 2.8m 완전 해빙(depth=${depthAtCore}) 및 음각 지면 안착(y=${z2Core.y.toFixed(2)})`
+    z2Geyser.unlocked && depthAtGeyser === 0 && approx(z2Geyser.y, expectedGeyserY, 0.01),
+    `Zone 2 매립 보물 해동 시 반경 2.8m 완전 해빙(depth=${depthAtGeyser}) 및 음각 지면 안착(y=${z2Geyser.y.toFixed(2)})`
   );
 
   // (6) v59 오버차지 연쇄 업그레이드(Lv 5) 시 snowball_rebound 이벤트가 동적 지속시간·배율을 발행하는지 검증
   const ocSim = new GameSimulation();
+  ocSim.state.upgrades.unlockThermalHammer = 1;
   ocSim.state.upgrades.overchargeChain = 5;
   const pOc = ocSim.state.player;
   pOc.x = 0; pOc.z = 5; pOc.yaw = Math.PI; pOc.pitch = -0.15;
@@ -731,14 +736,14 @@ section('9. v57 Unified Visual Snow Height, Zone 1~3 Camera Clearance & Contrapt
   const rebEv = ocSim.consumeEvents().find((e) => e.type === 'snowball_rebound');
   const expSec = getOverchargeDurationSec(5);
   const expMelt = getOverchargeMeltMultiplier(true, 5);
-  const expCrys = getOverchargeCrystalMultiplier(true, 5);
+  const expCash = getOverchargeCashMultiplier(true, 5);
   assert(
     sw.hit && sw.isRebound && rebEv &&
     approx(rebEv.overchargeSec, expSec, 0.01) &&
     approx(rebEv.overchargeMeltMult, expMelt, 0.01) &&
-    approx(rebEv.overchargeCrystalMult, expCrys, 0.01) &&
+    approx(rebEv.overchargeCashMult, expCash, 0.01) &&
     expSec > 6.5,
-    `overchargeChain Lv5 리바운드 동적 수치 발행 (${rebEv?.overchargeSec?.toFixed(1)}s, 해빙 ${rebEv?.overchargeMeltMult?.toFixed(2)}×, 결정 ${rebEv?.overchargeCrystalMult?.toFixed(2)}×)`
+    `overchargeChain Lv5 리바운드 동적 수치 발행 (${rebEv?.overchargeSec?.toFixed(1)}s, 해빙 ${rebEv?.overchargeMeltMult?.toFixed(2)}×, 수당 ${rebEv?.overchargeCashMult?.toFixed(2)}×)`
   );
 }
 
@@ -811,13 +816,13 @@ section('10. v60 Landmark/Rock Colliders, Snowball Ricochet, Bridge/Mine Clearan
 
   // (4) 통나무 산장 내부에 코스 장치 배치 시 blocked_landmark 거부 확인
   const placeSim = new GameSimulation();
-  placeSim.state.resources.steamCrystal = 9999;
+  placeSim.state.resources.cash = 9999;
   placeSim.state.upgrades.unlockSplitGate = 2;
   const checkCab = placeSim.contraptions.validatePlacement(
     'split_gate',
     cab.x,
     cab.z,
-    placeSim.state.resources.steamCrystal,
+    placeSim.state.resources.cash,
     placeSim.state.upgrades
   );
   assert(
@@ -891,7 +896,13 @@ section('11. v61 Instant Hammer Input, Anti-Wiggle Roll Cap & MeltResistance/Ear
   const wiggleSim = new GameSimulation();
   const wp = wiggleSim.state.player;
   wp.x = 12; wp.z = 12; wp.yaw = 0; wp.pitch = -0.15;
-  const wBall = wiggleSim.summonSnowball('field');
+  const wBall = wiggleSim.snowballPool.acquire({
+    x: 12,
+    y: wiggleSim.getSnowSurfaceY(12, 14) + R_MIN * 0.88,
+    z: 14,
+    radius: R_MIN,
+    state: SNOWBALL_STATES.FREE_ROLLING,
+  }, 0);
   const grabbed = wiggleSim.tryGrabSnowball('toggle');
   assert(Boolean(grabbed) && wBall.state === SNOWBALL_STATES.HELD_ROLLING, 'HELD_ROLLING 테스트 구체 진입 성공');
 
@@ -932,12 +943,167 @@ section('11. v61 Instant Hammer Input, Anti-Wiggle Roll Cap & MeltResistance/Ear
     approx(getZoneDef(1).meltResistance, 1.0) &&
     approx(getZoneDef(2).meltResistance, 2.0) &&
     approx(getZoneDef(3).meltResistance, 3.6) &&
-    getUpgradeCostById('unlockSplitGate', 0) === 220 &&
-    getUpgradeCostById('unlockLaunchRamp', 0) === 1400 &&
-    getUpgradeCostById('unlockCollector', 0) === 5200 &&
-    getUpgradeCostById('unlockDispenser', 0) === 18000,
-    'Zone 열저항(1.0/2.0/3.6) 및 코스 장치 해금 비용(220/1400/5200/18000) 정상 반영 확인'
+    getUpgradeCostById('unlockSplitGate', 0) === 75 &&
+    getUpgradeCostById('unlockLaunchRamp', 0) === 180 &&
+    getUpgradeCostById('unlockCollector', 0) === 480 &&
+    getUpgradeCostById('unlockDispenser', 0) === 950,
+    'Zone 열저항(1.0/2.0/3.6) 및 코스 장치 해금 비용(75/180/480/950 🦴) 정상 반영 확인'
   );
+}
+
+// ── 12. v58 제설 수당($), 열탄 투척, 맨손->망치 해금 & 지층 화석 발굴 검증 ─────
+section('12. v58 Cash Payout, Thermal Core Throw, Barehand->Hammer Unlock & Fossil Excavation');
+{
+  // (1) [F] 짧게 탭 vs 0.6초 홀드 투척 시 CORE_THROWN 속도 차이 & 착지 후 CORE_FORMING -> FREE_ROLLING 전환
+  const coreSim = new GameSimulation();
+  const cp = coreSim.state.player;
+  cp.x = 12; cp.z = 12; cp.yaw = 0; cp.pitch = 0;
+  coreSim.startCoreCharge();
+  coreSim.update(0.05, {}); // 짧은 탭 (< 0.15s)
+  const tapBall = coreSim.releaseCoreThrow();
+  const tapSpeed = tapBall ? tapBall.velocity.length() : 0;
+  assert(
+    tapBall && tapBall.state === SNOWBALL_STATES.CORE_THROWN && approx(tapBall.radius, BALANCE.thermalCore.coreRadiusM, 1e-4),
+    `[F] 짧은 탭 투척 CORE_THROWN 진입 (speed=${tapSpeed.toFixed(2)}m/s, r=${tapBall?.radius})`
+  );
+
+  cp.summonCooldown = 0;
+  coreSim.startCoreCharge();
+  for (let i = 0; i < 6; i++) coreSim.update(0.1, {}); // 0.6초 홀드 차지
+  const holdBall = coreSim.releaseCoreThrow();
+  const holdSpeed = holdBall ? holdBall.velocity.length() : 0;
+  assert(
+    holdBall && holdBall.state === SNOWBALL_STATES.CORE_THROWN && holdSpeed > tapSpeed + 5.0,
+    `[F] 0.6초 홀드 투척 속도 대폭 증가 확인 (tap=${tapSpeed.toFixed(1)} -> hold=${holdSpeed.toFixed(1)}m/s)`
+  );
+
+  // 착지 -> CORE_FORMING -> FREE_ROLLING(radius >= R_MIN) 전환 검증
+  let sawForming = false;
+  let sawSizzle = false;
+  for (let f = 0; f < 220; f++) {
+    coreSim.update(1 / 60, {});
+    for (const ev of coreSim.consumeEvents()) {
+      if (ev.type === 'core_sizzle') sawSizzle = true;
+    }
+    if (holdBall.state === SNOWBALL_STATES.CORE_FORMING) sawForming = true;
+    if (sawForming && holdBall.state === SNOWBALL_STATES.FREE_ROLLING) break;
+  }
+  assert(
+    sawSizzle && sawForming && holdBall.state === SNOWBALL_STATES.FREE_ROLLING && holdBall.radius >= R_MIN - 1e-4,
+    `열탄 눈밭 착지(core_sizzle) -> CORE_FORMING -> FREE_ROLLING(${holdBall.radius.toFixed(2)}m >= ${R_MIN}m) 전환 확인`
+  );
+
+  // (2) 초기 상태(unlockThermalHammer === 0) 우클릭 차단 & 눈 해빙 시 cash 증가(crystals 잔재 0건)
+  const bareSim = new GameSimulation();
+  assert(bareSim.state.upgrades.unlockThermalHammer === 0, '초기 상태 unlockThermalHammer === 0 (맨손)');
+  const slamLocked = bareSim.performHammerSlam();
+  assert(slamLocked && slamLocked.locked === true && !slamLocked.exploded, '맨손 상태 우클릭 내려찍기 차단 확인');
+  assert(bareSim.state.resources.steamCrystal === undefined && typeof bareSim.state.resources.cash === 'number', 'steamCrystal 잔재 0건 & cash 재화 활성 확인');
+
+  const rollBall = bareSim.snowballPool.acquire({
+    x: 0,
+    y: bareSim.getSnowSurfaceY(0, 6) + R_MIN * 0.88,
+    z: 6,
+    radius: R_MIN,
+    heat: 40,
+    state: SNOWBALL_STATES.FREE_ROLLING,
+  }, 0);
+  bareSim.state.player.x = 0; bareSim.state.player.z = 4; bareSim.state.player.yaw = 0; bareSim.state.player.pitch = -0.15;
+  const pushRes = bareSim.performHammerSwing();
+  assert(pushRes.hit && pushRes.gentlePush && !pushRes.isRebound, '맨손 상태 좌클릭 시 Gentle Push 발동 확인');
+  for (let f = 0; f < 30; f++) bareSim.update(1 / 60, {});
+  assert(bareSim.state.resources.cash > 0, `눈 해빙 시 현금($) 수당 정상 정산 ($${bareSim.state.resources.cash.toFixed(1)})`);
+
+  // (3) 눈 75% 이상 해빙 후 EXPOSED 화석 흙무덤 자동 발굴 -> EXCAVATED & fossils 증가 확인
+  const fosSim = new GameSimulation();
+  const targetMound = fosSim.fossils.mounds[0];
+  fosSim.snowGrid.meltCircle(targetMound.x, targetMound.z, 3.0, 10.0);
+  for (let i = 0; i < 6; i++) fosSim.update(0.1, {});
+  assert(targetMound.state === MOUND_STATES.EXPOSED, `눈 75% 이상 해빙 후 화석 흙무덤 EXPOSED 전환 (${targetMound.id})`);
+
+  const fp = fosSim.state.player;
+  fp.x = targetMound.x;
+  fp.z = targetMound.z - 2.2;
+  fp.yaw = 0;
+  fp.pitch = -0.45;
+  for (let h = 0; h < targetMound.baseHits; h++) {
+    fp.swingCooldown = 0;
+    fosSim.performHammerSwing();
+  }
+  assert(
+    targetMound.state === MOUND_STATES.EXCAVATED && fosSim.state.resources.fossils > 0,
+    `자동 삽 타격 후 EXCAVATED 완료 & 화석 표본 증가 (fossils=${fosSim.state.resources.fossils})`
+  );
+
+  // (4) unlockThermalHammer 해금 후 망치 스윙·리바운드·내려찍기·음파 탐지 정상 작동 확인
+  fosSim.state.resources.fossils = 100;
+  const buyHammer = fosSim.purchaseUpgrade('unlockThermalHammer');
+  assert(buyHammer.purchased && fosSim.state.upgrades.unlockThermalHammer === 1, '강화소에서 화석으로 열기 망치 해금 완료');
+
+  const hBall = fosSim.snowballPool.acquire({
+    x: fp.x,
+    y: fosSim.getSnowSurfaceY(fp.x, fp.z + 2.5) + 0.65,
+    z: fp.z + 2.5,
+    vx: 0,
+    vy: 0,
+    vz: -5.0,
+    radius: 0.7,
+    heat: 60,
+    state: SNOWBALL_STATES.FREE_ROLLING,
+    launchedByHammer: true,
+  }, 0);
+  fp.swingCooldown = 0;
+  const hammerSwing = fosSim.performHammerSwing();
+  assert(hammerSwing.hit && hammerSwing.isRebound && hammerSwing.overcharged, '열기 망치 해금 후 리바운드 & 오버차지 정상 발동');
+
+  fp.swingCooldown = 0;
+  hBall.position.set(fp.x, fosSim.getSnowSurfaceY(fp.x, fp.z + 2.0) + 0.7, fp.z + 2.0);
+  hBall.state = SNOWBALL_STATES.FREE_ROLLING;
+  const slamRes = fosSim.performHammerSlam();
+  const radarRes = fosSim.performFossilRadar(fp.x, fp.z, 1.0, 1.0, true);
+  assert(slamRes.exploded && radarRes.pinged && radarRes.count > 0, `열기 망치 내려찍기 폭발 & 음파 탐지 정상 작동 (탐지 ${radarRes.count}곳)`);
+}
+
+// ── 13. v59 하이브리드 재화 규칙, 선행 조건 잠금, 화석 도감 & 6종 SFX 검증 ───
+section('13. v59 Hybrid Currency, Prereq Lock, Fossil Codex & 6-SFX Verification');
+{
+  assert(
+    getUpgradeCurrency('unlockSplitGate', 0) === 'fossils' &&
+    getUpgradeCurrency('unlockSplitGate', 1) === 'cash' &&
+    getUpgradeCurrency('unlockThermalHammer', 0) === 'fossils' &&
+    getUpgradeCurrency('hammerPower', 0) === 'cash',
+    '하이브리드 재화 규칙(코스 장치 Lv0=fossils, Lv1+=cash) 정확'
+  );
+
+  const v59Sim = new GameSimulation();
+  v59Sim.state.resources.cash = 50_000;
+  v59Sim.state.resources.fossils = 500;
+  assert(!isUpgradePrereqMet('hammerPower', v59Sim.state.upgrades), '선행 조건 미충족 시 hammerPower 잠금 확인');
+  const blockedBuy = v59Sim.purchaseUpgrade('hammerPower');
+  assert(!blockedBuy.purchased && blockedBuy.reason === 'prereq_not_met', '열기 망치 미해금 시 hammerPower 구매 차단 확인');
+
+  v59Sim.purchaseUpgrade('unlockThermalHammer');
+  const okBuy = v59Sim.purchaseUpgrade('hammerPower');
+  assert(okBuy.purchased && okBuy.currency === 'cash', '열기 망치 해금 후 hammerPower 현금 구매 성공');
+
+  const m0 = v59Sim.fossils.mounds[0];
+  v59Sim.snowGrid.meltCircle(m0.x, m0.z, 3.0, 10.0);
+  for (let i = 0; i < 6; i++) v59Sim.update(0.1, {});
+  v59Sim.state.player.x = m0.x; v59Sim.state.player.z = m0.z - 2.0; v59Sim.state.player.yaw = 0; v59Sim.state.player.pitch = -0.45;
+  for (let h = 0; h < m0.baseHits; h++) {
+    v59Sim.state.player.swingCooldown = 0;
+    v59Sim.performHammerSwing();
+  }
+  assert((v59Sim.state.fossilCodex[m0.tierId] || 0) >= 1, `화석 도감(fossilCodex) 발굴 횟수 등록 확인 (${m0.tierId}=${v59Sim.state.fossilCodex[m0.tierId]})`);
+
+  const sfxTest = new ProceduralSfxEngine();
+  sfxTest.playCoreToss(0.8);
+  sfxTest.playCoreSizzle();
+  sfxTest.playDigHit(3, true);
+  sfxTest.playFossilFound(4);
+  sfxTest.playSonarPing(3);
+  sfxTest.playCashChime(250);
+  assert(true, '6종 절차적 WebAudio SFX (Toss/Sizzle/DigHit/FossilFound/SonarPing/CashChime) 무오류 실행');
 }
 
 console.log(`\n========================================`);

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SNOWBOUND HEARTH — Phase 2 Build & Demolish Mode (Controller + 3D Hologram Preview)
  *
  * - 단축키: [1~4] 장치 선택, [Q/E] 15도 단위 회전, [좌클릭] 배치, [우클릭/ESC] 취소, 조준 대상 [X] 철거
@@ -14,9 +14,9 @@ import {
   getSplitGateCount,
   getSplitGateFanAnglesRad,
   isContraptionUnlocked,
-} from '../data/balance.js?v=64';
-import { PLAYER, getGroundElevation } from '../config.js?v=64';
-import { buildContraptionModel, getCollectorRingScale } from '../entities/contraptions.js?v=64';
+} from '../data/balance.js?v=59';
+import { PLAYER, getGroundElevation } from '../config.js?v=59';
+import { buildContraptionModel, getCollectorRingScale } from '../entities/contraptions.js?v=59';
 
 const STEP_RAD = (BALANCE.contraptions.rotateStepDeg * Math.PI) / 180; // 15도
 
@@ -141,7 +141,7 @@ export class BuildModeController {
       this.selectedType,
       px,
       pz,
-      sim.state.resources.steamCrystal,
+      sim.state.resources.cash,
       sim.state.upgrades
     );
 
@@ -170,7 +170,7 @@ export class BuildModeController {
     }
 
     const paidCost = pv.cost;
-    sim.state.resources.steamCrystal = Math.max(0, sim.state.resources.steamCrystal - paidCost);
+    sim.state.resources.cash = Math.max(0, sim.state.resources.cash - paidCost);
     const item = sim.contraptions.place(this.selectedType, pv.x, pv.z, pv.yaw, paidCost, { y: pv.y, sim });
     sim.state.stats.totalPlaced = (sim.state.stats.totalPlaced || 0) + 1;
     sim.events.push({
@@ -195,7 +195,7 @@ export class BuildModeController {
     const res = sim.contraptions.remove(target.item.id);
     if (!res) return { demolished: false };
 
-    sim.state.resources.steamCrystal += res.refund;
+    sim.state.resources.cash += res.refund;
     sim.events.push({
       type: 'contraption_demolished',
       item: res.item,
