@@ -2,7 +2,7 @@
  * SNOWBOUND HEARTH — v59 30-Minute Dual-Currency Balance Simulation
  * 실행: node test/balance-sim.mjs
  *
- * - 현금($, cash) + 화석 표본(🦴, fossils) 이중 재화, 열탄 투척, 맨손->열기 망치 해금 흐름 반영
+ * - 현금($, cash) + 화석 표본(🦴, fossils) 이중 재화, 화로 불똥, 맨손->열기 망치 해금 흐름 반영
  * - 모든 성장, 해빙, 열저항, 코스 장치, 오버차지, 화석 보상, 업그레이드 비용 계산에
  *   src/data/balance.js의 원본 수식 함수만 직접 호출한다.
  */
@@ -28,7 +28,9 @@ import {
   getOverchargeCashMultiplier,
   getRemoteOverdriveParams,
   getMaxBallRadius,
-  getBallPushSpeedFactor,
+  getRollPushSpeedFactor,
+  getRollMomentumFactor,
+  getRollMomentumRampSec,
   getSnowballRadiusDelta,
   getMaxBallShatterHits,
   getShatterFragmentCount,
@@ -54,7 +56,7 @@ import {
   getMeteorImpactMeltDepth,
   getCollectorRadius,
   getDispenserIntervalSec,
-} from '../src/data/balance.js?v=67';
+} from '../src/data/balance.js?v=68';
 
 // 지열 간헐천 5 + Thermal Roll-Bot 3 자연 해동 임계 해빙 면적
 const TREASURE_DISCOVERY_SCHEDULE = [
@@ -72,8 +74,26 @@ const GROW_STEPS = 20;
 const SLAM_CYCLE_BASE = 10.5;        // 망치 내려찍기 1주기 (초)
 const SLAM_CYCLE_MIN = 6.8;
 const PUNCH_HUMAN_MULT = 1.4;        // 쿨타임 대비 사람의 실제 연타 간격
-const SHATTER_RESET_SEC = 3.0;       // 다음 열탄을 던져 다시 잡기까지
+const GRAB_SEC = 1.2;                // 화로 곁 불똥 눈덩이를 찾아 잡기까지
+const FRONTIER_RATIO = 0.75;         // 실제로 눈이 남은 곳까지의 평균 거리 / 해빙 면적을 원으로 본 반지름
+const COLLECTOR_TRIP_M = 16;         // 재점화 화로를 작업 구역에 세운 뒤의 화로-눈밭 왕복 편도 거리
+const SPLIT_REUSE_RATIO = 0.3;       // 압력 폭발로 갈라진 새끼 눈덩이를 이어서 굴리면 화로까지 안 돌아간다
 const SHATTER_FRESH_SNOW_RATIO = 0.8; // 파편이 떨어진 곳 중 아직 눈이 남아 있던 비율
+
+/** 탄력이 붙는 동안 잃는 시간 (정지 마찰 구간의 속도 배율 적분) */
+function getRollStartupLossSec(level) {
+  let sum = 0;
+  for (let i = 0; i < 40; i++) sum += getRollMomentumFactor((i + 0.5) / 40);
+  return getRollMomentumRampSec(level) * (1 - sum / 40);
+}
+
+/** v68: 화로에서 새 불똥을 가져와 눈이 남은 곳까지 밀고 가는 시간 */
+function getSupplySec(simState, moveSpd, collectors) {
+  const frontierM = Math.sqrt(Math.max(0, simState.meltedAreaM2) / Math.PI) * FRONTIER_RATIO;
+  const tripM = collectors > 0 ? Math.min(frontierM, COLLECTOR_TRIP_M) : frontierM;
+  const lvl = simState.upgrades.maxSnowballSize;
+  return GRAB_SEC + getRollStartupLossSec(lvl) + tripM / moveSpd + tripM / (moveSpd * getRollPushSpeedFactor(R_MIN, lvl, 1));
+}
 
 /** R_MIN -> maxR 까지 실제 성장·감속 수식을 적분한 굴리기 1회 주기 (maxSec에서 끊을 수 있음) */
 function integrateRollCycle({ up, moveSpd, snowDepth, maxR, maxSec = Infinity }) {
@@ -86,7 +106,7 @@ function integrateRollCycle({ up, moveSpd, snowDepth, maxR, maxSec = Infinity })
     const r = R_MIN + dr * (i + 0.5);
     const perM = getSnowballRadiusDelta(r, 1, snowDepth, up.snowAbsorption);
     let ds = dr / perM;
-    const spd = moveSpd * getBallPushSpeedFactor(r, up.maxSnowballSize);
+    const spd = moveSpd * getRollPushSpeedFactor(r, up.maxSnowballSize, 1);
     let dt = ds / spd;
     if (sec + dt > maxSec) {
       dt = Math.max(0, maxSec - sec);
@@ -138,6 +158,7 @@ export function computeInstantRates(simState, zoneId, skillFactor) {
   const slamCycleSec = hammerUnlocked ? Math.max(SLAM_CYCLE_MIN, SLAM_CYCLE_BASE - 0.35 * up.snowAbsorption - 0.16 * up.hammerPower) : Infinity;
   const fullCycle = integrateRollCycle({ up, moveSpd: effMoveSpd, snowDepth, maxR });
   const cycle = hammerUnlocked ? integrateRollCycle({ up, moveSpd: effMoveSpd, snowDepth, maxR, maxSec: slamCycleSec }) : fullCycle;
+  const supplySec = getSupplySec(simState, effMoveSpd, simState.contraptions.collector_hearth);
   const avgManualR = cycle.avgR;
   const avgManualHit = hammerUnlocked ? 1.1 + 0.14 * up.hammerPower : 0;
   const overDur = getOverchargeDurationSec(up.overchargeChain);
@@ -151,27 +172,31 @@ export function computeInstantRates(simState, zoneId, skillFactor) {
 
   const rollDepth = getSnowballRollMeltDepth(1.0, avgManualR, maxHeat * avgHeatRatio, maxHeat, avgManualHit, 0);
   const rollClearFrac = Math.min(1.0, (rollDepth / meltResistance) / snowDepth);
-  const manualRollAreaPerSec = effRollMeltR * 1.45 * cycle.avgSpeed * rollClearFrac * manualDuty * 0.56;
+  const fullRollAreaPerSec = effRollMeltR * 1.45 * cycle.avgSpeed * rollClearFrac * manualDuty * 0.56;
 
   // 망치 해금 전에는 우클릭 내려찍기 폭발 없음
   let manualSlamAreaPerSec = 0;
+  let rollShare = fullCycle.sec / (fullCycle.sec + supplySec); // 전체 시간 중 실제로 새 눈을 굴리는 비율
   if (hammerUnlocked) {
     const slamR = getSnowballExplodeRadius(cycle.endR, maxHeat * avgHeatRatio, maxHeat, avgManualHit, false, up.pressureBlast, up.overchargeChain, 0);
     const slamDepth = getSnowballExplodeMeltDepth(cycle.endR, maxHeat * avgHeatRatio, maxHeat, avgManualHit, up.pressureBlast, 0);
     const slamClearFrac = Math.min(1.0, (slamDepth / meltResistance) / snowDepth);
     const splitKids = shouldSnowballSplit(cycle.endR, 0) ? getSnowballSplitCount(cycle.endR, maxHeat * avgHeatRatio, maxHeat, up.pressureBlast) : 0;
     const kidExtraArea = splitKids * Math.PI * Math.pow(getSplitChildRadius(cycle.endR) * 1.35, 2) * Math.min(1.0, 2.2 / (meltResistance * snowDepth));
-    manualSlamAreaPerSec = ((Math.PI * slamR * slamR * slamClearFrac * 0.72 + kidExtraArea * 0.65) / slamCycleSec) * manualDuty;
+    const slamSupplySec = supplySec * (splitKids > 0 ? SPLIT_REUSE_RATIO : 1);
+    rollShare = slamCycleSec / (slamCycleSec + slamSupplySec);
+    manualSlamAreaPerSec = ((Math.PI * slamR * slamR * slamClearFrac * 0.72 + kidExtraArea * 0.65) / (slamCycleSec + slamSupplySec)) * manualDuty;
   }
 
   // 최대치 파쇄: 맨손은 매 주기, 망치는 내려찍기보다 나을 때만 선택
   const hits = getMaxBallShatterHits(up.maxSnowballSize, hammerUnlocked);
   const hitSec = hammerUnlocked ? BALANCE.shatter.hammerCooldownSec : BALANCE.shatter.punchCooldownSec;
-  const shatterCycleSec = fullCycle.sec + hits * hitSec * PUNCH_HUMAN_MULT + SHATTER_RESET_SEC;
+  const shatterCycleSec = fullCycle.sec + hits * hitSec * PUNCH_HUMAN_MULT + supplySec;
   const shatterAreaPerSec =
     (getShatterAreaM2({ radius: maxR, heatRatio: 1, blastLevel: up.pressureBlast, meltResistance, snowDepth }) * SHATTER_FRESH_SNOW_RATIO / shatterCycleSec) * manualDuty;
   manualSlamAreaPerSec = Math.max(manualSlamAreaPerSec, shatterAreaPerSec);
 
+  const manualRollAreaPerSec = fullRollAreaPerSec * rollShare;
   const skiTrail = getSkiDashTrailParams(up.thermalSkiDash);
   const skiAreaPerSec = skiTrail.enabled
     ? skiTrail.radius * 1.5 * effMoveSpd * 0.35 * Math.min(1.0, skiTrail.meltDepth / (meltResistance * snowDepth)) * manualDuty
@@ -473,7 +498,7 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45 } = {}
 const isMain = import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('balance-sim.mjs');
 
 if (isMain) {
-  console.log('=== SNOWBOUND HEARTH — v66 30-Minute Dual-Currency Balance Simulation ===\n');
+  console.log('=== SNOWBOUND HEARTH — v68 30-Minute Dual-Currency Balance Simulation ===\n');
 
   const avg = runBalanceSimulation({ skillFactor: 1.0, maxMinutes: 45 });
   const casual = runBalanceSimulation({ skillFactor: 0.85, maxMinutes: 50 });

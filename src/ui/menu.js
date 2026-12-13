@@ -9,8 +9,8 @@ const SETTINGS_KEY = 'snowbound_hearth_settings_v1';
 const ONBOARDING_KEY = 'snowbound_hearth_onboarding_v1';
 
 export const ONBOARDING_STEPS = Object.freeze([
-  { id: 'summon', key: 'F', label: '열탄 던지기(홀드=멀리)' },
-  { id: 'strike', key: 'LMB 홀드', label: '굴리기' },
+  { id: 'roll', key: 'LMB 홀드', label: '화로 불똥 굴리기' },
+  { id: 'strike', key: 'LMB 연타', label: '최대 크기 깨기' },
   { id: 'dig', key: '흙무덤', label: '삽질' },
   { id: 'shop', key: 'Tab', label: '망치 해금' },
 ]);

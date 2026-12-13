@@ -123,8 +123,6 @@ export const BALANCE = Object.freeze({
     baseMaxActiveBalls: 12,
     maxActiveBallsCap: 40,
     maxActiveBallsMaxLevel: 6,
-    summonCooldownSec: 1.5,
-    summonDistM: 2.0,
     grabRangeM: 4.2,
     holdBaseDistM: 1.1,     // v67: holdDist = base + radius * holdRadiusMult (작은 공도 손끝 바로 앞)
     holdRadiusMult: 1.1,
@@ -133,7 +131,7 @@ export const BALANCE = Object.freeze({
     holdSpringRate: 8.5,
     heldGrowthPlayerMoveRatio: 1.35,
     heldGrowthBasePerSec: 0.03,
-    snowAbsorptionBase: 0.092,
+    snowAbsorptionBase: 0.1,
     snowAbsorptionPerLevel: 0.045,
     growthResistExponent: 1.15,   // v66: 표면적/부피 비례 성장 저항 지수
     growthMinRadiusRatio: 0.5,
@@ -180,12 +178,41 @@ export const BALANCE = Object.freeze({
 
   // v66: 질량-속도 단일 수식 (밀기 힘 -> 감속 곡선 -> 최대 반지름 역산)
   ballPush: {
-    baseCapacity: 0.94,
-    capacityGrowth: 1.237,
+    baseCapacity: 0.6626,       // v68: Lv0 한계 반지름 약 1.0m
+    capacityGrowth: 1.281,      // Lv10 한계 반지름 약 4.2m
     massExponent: 1.5,
-    stallSpeedFactor: 0.2,
-    speedCurvePow: 0.9,
-    maxedRadiusRatio: 0.985,
+    stallCurvePow: 0.6,         // v68: 속도 배율 = (1 - 부하)^pow. 1보다 작아 한계에 실제로 도달하고, 한계에서 정확히 0
+    maxedRadiusRatio: 0.99,
+    topSpeedBase: 0.9,          // v68: 탄력이 다 붙었을 때의 최고 굴리기 속도 (걷기 속도 대비)
+    topSpeedPerLevel: 0.03,
+    momentumStartFactor: 0.22,  // v68: 정지 마찰. 막 밀기 시작했을 때의 속도 배율
+    momentumCurvePow: 2.2,
+    momentumRampSec: 0.6,       // 탄력 0 -> 1 까지 걸리는 시간 (Lv0)
+    momentumRampPerLevel: 0.07, // 강화할수록 짧아진다
+    momentumDecayPerSec: 9.0,   // 멈추거나 놓으면 빠르게 사라진다
+    momentumMinMoveRatio: 0.3,  // 벽에 막혀 실제로 이만큼도 못 움직이면 탄력이 붙지 않는다
+    stickSlipAmp: 0.3,          // 초반에 걸렸다 풀렸다 하는 버벅임
+    stickSlipCycles: 3,
+  },
+
+  // v68: 화로에서 저절로 튀어나오는 불똥 (주머니 투척 대체)
+  ember: {
+    hearthIntervalSec: 2.6,
+    collectorIntervalSec: 4.2,
+    emptyIntervalSec: 0.8,      // 그 화로 곁에 기다리는 눈덩이가 하나도 없을 때
+    intervalJitter: 0.35,
+    initialBurst: 2,
+    initialDelaySec: 0.3,
+    initialGapSec: 0.4,
+    landMinM: 2.4,
+    landMaxM: 5.5,
+    arcHeightM: 1.1,
+    launchRadiusM: 0.3,
+    launchHeightM: 0.95,
+    heatRatio: 0.25,
+    maxWaitingPerSource: 4,     // 화로 하나 곁에 쌓이는 안 건드린 눈덩이 수
+    maxWaitingShare: 0.25,      // 전체 한도 중 불똥이 차지할 수 있는 몫 (사출기·분열 몫을 남긴다)
+    activeRangeM: 45,           // 플레이어가 이보다 멀면 그 화로는 쉰다
   },
 
   // v66: 최대치 눈덩이 연타 파쇄 & 파편 해빙
@@ -261,8 +288,13 @@ export const BALANCE = Object.freeze({
     rollCycleBase: 2.6,       // 교대 위상 속도 (rad/s) = (base + perSpeed * 속도) / 크기 저항
     rollCyclePerSpeed: 1.35,
     rollCycleSizeExponent: 0.25,
-    rollStrokeForwardM: 0.085, // 타원 궤적의 앞뒤 반지름
-    rollStrokeLiftM: 0.05,     // 타원 궤적의 위아래 반지름
+    rollStrokeForwardM: 0.1,  // v68: 타원 궤적의 앞뒤 반지름
+    rollStrokeLiftM: 0.042,   // 되돌아올 때 떠오르고, 밀 때 눌리는 높이
+    rollStrokeOutM: 0.026,    // 되돌아올 때 바깥으로 빠지는 폭
+    rollStrokeDropM: 0.034,   // 둥근 윗면을 타고 앞으로 갈수록 내려가는 높이 (작은 공일수록 크다)
+    rollScaleMin: 0.45,       // 막 밀기 시작했을 때의 손동작 폭
+    rollFullSpeed: 4.2,       // 이 공 속도에서 손동작 폭이 최대
+    rollCycleMomentumMin: 0.5,
     rollWristRad: 0.34,
     handSpreadBaseM: 0.1,     // 손 좌우 간격(중심에서 한 손까지) = base + radius * mult
     handSpreadPerRadius: 0.17,
@@ -271,34 +303,17 @@ export const BALANCE = Object.freeze({
     leanPitchRad: 0.26,       // 그때 시선이 내려가는 각도
     leanFadeRadiusM: 1.1,     // 이 크기부터는 숙이지 않는다
     leanLookDownRad: 0.6,     // 이미 이만큼 내려다보고 있으면 시선은 더 내리지 않는다
-    pullLeanRad: 0.016,       // 주머니에서 꺼낼 때 카메라 좌측 기울기
-    pitchLeanRad: 0.01,       // 던질 때 반대쪽으로 돌아오는 기울기
-    snapStart: 0.65,          // 던지기 동작에서 손목 스냅이 시작되는 지점
-    snapCockRad: 0.38,
-    followThroughRad: 0.26,
+    idleLeftPos: [-0.3, -0.24, -0.49], // v68: 왼손 대기 위치 (화면 안쪽·위로)
+    idleLeftRot: [0.16, -0.3, -0.12],
   },
 
-  // v58: 달궈진 열탄(쇳덩이) 투척 & 눈덩이 형성 원본 파라미터
+  // v58: 달궈진 열탄(불똥)이 눈에 닿아 눈덩이로 뭉치는 원본 파라미터
   thermalCore: {
     coreRadiusM: 0.11,
-    pullOutSec: 0.18,        // v66: 주머니에서 꺼내기
-    pitchSec: 0.20,          // v66: 앞으로 보내기 (끝나는 순간 투척)
-    recoverSec: 0.36,        // v67: 던진 뒤 앞반동 + 부드러운 손 복귀
-    releaseOffsetRightM: -0.2, // v66: 왼손 끝 발사 위치 (카메라 기준)
-    releaseOffsetUpM: -0.15,
-    releaseOffsetForwardM: 0.82,
-    aimConvergeDistM: 9.0,
-    throwPitchBonusDeg: 10.0,
-    minThrowSpeed: 5.5,
-    maxThrowSpeed: 17.5,
-    maxChargeSec: 0.72,
-    tapThresholdSec: 0.15,
     formDurationSec: 0.32,
     impactMeltRadiusM: 0.85,
     impactMeltDepthM: 0.48,
-    throwPowerPerLevel: 0.08,
-    bareGroundRadiusM: 0.17,
-    formCarrySpeedRatio: 0.45,
+    formCarrySpeedRatio: 0.06, // v68: 착지 지점에 거의 멈춰 선다
   },
 
   // 수동-자동 시너지: 리바운드 오버차지 & [G] 원격 코스 오버드라이브
@@ -498,15 +513,15 @@ export const UPGRADE_DEFS = Object.freeze([
   { id: 'magnetPull', tab: 'hammer', name: '자기장 끌어당김', icon: 'magnet', currency: 'cash', maxLevel: 5, baseCost: 850, growthRate: 5.2 },
 
   // [탭 B. 눈덩이 물리] (전부 cash)
-  { id: 'maxSnowballSize', tab: 'snowball', name: '밀기 힘 · 최대 눈덩이', icon: 'size', currency: 'cash', maxLevel: 10, baseCost: 260, growthRate: 6.8 },
+  { id: 'maxSnowballSize', tab: 'snowball', name: '밀기 힘 · 최대 눈덩이', icon: 'size', currency: 'cash', maxLevel: 10, baseCost: 120, growthRate: 5.2 },
   { id: 'snowAbsorption', tab: 'snowball', name: '눈 흡수율', icon: 'absorb', currency: 'cash', maxLevel: 8, baseCost: 200, growthRate: 4.8 },
   { id: 'lavaCoreHeat', tab: 'snowball', name: '용암 코어 축열', icon: 'heat', currency: 'cash', maxLevel: 10, baseCost: 180, growthRate: 4.4 },
   { id: 'maxActiveBalls', tab: 'snowball', name: '동시 구체 한도', icon: 'balls', currency: 'cash', maxLevel: 6, baseCost: 2800, growthRate: 5.6 },
 
   // [탭 C. 코스 장치] (Lv0->1 해금: fossils, Lv1+ 강화: cash)
-  { id: 'unlockSplitGate', tab: 'contraption', name: '분열 게이트', icon: 'split_gate', hybridCurrency: true, maxLevel: 4, baseCost: 75, growthRate: 14.0 },
-  { id: 'unlockLaunchRamp', tab: 'contraption', name: '점프 램프', icon: 'launch_ramp', hybridCurrency: true, maxLevel: 5, baseCost: 180, growthRate: 8.5 },
-  { id: 'unlockCollector', tab: 'contraption', name: '재점화 화로', icon: 'collector', hybridCurrency: true, maxLevel: 5, baseCost: 480, growthRate: 11.0 },
+  { id: 'unlockSplitGate', tab: 'contraption', name: '분열 게이트', icon: 'split_gate', hybridCurrency: true, maxLevel: 4, baseCost: 65, growthRate: 14.0 },
+  { id: 'unlockLaunchRamp', tab: 'contraption', name: '점프 램프', icon: 'launch_ramp', hybridCurrency: true, maxLevel: 5, baseCost: 130, growthRate: 8.5 },
+  { id: 'unlockCollector', tab: 'contraption', name: '재점화 화로', icon: 'collector', hybridCurrency: true, maxLevel: 5, baseCost: 330, growthRate: 11.0 },
   { id: 'unlockDispenser', tab: 'contraption', name: '자동 사출기', icon: 'dispenser', hybridCurrency: true, maxLevel: 6, baseCost: 950, growthRate: 18.0 },
 
   // [탭 D. 이동 & 수당] (전부 cash)
@@ -715,14 +730,27 @@ export function getPermanentMeltMultiplier(unlockedCores = 0) {
   return 1 + BALANCE.treasures.corePermanentMeltBonus * Math.max(0, Math.floor(unlockedCores));
 }
 
-/** 열탄 투척 속도 원본 수식 */
-export function getCoreThrowVelocity(chargeRatio = 0, throwPowerLevel = 0) {
-  const tc = BALANCE.thermalCore;
-  const t = Math.max(0, Math.min(1, chargeRatio));
-  return (
-    (tc.minThrowSpeed + (tc.maxThrowSpeed - tc.minThrowSpeed) * Math.pow(t, 0.85)) *
-    (1 + tc.throwPowerPerLevel * Math.max(0, throwPowerLevel))
-  );
+/** v68: 불똥 발사 속도. 정점 높이(arcHeightM)와 착지 거리에서 역산한 포물선 */
+export function getEmberLaunch(distM, dropM = 0) {
+  const e = BALANCE.ember;
+  const s = BALANCE.snowball;
+  const vy = Math.sqrt(2 * s.gravity * e.arcHeightM);
+  const flightSec = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * s.gravity * dropM))) / s.gravity;
+  return { vy, flightSec, speed: (distM / flightSec) * (1 + 0.5 * s.airDrag * flightSec) };
+}
+
+/** v68: 다음 불똥까지의 시간. 곁에 굴릴 눈덩이가 없으면 바로 채워 준다 (rand 0~1) */
+export function getEmberIntervalSec(isCollector, waitingCount, rand = 0.5) {
+  const e = BALANCE.ember;
+  const base = isCollector ? e.collectorIntervalSec : e.hearthIntervalSec;
+  return (waitingCount > 0 ? base : Math.min(base, e.emptyIntervalSec)) * (1 + e.intervalJitter * (rand * 2 - 1));
+}
+
+/** v68: 기다리는 불똥 눈덩이 한도. 전체 몫을 가까운 화로끼리 고르게 나눈다 */
+export function getEmberWaitingCap(maxActive, sourceCount = 1) {
+  const e = BALANCE.ember;
+  const total = Math.max(1, Math.floor(maxActive * e.maxWaitingShare));
+  return { total, perSource: Math.max(1, Math.min(e.maxWaitingPerSource, Math.floor(total / Math.max(1, sourceCount)))) };
 }
 
 /** 맨손 밀기 속도 원본 수식 */
@@ -836,14 +864,48 @@ export function getBallPushLoad(radius, maxSizeLevel = 0) {
   return Math.pow(Math.max(0, radius - BALANCE.snowball.rMin), b.massExponent) / getPushCapacity(maxSizeLevel);
 }
 
-/** 미는 속도 배율: R_MIN = 1.0 -> load 1.0 = stallSpeedFactor */
+/** v68: 크기에 따른 속도 배율 = (1 - load) ^ stallCurvePow. R_MIN = 1, 한계 반지름(load 1) = 정확히 0 */
 export function getBallPushSpeedFactor(radius, maxSizeLevel = 0) {
-  const b = BALANCE.ballPush;
-  const load = Math.min(1, getBallPushLoad(radius, maxSizeLevel));
-  return Math.max(b.stallSpeedFactor, 1 - (1 - b.stallSpeedFactor) * Math.pow(load, b.speedCurvePow));
+  const load = getBallPushLoad(radius, maxSizeLevel);
+  if (load >= 1 - 1e-9) return 0;
+  return Math.pow(1 - load, BALANCE.ballPush.stallCurvePow);
 }
 
-/** 최대 반지름 = load 1.0(속도 하한 도달) 지점의 역산 */
+/** v68: 강화로 올라가는 최고 굴리기 속도 (걷기 속도 대비) */
+export function getRollTopSpeedFactor(pushLevel = 0) {
+  const b = BALANCE.ballPush;
+  return b.topSpeedBase + b.topSpeedPerLevel * Math.max(0, pushLevel);
+}
+
+/** v68: 탄력이 0에서 1까지 붙는 데 걸리는 시간 */
+export function getRollMomentumRampSec(pushLevel = 0) {
+  const b = BALANCE.ballPush;
+  return b.momentumRampSec / (1 + b.momentumRampPerLevel * Math.max(0, pushLevel));
+}
+
+/** v68: 한 프레임 뒤의 탄력. 밀고 있으면 차오르고, 멈추거나 놓으면 빠르게 사라진다 */
+export function stepRollMomentum(momentum, dt, pushing, pushLevel = 0) {
+  const m = Math.max(0, Math.min(1, momentum || 0));
+  if (pushing) return Math.min(1, m + dt / getRollMomentumRampSec(pushLevel));
+  const next = m * Math.exp(-BALANCE.ballPush.momentumDecayPerSec * dt);
+  return next < 1e-3 ? 0 : next;
+}
+
+/** v68: 탄력에 따른 속도 배율. 0.22에서 걸렸다 풀렸다 하며 1.0까지 비선형으로 붙는다 */
+export function getRollMomentumFactor(momentum) {
+  const b = BALANCE.ballPush;
+  const m = Math.max(0, Math.min(1, momentum || 0));
+  const base = b.momentumStartFactor + (1 - b.momentumStartFactor) * Math.pow(m, b.momentumCurvePow);
+  const stick = b.stickSlipAmp * (1 - m) * Math.pow(Math.sin(Math.PI * b.stickSlipCycles * m), 2);
+  return base * (1 - stick);
+}
+
+/** v68: 굴리는 중 이동 속도 배율 = 최고 속도 상한 x 탄력 x 크기 감속 */
+export function getRollPushSpeedFactor(radius, pushLevel = 0, momentum = 1) {
+  return getRollTopSpeedFactor(pushLevel) * getRollMomentumFactor(momentum) * getBallPushSpeedFactor(radius, pushLevel);
+}
+
+/** 손으로 밀 수 있는 한계 반지름 = 최대 반지름 = load 1.0(속도 0) 지점의 역산 */
 export function getMaxBallRadius(maxSizeLevel = 0) {
   return BALANCE.snowball.rMin + Math.pow(getPushCapacity(maxSizeLevel), 1 / BALANCE.ballPush.massExponent);
 }
@@ -864,12 +926,39 @@ export function getBallHoldDistance(radius) {
   return s.holdBaseDistM + Math.max(0, radius) * s.holdRadiusMult;
 }
 
-/** v67: 교대 굴리기 위상 속도(rad/s). 빠를수록 빨라지고, 공이 클수록 느리고 묵직해진다 */
-export function getRollCycleRate(moveSpeed, radius) {
+/** v67: 교대 굴리기 위상 속도(rad/s). 공 속도와 탄력에 비례하고, 공이 클수록 느리고 묵직해진다 */
+export function getRollCycleRate(ballSpeed, radius, momentum = 1) {
   const m = BALANCE.handMotion;
-  if (!(moveSpeed > m.rollMinSpeed)) return 0;
-  return (m.rollCycleBase + m.rollCyclePerSpeed * moveSpeed) /
+  if (!(ballSpeed > m.rollMinSpeed)) return 0;
+  const t = Math.max(0, Math.min(1, momentum));
+  return ((m.rollCycleBase + m.rollCyclePerSpeed * ballSpeed) * (m.rollCycleMomentumMin + (1 - m.rollCycleMomentumMin) * t)) /
     Math.pow(Math.max(1, radius / BALANCE.snowball.rMin), m.rollCycleSizeExponent);
+}
+
+/** v68: 손동작 폭 0~1. 공 속도와 탄력이 함께 커질수록 크게 민다 */
+export function getRollStrokeScale(ballSpeed, momentum = 1) {
+  const m = BALANCE.handMotion;
+  if (!(ballSpeed > m.rollMinSpeed)) return 0;
+  const spd = Math.min(1, ballSpeed / m.rollFullSpeed);
+  const mom = Math.max(0, Math.min(1, momentum));
+  return m.rollScaleMin + (1 - m.rollScaleMin) * 0.5 * (spd + mom);
+}
+
+/**
+ * v68: 공 윗면을 도는 둥근 타원 궤적 (한 손, 짚은 자리 기준 m)
+ * phase 0~PI = 앞으로 꾹 눌러 밀기(전진+하강), PI~2PI = 옆·위로 빠져 돌아오기(후퇴+상승)
+ */
+export function getRollStroke(phase, radius, scale = 1) {
+  const m = BALANCE.handMotion;
+  const forward = -Math.cos(phase);
+  const press = Math.sin(phase);
+  const roundness = BALANCE.snowball.refRadiusM / (BALANCE.snowball.refRadiusM + Math.max(0, radius));
+  return {
+    forwardM: m.rollStrokeForwardM * forward * scale,
+    upM: (-m.rollStrokeLiftM * press - m.rollStrokeDropM * roundness * forward) * scale,
+    outM: m.rollStrokeOutM * Math.max(0, -press) * scale,
+    wristRad: m.rollWristRad * (-0.55 * forward - 0.35 * press) * scale,
+  };
 }
 
 /** v67: 공 중심선에서 한 손까지의 좌우 간격. 반지름에 비례해 넓어진다 */
@@ -1197,37 +1286,6 @@ export function getShatterSquash(timerSec) {
   if (timerSec <= 0) return 0;
   const t = 1 - Math.min(1, timerSec / h.squashSec);
   return h.squashAmp * Math.cos(t * Math.PI * 1.5) * (1 - t);
-}
-
-// ── v66 열탄 주머니 투척 동작 ────────────────────────────────────────────────
-
-/** 손을 뗀 뒤 실제 투척까지: 남은 꺼내기 시간 + 앞으로 보내기 시간 */
-export function getCoreThrowDelaySec(heldSec = 0) {
-  const tc = BALANCE.thermalCore;
-  return Math.max(0, tc.pullOutSec - Math.max(0, heldSec)) + tc.pitchSec;
-}
-
-/** 카메라 자세 -> 왼손 끝 월드 위치 (가장 앞으로 뻗은 순간) */
-export function getCoreReleasePoint(x, eyeY, z, yaw, pitch) {
-  const tc = BALANCE.thermalCore;
-  const sy = Math.sin(yaw);
-  const cy = Math.cos(yaw);
-  const sp = Math.sin(pitch);
-  const cp = Math.cos(pitch);
-  const r = tc.releaseOffsetRightM;
-  const u = tc.releaseOffsetUpM;
-  const f = tc.releaseOffsetForwardM;
-  return {
-    x: x - cy * r - sy * sp * u + sy * cp * f,
-    y: eyeY + cp * u + sp * f,
-    z: z + sy * r - cy * sp * u + cy * cp * f,
-  };
-}
-
-/** 왼손에서 떠난 열탄이 시선 앞 aimConvergeDistM 지점으로 모이도록 하는 좌우 보정각 */
-export function getCoreThrowYaw(yaw) {
-  const tc = BALANCE.thermalCore;
-  return yaw + Math.atan2(tc.releaseOffsetRightM, tc.aimConvergeDistM);
 }
 
 // ── 코스 장치 4종 해금 & 원본 수식 ────────────────────────────────────────

@@ -12,21 +12,10 @@ import {
   getPlayerFloorOffset,
   getCameraMinY,
   getHoldLean,
-} from '../data/balance.js?v=67';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=67';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=67';
-
-/** v66: 왼손 열탄 동작 단계 — none | pull(꺼내기) | hold(차지) | pitch(앞으로 보내기), t = 0~1 */
-export function getCoreHandPhase(p) {
-  const tc = BALANCE.thermalCore;
-  const charge = Math.min(1, (p.coreChargeSec || 0) / tc.maxChargeSec);
-  if (p.coreThrowTimer > 0 && p.coreThrowTimer <= tc.pitchSec) {
-    return { phase: 'pitch', t: 1 - p.coreThrowTimer / tc.pitchSec, charge: p.coreThrowRatio };
-  }
-  if (!p.coreCharging && !(p.coreThrowTimer > 0)) return { phase: 'none', t: 0, charge: 0 };
-  if (p.coreHandSec < tc.pullOutSec) return { phase: 'pull', t: p.coreHandSec / tc.pullOutSec, charge };
-  return { phase: 'hold', t: 1, charge };
-}
+  stepRollMomentum,
+} from '../data/balance.js?v=68';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=68';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=68';
 
 export function createPlayerState() {
   return {
@@ -41,17 +30,12 @@ export function createPlayerState() {
     onGround: true,
     heldSnowballId: null,
     heldSnowballMode: null, // 'hold' | 'toggle' | null
-    summonCooldown: 0,
     hearthSummonCooldown: 0,
     swingCooldown: 0,
     magnetCooldown: 0,
     overdriveCooldown: 0,
     radarCooldown: 0,
-    coreCharging: false,
-    coreChargeSec: 0,
-    coreHandSec: 0,     // v66: [F]를 누른 뒤 손동작 경과 시간
-    coreThrowTimer: 0,  // v66: 손을 뗀 뒤 실제 투척까지 남은 시간
-    coreThrowRatio: 0,
+    rollMomentum: 0, // v68: 굴리기 탄력 0~1 (정지 마찰 -> 최고 속도)
     walkCycleDist: 0,
     skiTrailAccum: 0,
     targetInfo: null,
@@ -134,15 +118,10 @@ export class PlayerController {
     const inp = inputOverride || this.input;
 
     if (p.swingCooldown > 0) p.swingCooldown = Math.max(0, p.swingCooldown - dt);
-    if (p.summonCooldown > 0) p.summonCooldown = Math.max(0, p.summonCooldown - dt);
     if (p.hearthSummonCooldown > 0) p.hearthSummonCooldown = Math.max(0, p.hearthSummonCooldown - dt);
     if (p.magnetCooldown > 0) p.magnetCooldown = Math.max(0, p.magnetCooldown - dt);
     if (p.overdriveCooldown > 0) p.overdriveCooldown = Math.max(0, p.overdriveCooldown - dt);
     if (p.radarCooldown > 0) p.radarCooldown = Math.max(0, p.radarCooldown - dt);
-    if (p.coreCharging || p.coreThrowTimer > 0) p.coreHandSec += dt;
-    if (p.coreCharging) {
-      p.coreChargeSec = Math.min(BALANCE.thermalCore.maxChargeSec, p.coreChargeSec + dt);
-    }
 
     const fx = Math.sin(p.yaw);
     const fz = Math.cos(p.yaw);
@@ -217,6 +196,12 @@ export class PlayerController {
       }
     }
 
+    // v68: 공을 밀며 실제로 나아가고 있을 때만 탄력이 붙는다. 멈추거나 놓거나 벽에 막히면 빠르게 사라진다
+    const intended = speed * dt;
+    const pushing = p.heldSnowballId != null && len > 1e-4 && intended > 1e-6 &&
+      Math.hypot(p.x - prevPx, p.z - prevPz) >= intended * BALANCE.ballPush.momentumMinMoveRatio;
+    p.rollMomentum = stepRollMomentum(p.rollMomentum, dt, pushing, upgrades.maxSnowballSize || 0);
+
     const snowAfter = snowGrid.getDepthAtWorld(p.x, p.z);
     const floorY = getGroundElevation(p.x, p.z) + getPlayerFloorOffset(snowAfter);
 
@@ -272,12 +257,6 @@ export class PlayerController {
     if (this.pitchKick !== 0) {
       this.pitchKick += (0 - this.pitchKick) * Math.min(1, dt * 15);
       if (Math.abs(this.pitchKick) < 0.0004) this.pitchKick = 0;
-    }
-    // v67: 열탄을 꺼낼 때 왼쪽으로 살짝 기울고, 던지면서 반대로 풀린다 (감쇠 14/s와 평형이 되는 세기로 밀어 준다)
-    const hand = getCoreHandPhase(p);
-    if (hand.phase === 'pull' || hand.phase === 'pitch') {
-      const lean = hand.phase === 'pull' ? BALANCE.handMotion.pullLeanRad : -BALANCE.handMotion.pitchLeanRad;
-      this.rollKick += lean * Math.sin(Math.min(1, hand.t) * Math.PI) * 20 * dt;
     }
     const leanTarget = heldRadius > 0 ? getHoldLean(heldRadius, p.pitch) : { dropM: 0, pitchRad: 0 };
     const leanFollow = 1 - Math.exp(-8 * dt);
@@ -362,8 +341,6 @@ export class PlayerController {
     this._lmbDown = false;
     this._lmbResolvedHold = false;
     this._fallbackDrag = false;
-    this.state.coreCharging = false;
-    this.state.coreChargeSec = 0;
   }
 
   /** 브라우저 PointerLock · 키보드 · 마우스 입력 바인딩 */
@@ -520,10 +497,6 @@ export class PlayerController {
           e.preventDefault();
           if (!e.repeat) handlers.onBuildDemolish?.();
           break;
-        case 'KeyF':
-          e.preventDefault();
-          if (!e.repeat) handlers.onCoreChargeStart?.();
-          break;
         case 'KeyV':
           e.preventDefault();
           if (!e.repeat) handlers.onFossilRadar?.();
@@ -543,10 +516,6 @@ export class PlayerController {
 
     window.addEventListener('keyup', (e) => {
       switch (e.code) {
-        case 'KeyF':
-          e.preventDefault();
-          handlers.onCoreThrowRelease?.();
-          break;
         case 'KeyW':
         case 'ArrowUp':
           this.input.forward = false;

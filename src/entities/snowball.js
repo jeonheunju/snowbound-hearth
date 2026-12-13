@@ -17,8 +17,8 @@ import {
   getSteamNearFade,
   getSteamStackScale,
   getShatterSquash,
-} from '../data/balance.js?v=67';
-import { PALETTE } from '../config.js?v=67';
+} from '../data/balance.js?v=68';
+import { PALETTE } from '../config.js?v=68';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',
@@ -227,6 +227,7 @@ export class ThermalSnowball {
     this.collectorId = opts.collectorId ?? null;
     this.reheatTimer = Math.max(0, Number(opts.reheatTimer) || 0);
     this.fromCourse = Boolean(opts.fromCourse);
+    this.emberSource = opts.emberSource ?? null; // v68: 아직 아무도 건드리지 않은 불똥이 나온 화로 ('hearth' | 재점화 화로 id)
     this.formTimer = Math.max(0, Number(opts.formTimer) || 0);
     this.formStartRadius = Number(opts.formStartRadius) || BALANCE.thermalCore.coreRadiusM;
     this.formTargetRadius = Number(opts.formTargetRadius) || R_MIN;
@@ -255,6 +256,7 @@ export class ThermalSnowball {
     this.collectorId = null;
     this.reheatTimer = 0;
     this.fromCourse = false;
+    this.emberSource = null;
     this.formTimer = 0;
     this.formCarryVx = 0;
     this.formCarryVz = 0;
@@ -407,6 +409,7 @@ export class SnowballPool {
         launchedByHammer: b.launchedByHammer,
         overchargeTimer: b.overchargeTimer,
         fromCourse: b.fromCourse,
+        emberSource: b.emberSource,
       }));
   }
 
@@ -428,7 +431,7 @@ export class SnowballPool {
           vy: Number(item.velocity?.y) || 0,
           vz: Number(item.velocity?.z) || 0,
           quat: item.quaternion,
-          radius: Math.min(maxRadius, Math.max(BALANCE.thermalCore.bareGroundRadiusM, Number(item.radius) || R_MIN)),
+          radius: Math.min(maxRadius, Math.max(R_MIN, Number(item.radius) || R_MIN)),
           heat: Number(item.heat) || 0,
           maxHeat,
           hitCount: Number(item.hitCount) || 0,
@@ -437,6 +440,7 @@ export class SnowballPool {
           launchedByHammer: Boolean(item.launchedByHammer),
           overchargeTimer: Number(item.overchargeTimer) || 0,
           fromCourse: Boolean(item.fromCourse),
+          emberSource: item.emberSource ?? null,
         },
         capLevel
       );
@@ -1102,7 +1106,7 @@ export class SnowballView {
         view.coreMesh.visible = true;
         view.coreMesh.position.copy(ball.position);
         view.coreMesh.rotation.set(elapsedSec * 9.0 + i, elapsedSec * 12.0, elapsedSec * 6.0);
-        // 손에 쥔 크기에서 이어지도록 떠난 직후 잠깐 커진다
+        // 화로에서 튀어나온 직후 잠깐 커진다
         view.coreMesh.scale.setScalar(ball.radius * Math.min(1, 0.68 + ball.age * 3));
 
         const surfYCore = this.game.getSnowSurfaceY(ball.position.x, ball.position.z);

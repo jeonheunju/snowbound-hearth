@@ -11,8 +11,8 @@
  */
 
 import * as THREE from 'three';
-import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=67';
-import { getGroundElevation } from './config.js?v=67';
+import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=68';
+import { getGroundElevation } from './config.js?v=68';
 
 const NEAR = 0;
 const MID = 1;

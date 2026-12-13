@@ -425,14 +425,6 @@ body {
   box-shadow: 0 0 8px rgba(255, 130, 30, 0.85);
 }
 
-.mini-summon.is-cooldown {
-  opacity: 0.65;
-}
-
-.mini-summon.is-cooldown b {
-  color: #c2ccd6;
-}
-
 /* 우상단 이중 재화 HUD: 상단 롤러 카운터와 통일된 주철 프레임 + 황동 테두리 + 리벳 + 웜아이보리(#FFF5DF) 숫자 */
 .currency-hud {
   position: fixed;
@@ -465,28 +457,6 @@ body {
     inset 0 -2px 4px rgba(0, 0, 0, 0.72),
     0 4px 14px rgba(0, 0, 0, 0.58);
   font-variant-numeric: tabular-nums;
-}
-
-.core-charge-bar {
-  width: 64px;
-  height: 5px;
-  margin-top: 8px;
-  border-radius: 999px;
-  background: rgba(15, 18, 24, 0.72);
-  border: 1px solid rgba(255, 186, 84, 0.55);
-  overflow: hidden;
-  opacity: 0;
-  transition: opacity 0.1s ease;
-}
-
-.core-charge-bar.is-active {
-  opacity: 1;
-}
-
-.core-charge-fill {
-  width: 0%;
-  height: 100%;
-  background: linear-gradient(90deg, #ff7a1a, #ffd66b);
 }
 
 .slot-cash {

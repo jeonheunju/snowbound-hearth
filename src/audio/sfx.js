@@ -10,7 +10,7 @@
  * - 업그레이드/보물 해동/마일스톤 따뜻한 화음 팡파르
  */
 
-import { BALANCE } from '../data/balance.js?v=67';
+import { BALANCE } from '../data/balance.js?v=68';
 
 const PENTATONIC_HZ = [
   523.25, // C5
@@ -276,13 +276,6 @@ export class ProceduralSfxEngine {
     this._noise(0.34, 0.2, 1200, 3800, 1.0);
   }
 
-  /** v66: 주머니에서 열탄 꺼내기 */
-  playCorePullOut() {
-    this.init();
-    this._noise(0.12, 0.13, 900, 1900, 1.1);
-    this._noise(0.14, 0.08, 4200, 2600, 1.8, 0.07);
-  }
-
   /** 내려찍기 압력 폭발: 저주파 붐 + 고압 증기 분출음 */
   playSteamExplosion(radius = 2.5) {
     this.init();
@@ -405,18 +398,23 @@ export class ProceduralSfxEngine {
     this._tone('sine', 1046.5, 1046.5, 0.38, 0.2, 0.2);
   }
 
-  playCoreToss(chargeRatio = 0) {
+  /** v68: 화로에서 불똥이 톡 튀어나오는 소리 (멀수록 작게) */
+  playEmberPop(distM = 0) {
+    const vol = Math.max(0, 1 - distM / 26);
+    if (vol <= 0.02) return;
     this.init();
-    const r = Math.max(0, Math.min(1, chargeRatio));
-    this._noise(0.14, 0.2, 680 + r * 520, 1450 + r * 700, 1.4);
-    this._tone('triangle', 220 + r * 140, 420 + r * 240, 0.12, 0.16);
+    this._noise(0.05, 0.26 * vol, 2600, 900, 1.6);
+    this._tone('triangle', 340, 190, 0.07, 0.16 * vol);
+    this._noise(0.16, 0.08 * vol, 3800, 2200, 1.8, 0.04);
   }
 
-  playCoreSizzle() {
+  playCoreSizzle(distM = 0) {
+    const vol = Math.max(0, 1 - distM / 26);
+    if (vol <= 0.02) return;
     this.init();
-    this._noise(0.35, 0.34, 4600, 1300, 1.35);
-    this._tone('sine', 165, 58, 0.18, 0.28);
-    this._noise(0.09, 0.18, 920, 320, 1.1, 0.04);
+    this._noise(0.35, 0.2 * vol, 4600, 1300, 1.35);
+    this._tone('sine', 165, 58, 0.18, 0.16 * vol);
+    this._noise(0.09, 0.12 * vol, 920, 320, 1.1, 0.04);
   }
 
   playDigHit(toolTier = 0, isFinal = false) {

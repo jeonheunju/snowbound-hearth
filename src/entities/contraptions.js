@@ -36,15 +36,15 @@ import {
   getTerrainSurfaceOffset,
   clampEmissiveIntensity,
   clampLightPool,
-} from '../data/balance.js?v=67';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=67';
-import { findBlockingLandmark } from '../data/worldColliders.js?v=67';
-import { SNOWBALL_STATES } from './snowball.js?v=67';
+} from '../data/balance.js?v=68';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=68';
+import { findBlockingLandmark } from '../data/worldColliders.js?v=68';
+import { SNOWBALL_STATES } from './snowball.js?v=68';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=67';
+} from '../art/steampunkMaterials.js?v=68';
 
 /** 재점화 화로 바닥 흡입 링 스케일 배율 (Lv 1: 7m -> 1.0×, Lv 5: 14m -> 2.0×) */
 export function getCollectorRingScale(unlockCollectorLevel = 1) {
@@ -562,6 +562,7 @@ export class ContraptionManager {
           if (!ball || !ball.active) continue;
           if (ball.state !== SNOWBALL_STATES.FREE_ROLLING && ball.state !== SNOWBALL_STATES.AIRBORNE) continue;
           if (ball.collectorCooldown > 0) continue;
+          if (ball.emberSource !== null) continue; // v68: 방금 튀어나와 기다리는 불똥은 도로 빨아들이지 않는다
           if (c.reheatingCount >= cDef.maxInternalQueue) break;
 
           const dx = c.x - ball.position.x;

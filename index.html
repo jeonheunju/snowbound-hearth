@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH — 열기 눈덩이 &amp; 열기 망치</title>
-  <link rel="stylesheet" href="./style.css?v=67" />
+  <link rel="stylesheet" href="./style.css?v=68" />
   <script type="importmap">
     {
       "imports": {
@@ -20,12 +20,9 @@
   <!-- 화면 가장자리 따뜻한 열기 글로우 & 타격/폭발 열기 펄스 비네트 -->
   <div id="screen-heat-vignette" class="screen-heat-vignette" aria-hidden="true"></div>
 
-  <!-- 정중앙 1인칭 크로스헤어 & 1줄 컨텍스트 프롬프트 & 열탄 투척 차지 게이지 -->
+  <!-- 정중앙 1인칭 크로스헤어 & 1줄 컨텍스트 프롬프트 -->
   <div class="crosshair-wrap">
     <div id="crosshair-dot" class="crosshair-dot"></div>
-    <div id="core-charge-bar" class="core-charge-bar" aria-hidden="true">
-      <div id="core-charge-fill" class="core-charge-fill"></div>
-    </div>
     <div id="crosshair-prompt" class="crosshair-prompt"></div>
     <div id="crosshair-feedback" class="crosshair-feedback"></div>
   </div>
@@ -35,15 +32,11 @@
   <div id="milestone-toast" class="milestone-toast" aria-live="polite"></div>
   <div id="world-float-layer" class="world-float-layer" aria-hidden="true"></div>
 
-  <!-- 좌상단 미니 상태(활성 눈덩이 · 소환 · 강화소 Tab · 자석 R · 오버드라이브 G) -->
+  <!-- 좌상단 미니 상태(활성 눈덩이 · 강화소 Tab · 자석 R · 오버드라이브 G) -->
   <aside class="top-ball-hud" aria-label="열기 눈덩이 및 스킬 상태">
     <span class="mini-pill">
       <span class="mini-ball-dot" aria-hidden="true"></span>
       <b data-top="ballCount">0/12</b>
-    </span>
-    <span class="mini-pill mini-summon" data-top="summonReady">
-      <kbd>F</kbd>
-      <b data-top="summonText">열탄</b>
     </span>
     <span class="mini-pill mini-skill-pill" data-top="radarPill">
       <kbd>V</kbd>
@@ -232,7 +225,7 @@
       </div>
 
       <div class="pause-controls">
-        <div><kbd>F</kbd> 열탄 투척(홀드 차지) · <kbd>좌홀드/E</kbd> 굴리기·파내기 · <kbd>좌클릭</kbd> 밀기/망치 · <kbd>우클릭</kbd> 폭발+탐지 · <kbd>V</kbd> 음파 탐지</div>
+        <div>화로에서 튄 불똥을 <kbd>좌홀드/E</kbd> 굴리기·파내기 · <kbd>좌클릭</kbd> 밀기/망치 · <kbd>우클릭</kbd> 폭발+탐지 · <kbd>V</kbd> 음파 탐지</div>
         <div><kbd>1~4</kbd> 장치 · <kbd>Q/E</kbd> 15° 회전 · <kbd>X</kbd> 철거(100% 환급) · <kbd>Tab</kbd> 강화소 · <kbd>R</kbd> 자석 · <kbd>G</kbd> 폭주</div>
       </div>
 
@@ -246,6 +239,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/game.js?v=67"></script>
+  <script type="module" src="./src/game.js?v=68"></script>
 </body>
 </html>

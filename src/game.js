@@ -25,7 +25,6 @@ import {
   getSnowballRollMeltDepth,
   getHammerLaunchSpeed,
   getGentlePushSpeed,
-  getCoreThrowVelocity,
   getFossilRadarRadius,
   getMagnetPullRange,
   getSnowballExplodeRadius,
@@ -47,7 +46,7 @@ import {
   getTerrainSurfaceOffset,
   getPlayerFloorOffset,
   getExplodeDebrisCount,
-  getBallPushSpeedFactor,
+  getSnowballMaxActive,
   isBallMaxed,
   getFreeRollMassCoef,
   getBallHoldDistance,
@@ -61,27 +60,28 @@ import {
   getShatterMeltDepth,
   getShatterCoreMeltRadius,
   getBallisticHorizSpeed,
-  getCoreThrowDelaySec,
-  getCoreReleasePoint,
-  getCoreThrowYaw,
+  getEmberLaunch,
+  getEmberIntervalSec,
+  getEmberWaitingCap,
+  getRollPushSpeedFactor,
   formatCash,
-} from './data/balance.js?v=67';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=67';
-import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=67';
-import { SparseSnowField } from './snowField.js?v=67';
-import { PlayerController, createPlayerState, getCoreHandPhase } from './core/player.js?v=67';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=67';
+} from './data/balance.js?v=68';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=68';
+import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=68';
+import { SparseSnowField } from './snowField.js?v=68';
+import { PlayerController, createPlayerState } from './core/player.js?v=68';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=68';
 import {
   SnowballPool,
   SnowballView,
   ShatterFragment,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=67';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=67';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=67';
-import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=67';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=67';
+} from './entities/snowball.js?v=68';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=68';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=68';
+import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=68';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=68';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -111,7 +111,6 @@ export function createInitialState() {
       magnetPull: 0,
       fossilRadar: 0,
       // Tab B: 눈덩이 물리
-      thermalCoreThrow: 0,
       maxSnowballSize: 0,
       snowAbsorption: 0,
       lavaCoreHeat: 0,
@@ -134,7 +133,6 @@ export function createInitialState() {
       totalCash: 0,
       totalFossils: 0,
       excavatedFossils: 0,
-      totalCoresThrown: 0,
       totalSummons: 0,
       totalStrikes: 0,
       totalRebounds: 0,
@@ -178,6 +176,7 @@ export class GameSimulation {
     this.events = [];
     this.shatterFragments = []; // v66: 비산 중인 파쇄 파편 (저장하지 않음)
     this._trailAccum = 0;
+    this._resetEmbers();
     const initSnow = this.snowGrid.getDepthAtWorld(this.state.player.x, this.state.player.z);
     this.state.player.y = getGroundElevation(this.state.player.x, this.state.player.z) + getPlayerFloorOffset(initSnow);
     this._syncSnowStats();
@@ -429,141 +428,123 @@ export class GameSimulation {
     }
   }
 
-  /** [F] 홀드 차지 시작: 쿨타임·구체 한도 체크 */
-  startCoreCharge() {
-    const p = this.state.player;
-    if (p.coreThrowTimer > 0) return false; // 이미 던지는 동작 중
-    if (p.summonCooldown > 0) {
-      this.events.push({ type: 'snowball_summon_cooldown', remaining: p.summonCooldown });
-      return false;
-    }
-    p.coreCharging = true;
-    p.coreChargeSec = 0;
-    p.coreHandSec = 0;
-    this.events.push({ type: 'core_pull_out' });
-    return true;
-  }
-
-  /**
-   * [F] 릴리즈: 앞으로 보내는 동작을 예약한다. 실제 열탄은 손이 가장 앞으로 뻗은 시점(update)에 떠난다.
-   * 0.15s 미만 짧은 탭은 근거리 톡 던짐, 홀드는 최대 ~15m 포물선 투척
-   */
-  releaseCoreThrow() {
-    const p = this.state.player;
-    if (!p.coreCharging) return false;
-    const heldSec = p.coreChargeSec;
-    p.coreCharging = false;
-    p.coreChargeSec = 0;
-    const tc = BALANCE.thermalCore;
-    p.coreThrowRatio = heldSec < tc.tapThresholdSec ? 0.05 : Math.min(1, heldSec / tc.maxChargeSec);
-    p.coreThrowTimer = getCoreThrowDelaySec(p.coreHandSec);
-    return true;
-  }
-
-  _updateCoreThrow(dt) {
-    const p = this.state.player;
-    if (!(p.coreThrowTimer > 0)) return;
-    p.coreThrowTimer = Math.max(0, p.coreThrowTimer - dt);
-    if (p.coreThrowTimer > 1e-6) return;
-    p.coreThrowTimer = 0;
-    this.summonSnowball('field', p.coreThrowRatio);
-  }
-
-  /**
-   * [F] 달궈진 열탄(쇳덩이) 투척 또는 중앙 화로 근처 [E] 열탄 튕겨내기
-   * 허공 소환 없이 CORE_THROWN 상태로 날아가 눈밭 착지 시 급속 눈덩이 형성
-   */
-  summonSnowball(source = 'field', chargeRatio = 0) {
-    const p = this.state.player;
-    const s = BALANCE.snowball;
-    const tc = BALANCE.thermalCore;
+  /** 달궈진 열탄 하나를 CORE_THROWN 상태로 띄운다. 착지하면 급속히 눈덩이로 뭉친다 */
+  _spawnCore({ x, y, z, vx, vy, vz, heatRatio, source, emberSource = null }) {
     const up = this.state.upgrades;
-
-    if (source === 'field') {
-      if (p.summonCooldown > 0) {
-        this.events.push({ type: 'snowball_summon_cooldown', remaining: p.summonCooldown });
-        return null;
-      }
-      p.summonCooldown = s.summonCooldownSec;
-    } else if (source === 'hearth') {
-      if (!isNearHearth(p.x, p.z, BALANCE.hearth.summonRangeM)) return null;
-      if (p.hearthSummonCooldown > 0) return null;
-      p.hearthSummonCooldown = 0.35;
-    }
-
     const maxHeat = getSnowballMaxHeat(up.lavaCoreHeat || 0);
-    let sx, sy, sz, vx, vy, vz, initHeat;
-
-    if (source === 'hearth') {
-      const px = p.x - WORLD.hearthPos.x;
-      const pz = p.z - WORLD.hearthPos.z;
-      const len = Math.hypot(px, pz) || 1;
-      const nx = px / len;
-      const nz = pz / len;
-      const gy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
-      sx = WORLD.hearthPos.x + nx * 1.4;
-      sy = gy + 1.15;
-      sz = WORLD.hearthPos.z + nz * 1.4;
-      const spd = 5.4;
-      vx = nx * spd;
-      vy = 3.2;
-      vz = nz * spd;
-      initHeat = maxHeat * BALANCE.hearth.spawnHeatRatio;
-    } else {
-      // v66: 뻗은 왼손 끝에서 떠나 시선 앞쪽으로 모인다
-      const hand = getCoreReleasePoint(p.x, p.y + PLAYER.eyeHeight, p.z, p.yaw, p.pitch);
-      sx = hand.x;
-      sy = hand.y;
-      sz = hand.z;
-      const throwYaw = getCoreThrowYaw(p.yaw);
-      const fx = Math.sin(throwYaw);
-      const fz = Math.cos(throwYaw);
-
-      const throwPitch = Math.max(-0.55, Math.min(1.05, p.pitch + (tc.throwPitchBonusDeg * Math.PI) / 180));
-      const cosP = Math.cos(throwPitch);
-      const throwSpeed = getCoreThrowVelocity(chargeRatio, up.thermalCoreThrow || 0);
-      vx = fx * cosP * throwSpeed;
-      vy = Math.sin(throwPitch) * throwSpeed;
-      vz = fz * cosP * throwSpeed;
-      initHeat = maxHeat * 0.2;
-    }
-
-    sx = Math.max(-PLAYER.worldBound + tc.coreRadiusM, Math.min(PLAYER.worldBound - tc.coreRadiusM, sx));
-    sz = Math.max(-PLAYER.worldBound + tc.coreRadiusM, Math.min(PLAYER.worldBound - tc.coreRadiusM, sz));
-
     const ball = this.snowballPool.acquire(
       {
-        x: sx,
-        y: sy,
-        z: sz,
-        vx,
-        vy,
-        vz,
-        radius: tc.coreRadiusM,
-        heat: initHeat,
+        x, y, z, vx, vy, vz,
+        radius: BALANCE.thermalCore.coreRadiusM,
+        heat: maxHeat * heatRatio,
         maxHeat,
         hitCount: 0,
         generation: 0,
         state: SNOWBALL_STATES.CORE_THROWN,
         launchedByHammer: false,
+        emberSource,
       },
       up.maxActiveBalls || 0
     );
     if (!ball) return null;
-
     this.state.stats.totalSummons += 1;
-    this.state.stats.totalCoresThrown = (this.state.stats.totalCoresThrown || 0) + 1;
-    this.events.push({
-      type: 'snowball_summoned',
-      id: ball.id,
-      source,
-      chargeRatio,
-      x: ball.position.x,
-      y: ball.position.y,
-      z: ball.position.z,
-      radius: ball.radius,
-    });
+    this.events.push({ type: 'snowball_summoned', id: ball.id, source, x, y, z, radius: ball.radius });
     return ball;
+  }
+
+  /** 중앙 화로 근처 [E]: 플레이어 쪽으로 열탄 하나를 튕겨 낸다 */
+  summonSnowball() {
+    const p = this.state.player;
+    if (!isNearHearth(p.x, p.z, BALANCE.hearth.summonRangeM) || p.hearthSummonCooldown > 0) return null;
+    p.hearthSummonCooldown = 0.35;
+    const px = p.x - WORLD.hearthPos.x;
+    const pz = p.z - WORLD.hearthPos.z;
+    const len = Math.hypot(px, pz) || 1;
+    const nx = px / len;
+    const nz = pz / len;
+    const spd = 5.4;
+    return this._spawnCore({
+      x: WORLD.hearthPos.x + nx * 1.4,
+      y: getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z) + 1.15,
+      z: WORLD.hearthPos.z + nz * 1.4,
+      vx: nx * spd,
+      vy: 3.2,
+      vz: nz * spd,
+      heatRatio: BALANCE.hearth.spawnHeatRatio,
+      source: 'hearth',
+    });
+  }
+
+  /** v68: 화로에서 불똥 하나가 랜덤 방향 눈밭(2.4~5.5m)으로 포물선을 그리며 튀어나온다 */
+  _popEmber(hx, hz, emberSource) {
+    const e = BALANCE.ember;
+    const ang = Math.random() * Math.PI * 2;
+    const dist = e.landMinM + (e.landMaxM - e.landMinM) * Math.random();
+    const dx = Math.sin(ang);
+    const dz = Math.cos(ang);
+    const bound = PLAYER.worldBound - R_MIN;
+    const lx = Math.max(-bound, Math.min(bound, hx + dx * dist));
+    const lz = Math.max(-bound, Math.min(bound, hz + dz * dist));
+    const sy = getGroundElevation(hx, hz) + e.launchHeightM;
+    const landY = this.getSnowSurfaceY(lx, lz) + BALANCE.thermalCore.coreRadiusM * 0.88;
+    const launch = getEmberLaunch(dist - e.launchRadiusM, sy - landY);
+    return this._spawnCore({
+      x: hx + dx * e.launchRadiusM,
+      y: sy,
+      z: hz + dz * e.launchRadiusM,
+      vx: dx * launch.speed,
+      vy: launch.vy,
+      vz: dz * launch.speed,
+      heatRatio: e.heatRatio,
+      source: 'ember',
+      emberSource,
+    });
+  }
+
+  /** v68: 중앙 화로와 설치된 재점화 화로의 불똥 주기. 활성 눈덩이가 한도 미만일 때만 나온다 */
+  _updateEmbers(dt) {
+    const e = BALANCE.ember;
+    const p = this.state.player;
+    const maxActive = getSnowballMaxActive(this.state.upgrades.maxActiveBalls || 0);
+    const inRange = (x, z) => Math.hypot(p.x - x, p.z - z) <= e.activeRangeM;
+    let sources = inRange(WORLD.hearthPos.x, WORLD.hearthPos.z) ? 1 : 0;
+    for (const c of this.contraptions.items) if (c.type === 'collector_hearth' && inRange(c.x, c.z)) sources++;
+    const cap = getEmberWaitingCap(maxActive, sources);
+    const tick = (src, id, hx, hz, isCollector) => {
+      src.emberTimer = (src.emberTimer ?? e.collectorIntervalSec) - dt;
+      if (src.emberTimer > 0) return;
+      if (!inRange(hx, hz)) return;
+      let waiting = 0;
+      let total = 0;
+      for (const b of this.snowballPool.activeList) {
+        if (b.emberSource === null) continue;
+        total++;
+        if (b.emberSource === id) waiting++;
+      }
+      if (this.snowballPool.getActiveCount() >= maxActive || total >= cap.total || waiting >= cap.perSource) return;
+      if (!this._popEmber(hx, hz, id)) return;
+      if (isCollector) src.flashTimer = Math.max(src.flashTimer || 0, 0.25);
+      if (src.emberBurst > 1) {
+        src.emberBurst -= 1;
+        src.emberTimer = e.initialGapSec;
+      } else {
+        src.emberBurst = 0;
+        src.emberTimer = getEmberIntervalSec(isCollector, waiting + 1, Math.random());
+      }
+    };
+    // 곁에 남은 눈덩이가 하나도 없으면 기다리던 시간을 줄여 바로 채운다
+    if (this.hearthEmber.emberTimer > e.emptyIntervalSec && !this.snowballPool.activeList.some((b) => b.emberSource === 'hearth')) {
+      this.hearthEmber.emberTimer = e.emptyIntervalSec;
+    }
+    tick(this.hearthEmber, 'hearth', WORLD.hearthPos.x, WORLD.hearthPos.z, false);
+    for (const c of this.contraptions.items) {
+      if (c.type === 'collector_hearth') tick(c, c.id, c.x, c.z, true);
+    }
+  }
+
+  /** 시작·초기화·불러오기 직후: 첫 불똥 1~2개가 바로 튀어나온다 */
+  _resetEmbers() {
+    this.hearthEmber = { emberTimer: BALANCE.ember.initialDelaySec, emberBurst: BALANCE.ember.initialBurst };
   }
 
   /** 시선/근접 범위(maxRange) 내 열기 눈덩이 탐색 */
@@ -640,12 +621,18 @@ export class GameSimulation {
 
     const ball = hit.ball;
     this._refreshMaxed(ball);
-    if (ball.isMaxed && mode === 'hold') return null;
+    if (ball.isMaxed) {
+      // v68: 한계 크기는 손으로 밀 수 없다 (속도 0). 망치로 날리거나 깨뜨려야 한다
+      if (mode !== 'hold') this.events.push({ type: 'snowball_too_heavy', id: ball.id });
+      return null;
+    }
     ball.state = SNOWBALL_STATES.HELD_ROLLING;
     ball.velocity.y = 0;
     ball.idleSec = 0;
+    ball.emberSource = null;
     p.heldSnowballId = ball.id;
     p.heldSnowballMode = mode;
+    p.rollMomentum = 0; // v68: 새로 잡으면 정지 마찰부터
 
     this.events.push({ type: 'snowball_grabbed', id: ball.id, mode });
     return ball;
@@ -729,7 +716,7 @@ export class GameSimulation {
     if (grabbed) return { action: 'grab_snowball', id: grabbed.id };
 
     if (isNearHearth(p.x, p.z, BALANCE.hearth.summonRangeM)) {
-      const summoned = this.summonSnowball('hearth');
+      const summoned = this.summonSnowball();
       if (summoned) return { action: 'summon_hearth_snowball', id: summoned.id };
     }
     return null;
@@ -789,6 +776,7 @@ export class GameSimulation {
         Math.cos(p.yaw) * cosP * pushSpeed
       );
       ball.state = SNOWBALL_STATES.FREE_ROLLING;
+      ball.emberSource = null;
       ball.idleSec = 0;
       this.state.stats.totalStrikes += 1;
       this.events.push({ type: 'hammer_push_start', hit: true, isRebound: false });
@@ -1271,9 +1259,11 @@ export class GameSimulation {
       if (!ball.active) continue;
       ball.maxHeat = maxHeat;
       ball.age += dt;
+      if (ball.launchedByHammer) ball.emberSource = null; // 망치·자석·장치가 움직인 공은 더 이상 대기 중인 불똥이 아니다
       if (ball.squashTimer > 0) ball.squashTimer = Math.max(0, ball.squashTimer - dt);
       if (ball.state !== SNOWBALL_STATES.EXPLODING && ball.state !== SNOWBALL_STATES.REHEATING && this._refreshMaxed(ball)) {
         const wasHeld = p.heldSnowballId === ball.id;
+        ball.radius = Math.max(ball.radius, getMaxBallRadius(up.maxSnowballSize || 0)); // 한계 반지름 = 미는 속도 0 지점
         if (wasHeld) {
           this.releaseHeldSnowball(false); // 한계에 닿으면 손에서 놓여 바로 때릴 수 있다
         }
@@ -1323,7 +1313,8 @@ export class GameSimulation {
         ball.position.x += ball.velocity.x * dt;
         ball.position.y += ball.velocity.y * dt;
         ball.position.z += ball.velocity.z * dt;
-        this._resolveBallWorldCollisions(ball, true);
+        // 불똥은 화로 속에서 튀어나오므로 나는 동안에는 화로에 부딪히지 않는다
+        if (ball.emberSource === null) this._resolveBallWorldCollisions(ball, true);
 
         const surfY = this.getSnowSurfaceY(ball.position.x, ball.position.z);
         const floorY = surfY + ball.radius * 0.88;
@@ -1332,43 +1323,32 @@ export class GameSimulation {
           const tc = BALANCE.thermalCore;
           const snowDepth = this.snowGrid.getDepthAtWorld(ball.position.x, ball.position.z);
 
-          if (snowDepth >= 0.05) {
+          // 눈밭이면 증기와 함께 눈을 녹이고, 이미 녹은 땅이어도 남은 물기를 끌어모아 같은 크기로 뭉친다
+          const onSnow = snowDepth >= 0.05;
+          if (onSnow) {
             const dArea = this.snowGrid.meltCircle(ball.position.x, ball.position.z, tc.impactMeltRadiusM, tc.impactMeltDepthM);
             if (dArea > 0) {
               const zone = getZoneAtPosition(ball.position.x, ball.position.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
               this._awardCash(getSnowClearPayout(dArea, 0, getZoneCashMultiplier(zone), up.payoutMagnet || 0, 1));
             }
-            ball.state = SNOWBALL_STATES.CORE_FORMING;
-            ball.formTimer = tc.formDurationSec;
-            ball.formStartRadius = tc.coreRadiusM;
-            ball.formTargetRadius = R_MIN;
-            ball.formCarryVx = ball.velocity.x * tc.formCarrySpeedRatio;
-            ball.formCarryVz = ball.velocity.z * tc.formCarrySpeedRatio;
-            ball.velocity.set(0, 0, 0);
-            this.events.push({
-              type: 'core_sizzle',
-              id: ball.id,
-              x: ball.position.x,
-              y: surfY + 0.2,
-              z: ball.position.z,
-              radius: tc.impactMeltRadiusM,
-            });
-          } else {
-            // 맨땅에 떨어진 경우 소형 열탄 상태로 굴러가다 눈에 닿으면 정상 성장
-            ball.radius = tc.bareGroundRadiusM;
-            ball.state = SNOWBALL_STATES.FREE_ROLLING;
-            ball.velocity.set(ball.velocity.x * tc.formCarrySpeedRatio, 0, ball.velocity.z * tc.formCarrySpeedRatio);
-            ball.position.y = this.getSnowSurfaceY(ball.position.x, ball.position.z) + ball.radius * 0.88;
-            this.events.push({
-              type: 'core_sizzle',
-              id: ball.id,
-              x: ball.position.x,
-              y: surfY + 0.15,
-              z: ball.position.z,
-              radius: 0.45,
-              bareGround: true,
-            });
           }
+          ball.state = SNOWBALL_STATES.CORE_FORMING;
+          ball.formTimer = tc.formDurationSec;
+          ball.formStartRadius = tc.coreRadiusM;
+          ball.formTargetRadius = R_MIN;
+          ball.formCarryVx = ball.velocity.x * tc.formCarrySpeedRatio;
+          ball.formCarryVz = ball.velocity.z * tc.formCarrySpeedRatio;
+          ball.velocity.set(0, 0, 0);
+          this._resolveBallWorldCollisions(ball, false);
+          this.events.push({
+            type: 'core_sizzle',
+            id: ball.id,
+            x: ball.position.x,
+            y: surfY + 0.2,
+            z: ball.position.z,
+            radius: tc.impactMeltRadiusM * (onSnow ? 1 : 0.55),
+            bareGround: !onSnow,
+          });
         }
         continue;
       }
@@ -1708,13 +1688,13 @@ export class GameSimulation {
       const gy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
       const tH = raySphereHit(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz, WORLD.hearthPos.x, gy + 0.7, WORLD.hearthPos.z, 1.45, BALANCE.hearth.summonRangeM);
       if (tH < Infinity) {
-        p.targetInfo = { kind: 'hearth', critReady: true, prompt: '[E] 화로에서 달궈진 열탄 꺼내기' };
+        p.targetInfo = { kind: 'hearth', critReady: true, prompt: '[E] 화로에서 불똥 꺼내기' };
         return;
       }
     }
 
     if (this.snowballPool.getActiveCount() === 0 && this.contraptions.items.length === 0) {
-      p.targetInfo = { kind: 'hint', critReady: false, prompt: '[F] 열탄 던지기 (홀드 차지) · [V] 화석 탐지' };
+      p.targetInfo = { kind: 'hint', critReady: false, prompt: '화로에서 튄 불똥 눈덩이를 [E/좌홀드]로 굴리기 · [V] 화석 탐지' };
       return;
     }
     p.targetInfo = null;
@@ -1728,7 +1708,8 @@ export class GameSimulation {
     const up = this.state.upgrades;
     const unlockedCores = this.treasures.getUnlockedCoreCount();
     const heldBall = this.snowballPool.getById(this.state.player.heldSnowballId);
-    const pushFactor = heldBall ? getBallPushSpeedFactor(heldBall.radius, up.maxSnowballSize || 0) : 1;
+    // v68: 최고 속도 상한 x 탄력(정지 마찰 -> 가속) x 크기 감속(한계 반지름에서 0)
+    const pushFactor = heldBall ? getRollPushSpeedFactor(heldBall.radius, up.maxSnowballSize || 0, this.state.player.rollMomentum) : 1;
     const walkFromX = this.state.player.x;
     const walkFromZ = this.state.player.z;
     this.playerCtrl.update(clampedDt, inputOverride, this.snowGrid, this.events, up, (x, z, r, depth) => {
@@ -1741,7 +1722,7 @@ export class GameSimulation {
     this._blockByMaxedBalls();
     this._walkDx = this.state.player.x - walkFromX;
     this._walkDz = this.state.player.z - walkFromZ;
-    this._updateCoreThrow(clampedDt);
+    this._updateEmbers(clampedDt);
     this._updateSnowballs(clampedDt);
     this._updateShatterFragments(clampedDt);
     this.contraptions.update(clampedDt, this);
@@ -1765,7 +1746,7 @@ export class GameSimulation {
         v: 4,
         state: {
           ...this.state,
-          player: { ...this.state.player, heldSnowballId: null, heldSnowballMode: null, targetInfo: null, coreCharging: false, coreChargeSec: 0, coreThrowTimer: 0 },
+          player: { ...this.state.player, heldSnowballId: null, heldSnowballMode: null, targetInfo: null, rollMomentum: 0 },
         },
         snowChunks: this.snowGrid.serialize(),
         snowballs: this.snowballPool.serialize(),
@@ -1799,11 +1780,14 @@ export class GameSimulation {
         migratedUpgrades.payoutMagnet = oldUp.crystalMagnet;
       }
       delete migratedUpgrades.crystalMagnet;
+      delete migratedUpgrades.thermalCoreThrow; // v68: 주머니 투척 폐기
+      const savedPlayer = { ...fresh.player };
+      for (const k of Object.keys(savedPlayer)) savedPlayer[k] = parsed.state.player?.[k] ?? savedPlayer[k];
 
       this.state = {
         ...fresh,
         ...parsed.state,
-        player: { ...fresh.player, ...(parsed.state.player || {}), heldSnowballId: null, heldSnowballMode: null, targetInfo: null, coreCharging: false, coreChargeSec: 0, coreThrowTimer: 0 },
+        player: { ...savedPlayer, heldSnowballId: null, heldSnowballMode: null, targetInfo: null, rollMomentum: 0 },
         resources: { cash: migratedCash, fossils: migratedFossils },
         world: { ...fresh.world, ...(parsed.state.world || {}) },
         upgrades: migratedUpgrades,
@@ -1829,6 +1813,7 @@ export class GameSimulation {
         }
       }
       this.buildMode.cancel();
+      this._resetEmbers();
       this._syncSnowStats();
       return true;
     } catch {
@@ -1842,6 +1827,7 @@ export class GameSimulation {
     this.playerCtrl.state = this.state.player;
     this.snowGrid.reset();
     this.snowballPool.clear();
+    this._resetEmbers();
     this.shatterFragments.length = 0;
     this.contraptions.clear();
     this.treasures.reset();
@@ -1874,15 +1860,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=67'),
-    import('./snowChunks.js?v=67'),
-    import('./entities/environment.js?v=67'),
-    import('./entities/viewmodel.js?v=67'),
-    import('./entities/thawFoliage.js?v=67'),
-    import('./ui/topHud.js?v=67'),
-    import('./ui/upgradeShop.js?v=67'),
-    import('./ui/menu.js?v=67'),
-    import('./audio/sfx.js?v=67'),
+    import('./core/renderer.js?v=68'),
+    import('./snowChunks.js?v=68'),
+    import('./entities/environment.js?v=68'),
+    import('./entities/viewmodel.js?v=68'),
+    import('./entities/thawFoliage.js?v=68'),
+    import('./ui/topHud.js?v=68'),
+    import('./ui/upgradeShop.js?v=68'),
+    import('./ui/menu.js?v=68'),
+    import('./audio/sfx.js?v=68'),
   ]);
 
   const sim = new GameSimulation();
@@ -2036,8 +2022,6 @@ export async function bootGame(canvas) {
     onBuildPlace: () => sim.buildMode.tryPlace(sim),
     onBuildCancel: () => sim.buildMode.cancel(),
     onBuildDemolish: () => sim.buildMode.tryDemolish(sim),
-    onCoreChargeStart: () => sim.startCoreCharge(),
-    onCoreThrowRelease: () => sim.releaseCoreThrow(),
     onFossilRadar: () => sim.performFossilRadar(),
     onInteract: () => sim.performInteract(),
     canGrabSlowSnowball: () => sim.canGrabSlowSnowball(),
@@ -2058,14 +2042,10 @@ export async function bootGame(canvas) {
     if (ev.type === 'footstep') {
       sfx.playFootstep(ev.surface);
     } else if (ev.type === 'snowball_summoned') {
-      if (ev.source === 'field') {
-        sfx.playCoreToss(ev.chargeRatio || 0);
-        hammerView.triggerCoreThrow();
-      } else {
-        sfx.playSnowballSummon(true);
-      }
-      menu.completeOnboarding('summon');
-      const n = scaledCount(10);
+      const emberDist = Math.hypot(ev.x - sim.state.player.x, ev.z - sim.state.player.z);
+      if (ev.source === 'ember') sfx.playEmberPop(emberDist);
+      else sfx.playSnowballSummon(true);
+      const n = scaledCount(ev.source === 'ember' ? 14 : 10);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + Math.random() * 0.3;
         const spd = 1.0 + Math.random() * 1.6;
@@ -2077,13 +2057,13 @@ export async function bootGame(canvas) {
           vy: 0.8 + Math.random() * 1.2,
           vz: Math.sin(a) * spd,
           gravity: -6.5,
-          scale: (0.28 + Math.random() * 0.2) * (ev.source === 'field' ? 0.3 : 1), // 손끝은 카메라 코앞이라 작게
+          scale: 0.28 + Math.random() * 0.2,
           maxLife: 0.36,
           color: PALETTE.fireMid,
         });
       }
-    } else if (ev.type === 'core_pull_out') {
-      sfx.playCorePullOut();
+    } else if (ev.type === 'snowball_too_heavy') {
+      hud.showFeedback('너무 무거워 밀 수 없음 · 깨뜨리거나 [밀기 힘] 강화', 1400);
     } else if (ev.type === 'snowball_maxed') {
       const near = Math.hypot(ev.x - sim.state.player.x, ev.z - sim.state.player.z) < 14;
       if (ev.wasHeld || near) sfx.playBallMaxed();
@@ -2155,7 +2135,7 @@ export async function bootGame(canvas) {
         });
       }
     } else if (ev.type === 'core_sizzle') {
-      sfx.playCoreSizzle?.();
+      sfx.playCoreSizzle(Math.hypot(ev.x - sim.state.player.x, ev.z - sim.state.player.z));
       snowballView.spawnBlastRing(ev.x, ev.y, ev.z, ev.radius * 1.15, true);
       for (let s = 0; s < 5; s++) {
         snowballView.spawnSteamBillboard(ev.x + (Math.random() - 0.5) * 0.6, ev.y + 0.12, ev.z + (Math.random() - 0.5) * 0.6, 0.75);
@@ -2515,7 +2495,6 @@ export async function bootGame(canvas) {
   let saveAccum = 0;
   let fpsSmooth = 60;
 
-  const heldCorePos = new THREE.Vector3();
 
   function stepRender(dt, worldDt) {
     const p = sim.state.player;
@@ -2555,19 +2534,8 @@ export async function bootGame(canvas) {
     const heldBall = p.heldSnowballId ? sim.snowballPool.getById(p.heldSnowballId) : null;
     sim.playerCtrl.syncCamera(camera, dt, (x, z) => sim.getSnowSurfaceY(x, z), heldBall ? heldBall.radius : 0);
     const moveSpd = Math.hypot(p.vx || 0, p.vz || 0);
-    const coreHand = getCoreHandPhase(p);
-    hammerView.update(dt, sim.state.elapsedSec, moveSpd, heldBall, p.yaw, p.pitch, coreHand);
-    if (Math.random() < 0.3 + coreHand.charge * 0.4) {
-      const hp = hammerView.getHeldCoreWorldPosition(heldCorePos);
-      if (hp) {
-        spawnParticle({
-          x: hp.x, y: hp.y, z: hp.z,
-          vx: p.vx + (Math.random() - 0.5) * 0.5, vy: 0.35 + Math.random() * 0.5, vz: p.vz + (Math.random() - 0.5) * 0.5,
-          gravity: -0.8, scale: 0.05 + Math.random() * 0.05, maxLife: 0.3,
-          color: Math.random() < 0.5 ? PALETTE.goldEmber : PALETTE.fireMid,
-        });
-      }
-    }
+    const ballSpd = heldBall ? Math.hypot(heldBall.velocity.x, heldBall.velocity.z) : 0;
+    hammerView.update(dt, sim.state.elapsedSec, moveSpd, heldBall, p.yaw, p.pitch, ballSpd, p.rollMomentum);
 
     // 파티클 업데이트
     const pDt = Math.min(dt, Math.max(0, worldDt) + (dt - Math.min(dt, worldDt)) * 0.2);

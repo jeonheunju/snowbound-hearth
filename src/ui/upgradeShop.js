@@ -19,8 +19,8 @@ import {
   getOverchargeMeltMultiplier,
   getMagnetPullRange,
   getMaxBallRadius,
-  getPushCapacity,
-  getBallPushSpeedFactor,
+  getRollTopSpeedFactor,
+  getRollMomentumRampSec,
   getSnowballAbsorptionRate,
   getSnowballMaxHeat,
   getSnowballMaxActive,
@@ -36,7 +36,7 @@ import {
   getFossilRadarRadius,
   formatCash,
   R_MIN,
-} from '../data/balance.js?v=67';
+} from '../data/balance.js?v=68';
 
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
@@ -63,8 +63,7 @@ const ICON_SVG = {
 };
 
 // v66: 밀기 힘 강화 표기 — 강화 0단계 밀기 힘 / 강화 0단계 최대치 공을 미는 속도를 기준으로 비교
-const pushForcePct = (lvl) => Math.round((getPushCapacity(lvl) / getPushCapacity(0)) * 100);
-const bigBallSpeedPct = (lvl) => Math.round(getBallPushSpeedFactor(getMaxBallRadius(0), lvl) * 100);
+const topRollSpeedPct = (lvl) => Math.round(getRollTopSpeedFactor(lvl) * 100);
 
 /** 카드 1줄 핵심 수치 변화 포맷 (장황한 문장 없이 "현재 → 다음"만 간결하게 표시) */
 function formatUpgradeStatDelta(id, lvl, maxLvl) {
@@ -77,8 +76,6 @@ function formatUpgradeStatDelta(id, lvl, maxLvl) {
       return lvl === 0 ? `미해금 → 스윙·리바운드·폭발` : `열기 망치 장착 완료 (MAX)`;
     case 'fossilRadar':
       return pair(`반경 ${getFossilRadarRadius(lvl, R_MIN, 0).toFixed(0)}m`, `${getFossilRadarRadius(next, R_MIN, 0).toFixed(0)}m`);
-    case 'thermalCoreThrow':
-      return pair(`최대 ${getCoreThrowVelocity(1, lvl).toFixed(1)}m/s`, `${getCoreThrowVelocity(1, next).toFixed(1)}m/s`);
     case 'excavationTool': {
       const toolName = (l) => (l === 0 ? '삽' : l <= 2 ? '곡괭이' : '증기 드릴');
       return pair(`${toolName(lvl)} (+${lvl * 18}%)`, `${toolName(next)} (+${next * 18}%)`);
@@ -104,9 +101,9 @@ function formatUpgradeStatDelta(id, lvl, maxLvl) {
         : pair(`[R] ${getMagnetPullRange(lvl).toFixed(0)}m`, `${getMagnetPullRange(next).toFixed(0)}m`);
     case 'maxSnowballSize':
       return [
-        pair(`밀기 힘 ${pushForcePct(lvl)}%`, `${pushForcePct(next)}%`),
-        pair(`큰 공 속도 ${bigBallSpeedPct(lvl)}%`, `${bigBallSpeedPct(next)}%`),
-        pair(`최대 크기 ${getMaxBallRadius(lvl).toFixed(1)}m`, `${getMaxBallRadius(next).toFixed(1)}m`),
+        pair(`최고 속도 ${topRollSpeedPct(lvl)}%`, `${topRollSpeedPct(next)}%`),
+        pair(`가속 ${getRollMomentumRampSec(lvl).toFixed(2)}초`, `${getRollMomentumRampSec(next).toFixed(2)}초`),
+        pair(`밀기 한계 ${getMaxBallRadius(lvl).toFixed(1)}m`, `${getMaxBallRadius(next).toFixed(1)}m`),
       ].join('<br>');
     case 'snowAbsorption':
       return pair(

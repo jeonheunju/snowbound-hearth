@@ -7,7 +7,6 @@
  */
 
 import {
-  BALANCE,
   CONTRAPTION_ORDER,
   TOTAL_AREA_M2,
   getContraptionDef,
@@ -19,8 +18,8 @@ import {
   getOverchargeMeltMultiplier,
   getOverchargeCashMultiplier,
   formatCash,
-} from '../data/balance.js?v=67';
-import { loadUiFrames } from './frameImage.js?v=67';
+} from '../data/balance.js?v=68';
+import { loadUiFrames } from './frameImage.js?v=68';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -33,8 +32,6 @@ export class TopHud {
     this.rollerDrum = document.querySelector('.roller-drum');
     this.bottomPopupLayer = document.getElementById('bottom-crystal-popup-layer');
     this.elCrosshairDot = document.getElementById('crosshair-dot');
-    this.elCoreChargeBar = document.getElementById('core-charge-bar');
-    this.elCoreChargeFill = document.getElementById('core-charge-fill');
     this.elCrosshairPrompt = document.getElementById('crosshair-prompt');
     this.elCrosshairFeedback = document.getElementById('crosshair-feedback');
     this.elComboBanner = document.getElementById('combo-banner');
@@ -225,8 +222,6 @@ export class TopHud {
       }
     } else if (ev.type === 'remote_overdrive') {
       this.showMilestoneToast('원격 코스 오버드라이브!', `맵 전체 눈덩이 ${ev.count}개 · 5초간 황금 백열 폭주`, 3200);
-    } else if (ev.type === 'snowball_summon_cooldown') {
-      this.showFeedback(`열탄 쿨타임 ${ev.remaining.toFixed(1)}s`, 650);
     } else if (ev.type === 'build_locked') {
       const def = getContraptionDef(ev.contraptionType);
       this.showFeedback(`[Tab] 강화소에서 ${def?.name || '장치'} 해금 필요`, 1100);
@@ -319,28 +314,14 @@ export class TopHud {
     set('cash', formatCash(resources.cash || 0));
     set('fossils', INT_FMT.format(Math.floor(resources.fossils || 0)));
 
-    // 3. 좌상단 눈덩이 활성 수 & [F] 열탄 · [V] 탐지 · [R] 자석 · [G] 오버드라이브
+    // 3. 좌상단 눈덩이 활성 수 & [V] 탐지 · [R] 자석 · [G] 오버드라이브
     const maxBalls = getSnowballMaxActive(upgrades.maxActiveBalls || 0);
     set('ballCount', `${snowballPool.getActiveCount()}/${maxBalls}`);
-    const cd = p.summonCooldown || 0;
-    if (el.summonReady) el.summonReady.classList.toggle('is-cooldown', cd > 0.02);
-    set('summonText', cd > 0.02 ? `${cd.toFixed(1)}s` : '열탄');
 
     if (el.radarPill) {
       const rcd = p.radarCooldown || 0;
       el.radarPill.classList.toggle('is-cooldown', rcd > 0.05);
       set('radarText', rcd > 0.05 ? `${rcd.toFixed(1)}s` : '탐지');
-    }
-
-    if (this.elCoreChargeBar && this.elCoreChargeFill) {
-      const charging = Boolean(p.coreCharging);
-      this.elCoreChargeBar.classList.toggle('is-active', charging);
-      if (charging) {
-        const pctCharge = Math.min(100, (p.coreChargeSec / Math.max(0.01, BALANCE.thermalCore.maxChargeSec)) * 100);
-        this.elCoreChargeFill.style.width = `${pctCharge.toFixed(1)}%`;
-      } else {
-        this.elCoreChargeFill.style.width = '0%';
-      }
     }
 
     if (el.magnetPill) {

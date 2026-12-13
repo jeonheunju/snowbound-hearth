@@ -29,7 +29,7 @@ npm start                  # http://localhost:4173
 
 ## 코어 루프
 
-1. 열탄 투척: `[F]` 탭/홀드 차지(또는 화로 `[E]`) → 눈밭 착지·증기 → 열기 눈덩이 (`CORE_THROWN` → `CORE_FORMING` → `FREE_ROLLING`).
+1. 화로 불똥(v68): 중앙 화로와 설치한 재점화 화로에서 불똥이 저절로 튀어나와 2.4~5.5m 안에 떨어지고 `R_MIN` 눈덩이로 뭉친다 (`CORE_THROWN` → `CORE_FORMING` → `FREE_ROLLING`). 활성 수가 한도 미만일 때만 나온다. 화로 곁 `[E]`로 직접 꺼낼 수도 있다. 주머니 `[F]` 투척은 폐기했으니 되살리지 않는다.
 2. 맨손으로 시작 → 굴릴수록 무거워지고 느려짐 → 최대치(`isMaxed`)에 닿으면 자동으로 손에서 놓임 → 좌클릭 주먹 연타로 파쇄 → 파편(`ShatterFragment`)이 흩어져 눈을 녹임 → 2~3분 안에 화석 발굴(망치 해금 55개) → 강화소에서 `unlockThermalHammer` → 망치 날리기·리바운드 오버차지·우클릭 압력 폭발·음파 탐지.
 3. 눈 75% 이상 해빙 → 화석 흙무덤 `EXPOSED` → 좌클릭/[E] → 삽→곡괭이→증기 드릴 자동 스왑, 3~5회 발굴 (3구역 약 190개, 6티어).
 4. 이중 재화
@@ -39,11 +39,12 @@ npm start                  # http://localhost:4173
 
 그 밖에: 시각 적설 높이는 `getVisualSnowHeight` / `getTerrainSurfaceOffset` 단일 원본, 충돌은 `src/data/worldColliders.js`, 제자리 마우스 흔들기 성장 차단, `mousedown` 즉시 망치 스윙, 업그레이드 19종, 화석 도감, 절차적 사운드 `src/audio/sfx.js`.
 
-### v66 수식 (전부 `src/data/balance.js`)
+### v66~v68 수식 (전부 `src/data/balance.js`)
 
-- 밀기 힘 하나로 속도와 최대 크기가 같이 정해진다: `getPushCapacity` → `getBallPushSpeedFactor` → `getMaxBallRadius`(부하 1.0 지점 역산). 최대 크기를 따로 적지 않는다.
+- 밀기 힘(`maxSnowballSize`) 하나로 한계 크기·최고 속도·가속이 같이 정해진다: `getPushCapacity` → `getBallPushSpeedFactor`(한계 반지름에서 정확히 0) → `getMaxBallRadius`(부하 1.0 지점 역산). 최대 크기를 따로 적지 않는다.
+- 굴리기 속도 = `getRollPushSpeedFactor` = 최고 속도 상한 × 탄력(`player.rollMomentum`, `stepRollMomentum`) × 크기 감속. 손동작도 같은 탄력을 쓴다(`getRollStroke`, `getRollStrokeScale`).
 - `R_MIN`은 0.24. 발사력·해빙 깊이·장치 수식은 `refRadiusM`(0.45)을 기준으로 한다. `R_MIN`으로 바꾸면 밸런스가 틀어진다.
-- 열탄 투척은 지연 발사다: `releaseCoreThrow()`는 예약만 하고(boolean 반환), 팔이 다 뻗은 순간 `getCoreReleasePoint`(왼손 끝)에서 나간다.
+- 불똥 수치는 `BALANCE.ember`. `ball.emberSource`가 있으면 아직 건드리지 않은 불똥이고, 재점화 화로는 이를 빨아들이지 않는다. 기다리는 불똥은 전체 한도의 1/4까지만, 가까운 화로끼리 나눠 쌓인다(`getEmberWaitingCap`). 이 몫을 늘리면 자동 사출기 연쇄가 막힌다.
 - 망치로 날린 움직이는 최대치 공은 리바운드, 멈춘 최대치 공만 파쇄 타격.
 
 ## 폴더 구조
