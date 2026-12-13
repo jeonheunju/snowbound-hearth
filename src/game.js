@@ -64,24 +64,25 @@ import {
   getEmberIntervalSec,
   getEmberWaitingCap,
   getRollPushSpeedFactor,
+  getRollStrain,
   formatCash,
-} from './data/balance.js?v=69';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=69';
-import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=69';
-import { SparseSnowField } from './snowField.js?v=69';
-import { PlayerController, createPlayerState } from './core/player.js?v=69';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=69';
+} from './data/balance.js?v=70';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=70';
+import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=70';
+import { SparseSnowField } from './snowField.js?v=70';
+import { PlayerController, createPlayerState } from './core/player.js?v=70';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=70';
 import {
   SnowballPool,
   SnowballView,
   ShatterFragment,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=69';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=69';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=69';
-import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=69';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=69';
+} from './entities/snowball.js?v=70';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=70';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=70';
+import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=70';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=70';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -1860,15 +1861,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=69'),
-    import('./snowChunks.js?v=69'),
-    import('./entities/environment.js?v=69'),
-    import('./entities/viewmodel.js?v=69'),
-    import('./entities/thawFoliage.js?v=69'),
-    import('./ui/topHud.js?v=69'),
-    import('./ui/upgradeShop.js?v=69'),
-    import('./ui/menu.js?v=69'),
-    import('./audio/sfx.js?v=69'),
+    import('./core/renderer.js?v=70'),
+    import('./snowChunks.js?v=70'),
+    import('./entities/environment.js?v=70'),
+    import('./entities/viewmodel.js?v=70'),
+    import('./entities/thawFoliage.js?v=70'),
+    import('./ui/topHud.js?v=70'),
+    import('./ui/upgradeShop.js?v=70'),
+    import('./ui/menu.js?v=70'),
+    import('./audio/sfx.js?v=70'),
   ]);
 
   const sim = new GameSimulation();
@@ -2497,6 +2498,9 @@ export async function bootGame(canvas) {
   let lastNow = null;
   let saveAccum = 0;
   let fpsSmooth = 60;
+  let sizzleBallId = null;
+  let sizzleSeenM2 = 0;
+  let meltRate = 0; // 소리 기준 구체가 새로 녹이는 면적 (m²/s, 평활)
 
 
   function stepRender(dt, worldDt) {
@@ -2529,16 +2533,27 @@ export async function bootGame(canvas) {
     }
     if (rollBall && rollBall.active && !paused) {
       const spd = Math.hypot(rollBall.velocity.x, rollBall.velocity.z);
-      sfx.updateRollingLoop(spd, rollBall.radius, rollBall.getHeatRatio(), true);
+      if (sizzleBallId !== rollBall.id || rollBall.totalMeltedM2 < sizzleSeenM2) {
+        sizzleBallId = rollBall.id;
+        sizzleSeenM2 = rollBall.totalMeltedM2;
+        meltRate = 0;
+      }
+      if (worldDt > 1e-4) {
+        const meltDelta = rollBall.totalMeltedM2 - sizzleSeenM2;
+        sizzleSeenM2 = rollBall.totalMeltedM2;
+        meltRate += (meltDelta / worldDt - meltRate) * (1 - Math.exp(-BALANCE.rollSound.meltFollowPerSec * worldDt));
+      }
+      sfx.updateRollingLoop(spd, rollBall.radius, rollBall.getHeatRatio(), true, meltRate);
     } else {
       sfx.updateRollingLoop(0, 0.45, 0, false);
     }
 
     const heldBall = p.heldSnowballId ? sim.snowballPool.getById(p.heldSnowballId) : null;
-    sim.playerCtrl.syncCamera(camera, dt, (x, z) => sim.getSnowSurfaceY(x, z), heldBall ? heldBall.radius : 0);
     const moveSpd = Math.hypot(p.vx || 0, p.vz || 0);
     const ballSpd = heldBall ? Math.hypot(heldBall.velocity.x, heldBall.velocity.z) : 0;
-    hammerView.update(dt, sim.state.elapsedSec, moveSpd, heldBall, p.yaw, p.pitch, ballSpd, p.rollMomentum);
+    const strain = heldBall ? getRollStrain(heldBall.radius, sim.state.upgrades.maxSnowballSize || 0) : 0;
+    sim.playerCtrl.syncCamera(camera, dt, (x, z) => sim.getSnowSurfaceY(x, z), heldBall ? heldBall.radius : 0, ballSpd, strain);
+    hammerView.update(dt, sim.state.elapsedSec, moveSpd, heldBall, p.yaw, p.pitch, ballSpd, p.rollMomentum, sim.playerCtrl.rollFeel);
 
     // 파티클 업데이트
     const pDt = Math.min(dt, Math.max(0, worldDt) + (dt - Math.min(dt, worldDt)) * 0.2);

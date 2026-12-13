@@ -11,8 +11,10 @@
  */
 
 import * as THREE from 'three';
-import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=69';
-import { getGroundElevation } from './config.js?v=69';
+import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=70';
+import { getGroundElevation } from './config.js?v=70';
+
+const glsl = (v) => Number(v).toFixed(4);
 
 const NEAR = 0;
 const MID = 1;
@@ -35,6 +37,7 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
   mat.userData.scorch = {
     uScorchMap: { value: blank },
     uScorchWindow: { value: new threeLib.Vector3(0, 0, 1) },
+    uSizzleTime: { value: 0 },
   };
 
   mat.onBeforeCompile = (shader) => {
@@ -71,6 +74,7 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         uniform vec3 uSunDir;
         uniform sampler2D uScorchMap;
         uniform vec3 uScorchWindow;
+        uniform float uSizzleTime;
         varying float vMelt;
         varying vec3 vTerrainWorldPos;
         varying vec3 vTerrainWorldNorm;
@@ -191,8 +195,32 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         // v69) 열기 구체 궤적: 녹은 슬러시 띠 -> 젖은 진흙 -> 까맣게 그을린 바닥
         vec2 scorchOff = abs(wp - uScorchWindow.xy) / uScorchWindow.z;
         float scorchIn = 1.0 - smoothstep(0.40, 0.48, max(scorchOff.x, scorchOff.y));
-        float scorchRaw = texture2D(uScorchMap, wp / uScorchWindow.z).r * scorchIn;
+        vec2 scorchTap = texture2D(uScorchMap, wp / uScorchWindow.z).rg * scorchIn;
+        float scorchRaw = scorchTap.r;
+        float trailHeat = scorchTap.g;
+        // v70) 갓 지나간 자리: 아지랑이로 경계가 일렁이고, 슬러시 림에 거품이 일었다 터진다
+        float boil = 0.5;
+        float bubble = 0.0;
+        if (trailHeat > 0.004) {
+          float spin = uSizzleTime * 6.2831853 / ${glsl(BALANCE.scorchTrail.timeWrapSec)};
+          vec2 spinA = 2.2 * vec2(cos(spin * 9.0), sin(spin * 9.0));
+          vec2 spinB = 1.7 * vec2(sin(spin * 13.0), cos(spin * 13.0));
+          vec2 shimmer = vec2(stNoise(wp * 6.5 + spinA), stNoise(wp * 6.5 + 17.3 + spinB)) - 0.5;
+          scorchRaw = texture2D(uScorchMap, (wp + shimmer * ${glsl(BALANCE.scorchTrail.rimWobbleM * 2)} * trailHeat) / uScorchWindow.z).r * scorchIn;
+          boil = stNoise(wp * 15.0 + spinB * 2.0 - spinA);
+          vec2 bubP = wp * ${glsl(BALANCE.scorchTrail.bubblesPerM)};
+          vec2 bubI = floor(bubP);
+          float bubH = stHash21(bubI + 2.7);
+          vec2 bubC = 0.32 + 0.36 * vec2(stHash21(bubI + 5.1), stHash21(bubI + 8.9));
+          float bubLife = fract(uSizzleTime * floor(54.0 + bubH * 66.0) / ${glsl(BALANCE.scorchTrail.timeWrapSec)} + bubH * 7.0);
+          float bubR = mix(0.05, 0.30, bubLife);
+          bubble = (1.0 - smoothstep(bubR * 0.7, bubR, length(fract(bubP) - bubC))) * (1.0 - smoothstep(0.84, 0.92, bubLife)) * step(0.3, bubH);
+        }
+        float rimOnly = 1.0 - smoothstep(0.45, 0.85, scorchRaw);
         float scorchEdge = scorchRaw + ((nMicro - 0.5) * 0.30 + (nFine - 0.5) * 0.16) * smoothstep(0.02, 0.25, scorchRaw) * (1.0 - smoothstep(0.80, 1.0, scorchRaw));
+        // 처음엔 덜 녹은 슬러시로 시작해, 식는 동안 녹은 경계가 바깥으로 번져 나간다
+        scorchEdge += trailHeat * rimOnly * ((boil - 0.5) * 0.22 - ${glsl(BALANCE.scorchTrail.rimCrawl)}) * smoothstep(0.02, 0.2, scorchRaw);
+        float hotRim = trailHeat * smoothstep(0.015, 0.10, scorchRaw) * (1.0 - smoothstep(0.46, 0.74, scorchEdge));
         float trailSlush = smoothstep(0.10, 0.26, scorchEdge);
         float trailMud = smoothstep(0.34, 0.52, scorchEdge);
         float trailChar = smoothstep(0.60, 0.84, scorchEdge);
@@ -203,6 +231,9 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         terrainCol = mix(terrainCol, colTrailSlush, trailSlush * 0.9);
         terrainCol = mix(terrainCol, colTrailMud, trailMud);
         terrainCol = mix(terrainCol, colTrailChar, trailChar * 0.92);
+        terrainCol = mix(terrainCol, colTrailSlush * 0.9, hotRim * 0.55);
+        terrainCol += vec3(0.24, 0.28, 0.33) * hotRim * (bubble * 0.75 + pow(boil, 4.0) * 1.5);
+        terrainCol += vec3(0.15, 0.042, 0.008) * trailHeat * trailMud * (1.0 - trailChar * 0.92) * boil;
 
         diffuseColor.rgb = terrainCol;
         `
@@ -225,7 +256,8 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         dynRough = mix(dynRough, 0.26, trailSlush);
         dynRough = mix(dynRough, 0.50, trailMud);
         dynRough = mix(dynRough, mix(0.94, 0.34, puddle), trailChar);
-        roughnessFactor = clamp(dynRough, 0.18, 0.95);
+        dynRough = mix(dynRough, ${glsl(BALANCE.scorchTrail.rimRoughness)}, clamp(hotRim * 1.4, 0.0, 1.0));
+        roughnessFactor = clamp(dynRough, ${glsl(BALANCE.scorchTrail.rimRoughness)}, 0.95);
         `
       )
       .replace(
@@ -249,6 +281,7 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         );
         // 궤적은 가운데가 파이고 안쪽은 거친 숯 요철이 드러난다
         hBump += (charGrain * 0.07 + nMicro * 0.08) * trailMud * (1.0 - puddle) - smoothstep(0.08, 0.75, scorchEdge) * 0.85;
+        hBump += hotRim * (bubble * 0.10 + boil * 0.07);
         vec3 dPosX = dFdx(vViewPosition);
         vec3 dPosY = dFdy(vViewPosition);
         float dHx = dFdx(hBump);

@@ -54,6 +54,14 @@ npm start                  # http://localhost:4173
 - 용암 밝기는 `emissiveIntensity`를 `clampEmissiveIntensity`에 통과시켜 정하고, 셰이더는 색과 맥동만 맡는다.
 - 그을음 궤적(`src/scorchTrail.js`)은 플레이어 주변 약 100m 창의 시각 전용 격자다. 해빙 깊이·면적 정산과 무관하고 저장되지 않는다.
 
+### 굴리기 무게감·지글거림 (v70)
+
+- 무게감은 `PlayerController.rollFeel`(덜컹거림 `bump/tilt`, 버티기 `effort/heave`) 하나를 카메라와 손(`viewmodel`)이 같이 쓴다. 수치는 `BALANCE.rollFeel`, 무게 비율은 `getRollStrain`(= 크기 감속에서 역산, 한계 크기에서 1).
+- 그을음 격자는 칸마다 [그을음, 열기] 두 값(RG 텍스처)이다. 열기는 `heatCoolSec` 동안 식고, 지면 셰이더가 그동안만 림을 부글거리게 한다. 셰이더 시간은 `timeWrapSec` 주기로 감기므로 새 움직임도 그 주기의 정수배로 만든다.
+- 증기 잔상(`ThermalWake`)은 기존 수증기 풀 128개의 빈 칸만 쓴다. 풀을 늘리지 않는다.
+- 굴리기 소리는 `getRollSoundMix`가 정하고, 입력은 구체가 새로 녹인 면적 속도(m²/s)다.
+- 작은 구체 시야 보정은 `getSmallBallClearance` 하나로 공 거리·짚는 자리·손 각도를 같이 움직인다.
+
 ## 폴더 구조
 
 ```

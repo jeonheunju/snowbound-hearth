@@ -14,10 +14,10 @@ import {
   getZoneAtPosition,
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
-} from '../data/balance.js?v=69';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=69';
-import { SNOWBALL_STATES } from './snowball.js?v=69';
-import { getSteampunkMaterials, buildPressureGauge } from '../art/steampunkMaterials.js?v=69';
+} from '../data/balance.js?v=70';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=70';
+import { SNOWBALL_STATES } from './snowball.js?v=70';
+import { getSteampunkMaterials, buildPressureGauge } from '../art/steampunkMaterials.js?v=70';
 
 /** 결정론적 8개 지열/오토마톤 좌표 (지열 간헐천 5 + Thermal Roll-Bot 3 = 8; 고대 코어는 fossilMounds.js 화석 지층으로 대체) */
 export const TREASURE_LAYOUT = Object.freeze([

@@ -10,7 +10,7 @@
  * - 업그레이드/보물 해동/마일스톤 따뜻한 화음 팡파르
  */
 
-import { BALANCE } from '../data/balance.js?v=69';
+import { BALANCE, getRollSoundMix } from '../data/balance.js?v=70';
 
 const PENTATONIC_HZ = [
   523.25, // C5
@@ -41,6 +41,10 @@ export class ProceduralSfxEngine {
     this._rollSnowFilter = null;
     this._rollSizzleGain = null;
     this._rollSizzleFilter = null;
+    this._rollCrackleGain = null;
+    this._rollCrackleSrc = null;
+    this._rollSquashGain = null;
+    this._rollSquashFilter = null;
     this._lastTickAt = 0;
     this._lastCashChimeAt = 0;
     this._lastFragLandAt = 0;
@@ -109,6 +113,46 @@ export class ProceduralSfxEngine {
     this._rollSizzleFilter.connect(this._rollSizzleGain);
     this._rollSizzleGain.connect(this.sfxGain);
     sizzSrc.start();
+
+    // 3) v70: 지글지글 튀는 알갱이 루프 (불규칙한 짧은 파열음). 많이 녹일수록 크고 빠르다
+    const rate = this.ctx.sampleRate;
+    const crackle = this.ctx.createBuffer(1, Math.floor(rate * 2.0), rate);
+    const cd = crackle.getChannelData(0);
+    for (let t = 0; t < cd.length; t += Math.floor(rate * (0.008 + Math.random() * 0.05))) {
+      const len = Math.floor(rate * (0.003 + Math.random() * 0.012));
+      const amp = 0.3 + Math.random() * 0.7;
+      for (let k = 0; k < len && t + k < cd.length; k++) {
+        cd[t + k] += (Math.random() * 2 - 1) * amp * Math.exp((-5 * k) / len);
+      }
+    }
+    this._rollCrackleSrc = this.ctx.createBufferSource();
+    this._rollCrackleSrc.buffer = crackle;
+    this._rollCrackleSrc.loop = true;
+    const crackleHp = this.ctx.createBiquadFilter();
+    crackleHp.type = 'highpass';
+    crackleHp.frequency.value = 1400;
+    this._rollCrackleGain = this.ctx.createGain();
+    this._rollCrackleGain.gain.value = 0.0001;
+    this._rollCrackleSrc.connect(crackleHp);
+    crackleHp.connect(this._rollCrackleGain);
+    this._rollCrackleGain.connect(this.sfxGain);
+    this._rollCrackleSrc.start();
+
+    // 4) v70: 젖은 눈이 눌려 뭉개지는 낮은 소리
+    const sqSrc = this.ctx.createBufferSource();
+    sqSrc.buffer = this.noiseBuf;
+    sqSrc.loop = true;
+    sqSrc.playbackRate.value = 0.6;
+    this._rollSquashFilter = this.ctx.createBiquadFilter();
+    this._rollSquashFilter.type = 'lowpass';
+    this._rollSquashFilter.frequency.value = 420;
+    this._rollSquashFilter.Q.value = 3.2;
+    this._rollSquashGain = this.ctx.createGain();
+    this._rollSquashGain.gain.value = 0.0001;
+    sqSrc.connect(this._rollSquashFilter);
+    this._rollSquashFilter.connect(this._rollSquashGain);
+    this._rollSquashGain.connect(this.sfxGain);
+    sqSrc.start();
   }
 
   _applyGains() {
@@ -139,29 +183,26 @@ export class ProceduralSfxEngine {
     return this.muted;
   }
 
-  /** 눈덩이 굴리기 연속 사운드 업데이트 (속도·크기·열기 연동) */
-  updateRollingLoop(speed = 0, radius = BALANCE.snowball.rMin, heatRatio = 0, active = false) {
+  /** 굴리기 연속 사운드 업데이트. meltRate(m²/s)에 따라 지글거림·젖은 눈 눌림의 음량과 음높이가 함께 변한다 */
+  updateRollingLoop(speed = 0, radius = BALANCE.snowball.rMin, heatRatio = 0, active = false, meltRate = 0) {
     if (!this.ctx || !this._rollSnowGain || !this._rollSizzleGain) return;
     const now = this.ctx.currentTime;
-    if (!active || this.muted || speed < 0.25) {
-      this._rollSnowGain.gain.setTargetAtTime(0.0001, now, 0.06);
-      this._rollSizzleGain.gain.setTargetAtTime(0.0001, now, 0.06);
+    if (!active || this.muted || speed < BALANCE.rollSound.minSpeed) {
+      for (const g of [this._rollSnowGain, this._rollSizzleGain, this._rollCrackleGain, this._rollSquashGain]) {
+        g.gain.setTargetAtTime(0.0001, now, 0.06);
+      }
       return;
     }
 
-    const spdNorm = Math.min(1, speed / 9.5);
-    const sizeNorm = Math.min(1, Math.max(0, (radius - BALANCE.snowball.rMin) / 2.4));
-    // 크기가 클수록 묵직하게 낮아지고, 빠를수록 밝아지는 눈 뭉치는 소리
-    const snowFreq = 260 + spdNorm * 420 - sizeNorm * 110;
-    const snowVol = Math.min(0.24, 0.04 + spdNorm * 0.14 + sizeNorm * 0.06);
-    this._rollSnowFilter.frequency.setTargetAtTime(Math.max(120, snowFreq), now, 0.05);
-    this._rollSnowGain.gain.setTargetAtTime(snowVol, now, 0.05);
-
-    // 열기가 높을수록 낮은 지글거림(증기 치이익)이 살아남
-    const sizzFreq = 1900 + heatRatio * 2000 + spdNorm * 600;
-    const sizzVol = Math.min(0.14, (0.015 + heatRatio * 0.1) * spdNorm);
-    this._rollSizzleFilter.frequency.setTargetAtTime(sizzFreq, now, 0.05);
-    this._rollSizzleGain.gain.setTargetAtTime(sizzVol, now, 0.06);
+    const mix = getRollSoundMix(speed, radius, heatRatio, meltRate);
+    this._rollSnowFilter.frequency.setTargetAtTime(mix.snowHz, now, 0.05);
+    this._rollSnowGain.gain.setTargetAtTime(mix.snowVol, now, 0.05);
+    this._rollSizzleFilter.frequency.setTargetAtTime(mix.sizzleHz, now, 0.05);
+    this._rollSizzleGain.gain.setTargetAtTime(mix.sizzleVol, now, 0.05);
+    this._rollCrackleSrc.playbackRate.setTargetAtTime(mix.crackleRate, now, 0.08);
+    this._rollCrackleGain.gain.setTargetAtTime(Math.max(0.0001, mix.crackleVol), now, 0.04);
+    this._rollSquashFilter.frequency.setTargetAtTime(mix.squashHz, now, 0.05);
+    this._rollSquashGain.gain.setTargetAtTime(Math.max(0.0001, mix.squashVol), now, 0.05);
   }
 
   _noise(dur, vol, fromHz, toHz, q = 1.0, delay = 0, filterType = 'bandpass') {

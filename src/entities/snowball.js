@@ -21,9 +21,11 @@ import {
   getBoulderDetailDistance,
   getScorchRadius,
   getScorchStrength,
-} from '../data/balance.js?v=69';
-import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=69';
-import { ScorchTrailField } from '../scorchTrail.js?v=69';
+  getWakeNearFade,
+} from '../data/balance.js?v=70';
+import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=70';
+import { PLAYER } from '../config.js?v=70';
+import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=70';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',
@@ -626,15 +628,17 @@ export class SnowballView {
     this.farGeom = createBoulderGeometry(THREE, 36, 24);
     // 지나간 자리의 그을음: 지면 셰이더가 읽는 월드 격자 텍스처
     this.scorch = new ScorchTrailField();
-    this.scorchTex = new THREE.DataTexture(this.scorch.data, this.scorch.size, this.scorch.size, THREE.RedFormat, THREE.UnsignedByteType);
+    this.scorchTex = new THREE.DataTexture(this.scorch.data, this.scorch.size, this.scorch.size, THREE.RGFormat, THREE.UnsignedByteType);
     this.scorchTex.wrapS = this.scorchTex.wrapT = THREE.RepeatWrapping;
     this.scorchTex.magFilter = this.scorchTex.minFilter = THREE.LinearFilter;
     this.scorchTex.needsUpdate = true;
     this.scorchUniforms = {
       uScorchMap: { value: this.scorchTex },
       uScorchWindow: { value: new THREE.Vector3(0, 0, this.scorch.windowM) }, // 중심 x, 중심 z, 창 한 변(m)
+      uSizzleTime: { value: 0 },
     };
     this._scorchUploadSec = 0;
+    this.wake = new ThermalWake();
     this.coreGeom = new THREE.IcosahedronGeometry(1.0, 1);
     this.coreBaseMat = new THREE.MeshStandardMaterial({
       color: 0xffb347,
@@ -710,7 +714,7 @@ export class SnowballView {
       contactShadow.visible = false;
 
       this.scene.add(mesh, coreMesh, contactShadow);
-      this.meshSlots.push({ mesh, coreMesh, mat, lava: mat.userData.lava, contactShadow, shadowMat, trailId: 0, trailX: 0, trailZ: 0, meltSeen: 0 });
+      this.meshSlots.push({ mesh, coreMesh, mat, lava: mat.userData.lava, contactShadow, shadowMat, trailId: 0, trailX: 0, trailZ: 0, wakeDist: 0, meltSeen: 0 });
     }
 
     // 대형 활성 구체 주변 하얀 설원을 주황빛으로 물들이는 동적 웜라이트 풀 (3개 상시 활성 -> 셰이더 재컴파일 0회)
@@ -748,6 +752,7 @@ export class SnowballView {
         peakOpacity: 0.44,
         stretch: 1,
         drag: 0,
+        isWisp: false,
         driftX: 0, // 감속하지 않는 흐름 (함께 움직이는 공의 속도)
         driftZ: 0,
       });
@@ -824,6 +829,7 @@ export class SnowballView {
     sb.peakOpacity = 0.44;
     sb.stretch = 1;
     sb.drag = 0;
+    sb.isWisp = false;
     sb.driftX = 0;
     sb.driftZ = 0;
     sb.mat.rotation = (Math.random() - 0.5) * 0.9;
@@ -848,6 +854,58 @@ export class SnowballView {
     return sb;
   }
 
+  /** 식어 가는 궤적에서 가늘게 피어오르는 김. 빈 칸이 있을 때만 써서 제트를 밀어내지 않는다 */
+  _emitWake(point, fade, spawnParticle) {
+    const w = BALANCE.thermalWake;
+    const eye = this.game.state.player;
+    if (Math.hypot(point.x - eye.x, point.z - eye.z) > w.rangeM) return;
+    const spread = point.radius * 0.55;
+    const x = point.x + (Math.random() * 2 - 1) * spread;
+    const z = point.z + (Math.random() * 2 - 1) * spread;
+    if (this.scorch.sample(x, z) < w.minScorch) return;
+    const y = this.game.getSnowSurfaceY(x, z);
+
+    if (spawnParticle && Math.random() < w.emberChance * (0.4 + fade)) {
+      spawnParticle({
+        x, y: y + 0.05, z,
+        vx: (Math.random() - 0.5) * 0.5, vy: 0.7 + Math.random() * 0.9, vz: (Math.random() - 0.5) * 0.5,
+        gravity: -0.7,
+        scale: 0.1 + Math.random() * 0.1,
+        maxLife: 0.7 + Math.random() * 0.6,
+        color: Math.random() < 0.6 ? 0xff4a0c : 0xff8a1e,
+      });
+    }
+
+    const n = this.steamBillboards.length;
+    const cursor = this._steamBillboardCursor;
+    let wisps = 0;
+    let free = -1;
+    for (let i = 0; i < n; i++) {
+      const k = (cursor + i) % n;
+      const slot = this.steamBillboards[k];
+      if (!slot.active) {
+        if (free < 0) free = k;
+      } else if (slot.isWisp) {
+        wisps++;
+      }
+    }
+    if (free < 0 || wisps >= w.maxWisps) return;
+    this._steamBillboardCursor = free;
+    const size = w.wispSizeBaseM + point.radius * w.wispSizePerRadius;
+    const sb = this.spawnSteamBillboard(x, y + 0.08 + size * 0.5, z, size); // 아랫부분이 땅에 잘리지 않게
+    if (free !== cursor) this._steamBillboardCursor = cursor;
+    sb.isWisp = true;
+    sb.baseScale = size * (0.8 + Math.random() * 0.4);
+    sb.dur = 1.1 + Math.random() * 0.7;
+    sb.vx = (Math.random() - 0.5) * 0.28;
+    sb.vz = (Math.random() - 0.5) * 0.28;
+    sb.vy = 0.45 + Math.random() * 0.4;
+    sb.stretch = 1.45;
+    sb.mat.rotation = (Math.random() - 0.5) * 0.4;
+    sb.peakOpacity = w.wispOpacity * (0.45 + 0.55 * fade);
+    sb.mat.opacity = 0;
+  }
+
   /** 그을음 궤적을 남긴다 (파편 착탄·파쇄 지점 등 외부 이벤트용) */
   stampScorch(x, z, radius, strength = 1) {
     this.scorch.stampSegment(x, z, x, z, radius, strength);
@@ -856,6 +914,7 @@ export class SnowballView {
   /** 새 게임: 남은 그을음을 지운다 */
   resetTrails() {
     this.scorch.clear();
+    this.wake.clear();
     for (const v of this.meshSlots) v.trailId = 0;
   }
 
@@ -864,6 +923,7 @@ export class SnowballView {
     this.scorch.recenter(p.x, p.z);
     const w = this.scorchUniforms.uScorchWindow.value;
     this._scorchUploadSec += dt;
+    this.scorch.cool(dt);
     if (!this.scorch.dirty || this._scorchUploadSec < BALANCE.scorchTrail.uploadMinSec) return;
     this._scorchUploadSec = 0;
     this.scorch.dirty = false;
@@ -1054,6 +1114,12 @@ export class SnowballView {
           ball.position.x, ball.position.z,
           getScorchRadius(ball.radius), getScorchStrength(ball.getHeatRatio())
         );
+        // 실제로 굴러간 거리마다 김이 피어오를 자리를 남긴다
+        view.wakeDist = joined ? view.wakeDist + Math.hypot(ball.position.x - view.trailX, ball.position.z - view.trailZ) : 0;
+        if (view.wakeDist >= BALANCE.thermalWake.spacingM) {
+          view.wakeDist = 0;
+          this.wake.add(ball.position.x, ball.position.z, ball.radius);
+        }
         view.trailId = ball.id;
         view.trailX = ball.position.x;
         view.trailZ = ball.position.z;
@@ -1205,7 +1271,10 @@ export class SnowballView {
       this.warmLights[i].intensity = v;
     });
 
+    this.wake.step(dt, (point, fade) => this._emitWake(point, fade, spawnParticle));
+
     // 수증기 빌보드 애니메이션 갱신
+    const eyeY = player.y + PLAYER.eyeHeight;
     for (let i = 0; i < this.steamBillboards.length; i++) {
       const sb = this.steamBillboards[i];
       if (!sb.active) continue;
@@ -1228,9 +1297,14 @@ export class SnowballView {
       sb.mat.opacity = sb.peakOpacity * (sb.drag > 0
         ? Math.min(1, u * 7) * Math.pow(1 - u, 1.3)   // 제트: 터지듯 나타나 흩어진다
         : Math.sin(Math.min(1, u) * Math.PI));
+      if (sb.isWisp) {
+        const at = sb.sprite.position;
+        sb.mat.opacity *= getWakeNearFade(Math.hypot(at.x - player.x, at.y - eyeY, at.z - player.z));
+      }
     }
 
     this._updateScorch(dt);
+    this.scorchUniforms.uSizzleTime.value = elapsedSec % BALANCE.scorchTrail.timeWrapSec;
 
     if (ringBall && ringBall.active && ringBall.state !== SNOWBALL_STATES.EXPLODING) {
       const isHeld = ringBall.id === heldId;

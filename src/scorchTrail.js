@@ -3,9 +3,10 @@
  *
  * 플레이어를 따라다니는 정사각 창을 나머지 연산(토러스)으로 감아 쓰는 8비트 격자.
  * 해빙 깊이·면적·정산은 snowField/snowChunks가 그대로 담당하고, 여기 값은 지면 셰이더의 색·광택·요철에만 쓰인다.
+ * v70: 칸마다 [그을음, 열기] 두 값. 열기는 몇 초 만에 식고, 식는 동안 경계가 부글거린다.
  */
 
-import { BALANCE, getScorchFalloff } from './data/balance.js?v=69';
+import { BALANCE, getScorchFalloff, getTrailHeatFalloff } from './data/balance.js?v=70';
 
 export class ScorchTrailField {
   constructor() {
@@ -14,7 +15,9 @@ export class ScorchTrailField {
     this.mask = this.size - 1; // gridCells는 2의 거듭제곱
     this.cell = c.cellM;
     this.windowM = this.size * this.cell;
-    this.data = new Uint8Array(this.size * this.size);
+    this.data = new Uint8Array(this.size * this.size * 2); // [그을음, 열기]
+    this.hotRows = new Uint8Array(this.size); // 열기가 남은 줄만 식힌다
+    this._coolAcc = 0;
     this.cx = 0;
     this.cz = 0;
     this.dirty = true;
@@ -22,6 +25,7 @@ export class ScorchTrailField {
 
   clear() {
     this.data.fill(0);
+    this.hotRows.fill(0);
     this.dirty = true;
   }
 
@@ -42,11 +46,11 @@ export class ScorchTrailField {
     }
     for (let k = 0; k < Math.abs(dx); k++) {
       const col = (dx > 0 ? nx + half - 1 - k : nx - half + k) & mask;
-      for (let j = 0; j < size; j++) data[j * size + col] = 0;
+      for (let j = 0; j < size; j++) data.fill(0, (j * size + col) * 2, (j * size + col) * 2 + 2);
     }
     for (let k = 0; k < Math.abs(dz); k++) {
       const row = (dz > 0 ? nz + half - 1 - k : nz - half + k) & mask;
-      data.fill(0, row * size, row * size + size);
+      data.fill(0, row * size * 2, (row + 1) * size * 2);
     }
     this.dirty = true;
   }
@@ -73,21 +77,98 @@ export class ScorchTrailField {
         const px = (ix + 0.5) * cell - x0;
         const pz = (iz + 0.5) * cell - z0;
         const t = len2 > 0 ? Math.max(0, Math.min(1, (px * dx + pz * dz) / len2)) : 0;
-        const v = Math.round(255 * strength * getScorchFalloff(Math.hypot(px - dx * t, pz - dz * t) / radius));
-        const k = (iz & mask) * size + (ix & mask);
+        const u = Math.hypot(px - dx * t, pz - dz * t) / radius;
+        if (u >= 1) continue;
+        const v = Math.round(255 * strength * getScorchFalloff(u));
+        const heat = Math.round(255 * strength * getTrailHeatFalloff(u));
+        const k = ((iz & mask) * size + (ix & mask)) * 2;
         if (v > data[k]) {
           data[k] = v;
+          this.dirty = true;
+        }
+        if (heat > data[k + 1]) {
+          data[k + 1] = heat;
+          this.hotRows[iz & mask] = 1;
           this.dirty = true;
         }
       }
     }
   }
 
+  /** 열기만 일정한 속도로 식힌다. 그을음은 남는다 */
+  cool(dt) {
+    this._coolAcc += (255 * dt) / BALANCE.scorchTrail.heatCoolSec;
+    const step = Math.floor(this._coolAcc);
+    if (step < 1) return;
+    this._coolAcc -= step;
+    const { data, size, hotRows } = this;
+    for (let row = 0; row < size; row++) {
+      if (!hotRows[row]) continue;
+      let hot = 0;
+      const end = (row + 1) * size * 2;
+      for (let k = row * size * 2 + 1; k < end; k += 2) {
+        if (data[k] === 0) continue;
+        data[k] = data[k] > step ? data[k] - step : 0;
+        hot |= data[k];
+      }
+      if (!hot) hotRows[row] = 0;
+      this.dirty = true;
+    }
+  }
+
   /** 월드 좌표의 그을음 세기 0~1 (창 밖은 0) */
   sample(x, z) {
+    return this._read(x, z, 0);
+  }
+
+  /** 월드 좌표에 남은 열기 0~1 */
+  sampleHeat(x, z) {
+    return this._read(x, z, 1);
+  }
+
+  _read(x, z, channel) {
     const ix = Math.floor(x / this.cell);
     const iz = Math.floor(z / this.cell);
     if (!this._inWindow(ix, iz)) return 0;
-    return this.data[(iz & this.mask) * this.size + (ix & this.mask)] / 255;
+    return this.data[((iz & this.mask) * this.size + (ix & this.mask)) * 2 + channel] / 255;
+  }
+}
+
+/** v70: 지나간 자리 증기 잔상(Thermal Wake). 최근 지점만 기억했다가 1.5~2.5초 동안 김을 낸다 */
+export class ThermalWake {
+  constructor() {
+    this.points = [];
+  }
+
+  clear() {
+    this.points.length = 0;
+  }
+
+  add(x, z, radius, random = Math.random) {
+    const w = BALANCE.thermalWake;
+    if (this.points.length >= w.maxPoints) this.points.shift();
+    this.points.push({
+      x, z, radius,
+      age: 0,
+      dur: w.durMinSec + (w.durMaxSec - w.durMinSec) * random(),
+      next: w.emitGapMinSec * random(),
+    });
+  }
+
+  /** emit(point, fade): fade는 갓 지나간 1에서 사라지기 직전 0까지 */
+  step(dt, emit, random = Math.random) {
+    const w = BALANCE.thermalWake;
+    let keep = 0;
+    for (const p of this.points) {
+      p.age += dt;
+      if (p.age >= p.dur) continue;
+      p.next -= dt;
+      if (p.next <= 0) {
+        p.next = w.emitGapMinSec + (w.emitGapMaxSec - w.emitGapMinSec) * random();
+        emit(p, 1 - p.age / p.dur);
+      }
+      this.points[keep++] = p;
+    }
+    this.points.length = keep;
   }
 }

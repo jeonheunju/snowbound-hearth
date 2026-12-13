@@ -36,15 +36,15 @@ import {
   getTerrainSurfaceOffset,
   clampEmissiveIntensity,
   clampLightPool,
-} from '../data/balance.js?v=69';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=69';
-import { findBlockingLandmark } from '../data/worldColliders.js?v=69';
-import { SNOWBALL_STATES } from './snowball.js?v=69';
+} from '../data/balance.js?v=70';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=70';
+import { findBlockingLandmark } from '../data/worldColliders.js?v=70';
+import { SNOWBALL_STATES } from './snowball.js?v=70';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=69';
+} from '../art/steampunkMaterials.js?v=70';
 
 /** 재점화 화로 바닥 흡입 링 스케일 배율 (Lv 1: 7m -> 1.0×, Lv 5: 14m -> 2.0×) */
 export function getCollectorRingScale(unlockCollectorLevel = 1) {

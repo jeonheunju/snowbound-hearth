@@ -8,12 +8,14 @@
  * 4) 자동 발굴 도구 전환: EXPOSED 화석 흙무덤 타격 시 Lv0 삽 -> Lv1~2 곡괭이 -> Lv3~5 회전 증기 드릴 자동 장착 후 1.1초 뒤 복귀
  */
 
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=69';
-import { BALANCE, clampEmissiveIntensity, getRollCycleRate, getRollHandSpread, getRollStroke, getRollStrokeScale } from '../data/balance.js?v=69';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=70';
+import { BALANCE, clampEmissiveIntensity, getRollCycleRate, getRollHandSpread, getRollContact, getRollStroke, getRollStrokeScale, getSmallBallClearance, getStrainTremor } from '../data/balance.js?v=70';
 
 const TRAIL_SEGMENTS = 14;
 const LONG_SLEEVE = 0.8; // 팔을 뻗어도 소매 끝 단면이 보이지 않는 길이
 const ROLL_REACH = 0.74; // 굴릴 때 손을 뻗는 거리 (카메라 기준)
+
+const CALM_FEEL = { bump: 0, tilt: 0, effort: 0, heave: 0, timeSec: 0 };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -376,6 +378,7 @@ export class FirstPersonViewmodel {
     this.rollCycle = 0;   // 교대 굴리기 위상 (왼손 기준, 오른손은 +π)
     this.rollDrive = 0;   // 손동작 폭. 0: 공을 짚고만 있음 ~ 1: 탄력이 다 붙어 힘껏 굴리는 중
     this.rollRadius = BALANCE.snowball.rMin;
+    this.rollFeel = CALM_FEEL; // v70: 덜컹거림·버티기 (PlayerController가 계산)
     this.rollAnchor = new THREE.Vector3(0, -0.3, -ROLL_REACH); // 공 앞 윗면의 카메라 기준 손 위치
     this._ballCam = new THREE.Vector3();
     this._upCam = new THREE.Vector3();
@@ -455,15 +458,16 @@ export class FirstPersonViewmodel {
     const c = this._ballCam.copy(ball.position).applyMatrix4(inv);
     const up = this._upCam.set(0, 1, 0).transformDirection(inv);
     const toCam = 1 / Math.max(0.01, c.length());
-    // 접촉점 = 중심 + 반지름 * (위쪽 0.72 + 카메라 쪽 0.55)
+    // 접촉점 = 중심 + 반지름 * (위쪽 + 카메라 쪽). 작은 공은 꼭대기 쪽을 짚는다
     const r = ball.radius;
-    const x = c.x + r * (up.x * 0.72 - c.x * toCam * 0.55);
-    const y = c.y + r * (up.y * 0.72 - c.y * toCam * 0.55);
-    const z = c.z + r * (up.z * 0.72 - c.z * toCam * 0.55);
+    const at = getRollContact(r);
+    const x = c.x + r * (up.x * at.up - c.x * toCam * at.toCam);
+    const y = c.y + r * (up.y * at.up - c.y * toCam * at.toCam);
+    const z = c.z + r * (up.z * at.up - c.z * toCam * at.toCam);
     const k = ROLL_REACH / Math.max(0.2, Math.hypot(x, y, z));
     const follow = this.holdBlend < 0.05 ? 1 : 1 - Math.exp(-22 * dt);
     this.rollAnchor.x += (clamp(x * k, -0.22, 0.22) - this.rollAnchor.x) * follow;
-    this.rollAnchor.y += (clamp(y * k, -0.46, -0.12) - this.rollAnchor.y) * follow;
+    this.rollAnchor.y += (clamp(y * k, -0.46, -0.04) - this.rollAnchor.y) * follow;
     this.rollAnchor.z += (Math.min(-0.62, z * k) - this.rollAnchor.z) * follow;
     this.rollRadius += (r - this.rollRadius) * follow;
   }
@@ -475,13 +479,23 @@ export class FirstPersonViewmodel {
     const a = this.rollAnchor;
     const spread = getRollHandSpread(this.rollRadius);
     const wrap = spread / m.handSpreadMaxM; // 큰 공일수록 손바닥을 안쪽으로 돌려 감싼다
+    // v70: 작은 공은 손을 들어 벌리고 손가락 끝만 양옆 윗면에 댄다
+    const small = getSmallBallClearance(this.rollRadius);
+    // v70: 바위 요철은 두 손에 엇갈려 전해지고, 무거울수록 손목을 세워 눌러 밀며 파르르 떤다
+    const f = BALANCE.rollFeel;
+    const feel = this.rollFeel;
+    const tremor = getStrainTremor(feel.timeSec, side);
+    const shake = feel.effort * feel.effort;
+    const knock = feel.bump + side * feel.tilt * 0.6;
+    const lean = side * feel.heave; // 힘을 싣는 쪽 손이 더 깊이 들어간다
     return [
-      a.x + side * (spread + stroke.outM),
-      a.y + stroke.upM,
-      a.z + 0.1 - stroke.forwardM,
-      0.46 + stroke.wristRad,
-      side * (0.06 + 0.16 * wrap),
-      side * (0.1 + 0.3 * wrap),
+      a.x + side * (spread + stroke.outM) + tremor.x * shake * f.strainTremorHandM,
+      a.y + stroke.upM + m.smallHandLiftM * small + knock * f.rumbleHandM
+        - f.strainPressDownM * feel.effort + tremor.y * shake * f.strainTremorHandM,
+      a.z + 0.1 - stroke.forwardM - f.strainPressForwardM * (feel.effort + 0.6 * lean),
+      0.46 + stroke.wristRad + knock * f.rumbleHandRad + f.strainPressTiltRad * feel.effort + tremor.y * shake * f.strainTremorHandRad,
+      side * (0.06 + 0.16 * wrap + m.smallHandYawRad * small),
+      side * (0.1 + 0.3 * wrap) + tremor.x * shake * f.strainTremorHandRad,
     ];
   }
 
@@ -707,7 +721,8 @@ export class FirstPersonViewmodel {
     this.leftPivot.rotation.set(lrx, lry, lrz);
   }
 
-  update(dt, elapsedSec, moveSpeed = 0, heldBall = null, playerYaw = 0, playerPitch = 0, ballSpeed = 0, rollMomentum = 0) {
+  update(dt, elapsedSec, moveSpeed = 0, heldBall = null, playerYaw = 0, playerPitch = 0, ballSpeed = 0, rollMomentum = 0, rollFeel = CALM_FEEL) {
+    this.rollFeel = rollFeel;
     if (this.excavateTimer > 0) {
       this.excavateTimer = Math.max(0, this.excavateTimer - dt);
       if (this.tools.drill.visible) {

@@ -34,6 +34,17 @@ import {
   getRollCycleRate,
   getRollHandSpread,
   getHoldLean,
+  getSmallBallClearance,
+  getRollContact,
+  getRollStrain,
+  getRollEffort,
+  getRockRumbleHz,
+  getRockRumbleScale,
+  getRockRumbleWave,
+  getStrainTremor,
+  getSizzleIntensity,
+  getRollSoundMix,
+  getWakeNearFade,
   getMaxBallShatterHits,
   getShatterFragmentCount,
   getShatterFragmentRange,
@@ -83,29 +94,29 @@ import {
   getPlayerFloorOffset,
   getScorchRadius,
   getScorchStrength,
-} from '../src/data/balance.js?v=69';
-import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=69';
-import { ScorchTrailField } from '../src/scorchTrail.js?v=69';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=69';
-import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=69';
-import { SparseSnowField } from '../src/snowField.js?v=69';
+} from '../src/data/balance.js?v=70';
+import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=70';
+import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=70';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=70';
+import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=70';
+import { SparseSnowField } from '../src/snowField.js?v=70';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=69';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=69';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=69';
-import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=69';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=69';
+} from '../src/entities/snowball.js?v=70';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=70';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=70';
+import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=70';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=70';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=69';
-import { GameSimulation } from '../src/game.js?v=69';
+} from '../src/ui/menu.js?v=70';
+import { GameSimulation } from '../src/game.js?v=70';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -142,10 +153,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=69 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=69 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=70 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=70 Consistency');
 {
-  assert(VERSION === '69', `config VERSION === '69' (actual=${VERSION})`);
+  assert(VERSION === '70', `config VERSION === '70' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -198,7 +209,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=6
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=69 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=70 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -521,7 +532,7 @@ section('8. Phase 4 Juice, Audio, Onboarding, Settings & 30+ Ball Stress Test');
     engine.playUpgradeBuy();
     engine.playTreasureUnlock('roll_bot');
     engine.playMilestone();
-    engine.updateRollingLoop(10, 1.2, 0.8, true);
+    engine.updateRollingLoop(10, 1.2, 0.8, true, 12);
     engine.updateRollingLoop(0, 0.45, 0, false);
   } catch {
     audioOk = false;
@@ -1161,7 +1172,7 @@ section('13. v59 Hybrid Currency, Prereq Lock, Fossil Codex & 6-SFX Verification
 // ── 14. v65 화이트아웃 상한·카메라 하한·작은 폭발 하한·화석 도감 ──────────────
 section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Codex Safety');
 {
-  const bal = await import('../src/data/balance.js?v=69');
+  const bal = await import('../src/data/balance.js?v=70');
   const r = BALANCE.render;
 
   assert(bal.clampEmissiveIntensity(9.8) === r.emissiveMax && bal.clampEmissiveIntensity(1.9) === 1.9, '발광 세기 상한 클램프');
@@ -1210,7 +1221,7 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
   for (let r = R_MIN; r < getMaxBallRadius(0) * BALANCE.ballPush.maxedRadiusRatio && rollM < 500; rollM += 0.1) r += getSnowballRadiusDelta(r, 0.1, 1, 0);
   assert(rollM > 15 && rollM < 45, `최대치까지 실제 굴림 거리 15~45m (${rollM.toFixed(1)}m)`);
   const gapOf = (r) => getBallHoldDistance(r) - r;
-  assert(getBallHoldDistance(R_MIN) < 1.45 && getBallHoldDistance(4.2) > getBallHoldDistance(1.2) && gapOf(4.2) > 1.0, '굴림 거리 holdDist가 반지름에 비례하고 공이 몸을 파고들지 않음');
+  assert(getBallHoldDistance(R_MIN) < 1.6 && getBallHoldDistance(4.2) > getBallHoldDistance(1.2) && gapOf(4.2) > 1.0, '굴림 거리 holdDist가 반지름에 비례하고 공이 몸을 파고들지 않음');
 
   // (2) 질량-속도 수식
   let mono = true;
@@ -1444,6 +1455,80 @@ section('v69. Thermal Core Boulder Look & Scorch Trail');
 
   const view = fs.readFileSync(path.join(ROOT, 'src/entities/snowball.js'), 'utf8');
   assert(!view.includes('snowSun') && !view.includes('createPackedSnowballGeometry') && view.includes('spawnSteamJet'), '구름 이펙트: 눈가루 제거, 수증기 제트 사용');
+}
+
+// ── v70: 굴리기 무게감 · 지글거림 · 작은 구체 시야 ─────────────────────────
+section('v70. Roll Weight, Sizzling Rim & Small Ball View');
+{
+  // (1) 궤적 열기: 갓 지나간 자리는 뜨겁고, 식은 뒤에도 그을음은 남는다
+  const c = BALANCE.scorchTrail;
+  const tr = new ScorchTrailField();
+  tr.recenter(0, 0);
+  const rad = getScorchRadius(0.6);
+  tr.stampSegment(0, 0, 4, 0, rad, 1);
+  const char0 = tr.sample(2, 0);
+  const hot0 = tr.sampleHeat(2, 0);
+  const rimHeat = tr.sampleHeat(2, rad * 0.8);
+  for (let t = 0; t < c.heatCoolSec * 0.5; t += 1 / 60) tr.cool(1 / 60);
+  const hotHalf = tr.sampleHeat(2, 0);
+  for (let t = 0; t < c.heatCoolSec * 0.6; t += 1 / 60) tr.cool(1 / 60);
+  assert(hot0 > 0.95 && rimHeat > 0.5 && Math.abs(hotHalf - 0.5) < 0.05 && tr.sampleHeat(2, 0) === 0, `궤적 열기가 ${c.heatCoolSec}초에 걸쳐 식음 (${hot0.toFixed(2)} → ${hotHalf.toFixed(2)} → 0)`);
+  assert(tr.sample(2, 0) === char0 && tr.hotRows.every((v) => v === 0), '식은 뒤에도 그을음은 그대로, 식힐 줄 목록은 비워짐');
+
+  // (2) 증기 잔상: 1.5~2.5초 동안만, 지점 수 상한
+  const w = BALANCE.thermalWake;
+  const wake = new ThermalWake();
+  for (let i = 0; i < w.maxPoints + 20; i++) wake.add(i, 0, 0.5);
+  const capped = wake.points.length === w.maxPoints;
+  let last = 0;
+  let puffs = 0;
+  let at15 = 0;
+  for (let t = 1 / 60; t < 4; t += 1 / 60) {
+    wake.step(1 / 60, (p, fade) => { puffs++; last = t; if (fade < 0 || fade > 1) puffs = -1e9; });
+    if (t < w.durMinSec - 0.02) at15 = wake.points.length;
+  }
+  assert(capped && at15 === w.maxPoints && last > w.durMinSec && last <= w.durMaxSec && wake.points.length === 0 && puffs > w.maxPoints, `증기 잔상 ${w.durMinSec}~${w.durMaxSec}초 뒤 소멸 (마지막 ${last.toFixed(2)}초, 지점 상한 ${w.maxPoints})`);
+  assert(w.maxWisps < 128 && getWakeNearFade(0.5) === 0 && getWakeNearFade(5) === 1, '잔상 김은 풀 일부만 쓰고 카메라 앞에서는 사라짐');
+
+  // (3) 소리: 새로 녹이는 양에 따라 음량·음높이가 함께 오른다
+  const s0 = getRollSoundMix(4, 0.6, 0.5, 0);
+  const s1 = getRollSoundMix(4, 0.6, 0.5, 4);
+  const s2 = getRollSoundMix(4, 0.6, 0.5, 14);
+  const up = (k) => s0[k] < s1[k] && s1[k] < s2[k];
+  assert(['sizzleVol', 'sizzleHz', 'crackleVol', 'crackleRate', 'squashVol', 'squashHz'].every(up) && s0.crackleVol === 0 && getSizzleIntensity(1e6) <= 1, '지글거림·젖은 눈 눌림: 녹이는 양에 비례해 음량·음높이 상승, 맨땅에서는 잦아듦');
+
+  // (4) 무게 버티기: 가벼우면 0, 한계에서 1, 힘을 강화하면 같은 공이 다시 가벼워진다
+  const lim = getMaxBallRadius(0);
+  let mono = true;
+  for (let r = R_MIN; r < lim - 0.02; r += 0.02) if (getRollStrain(r + 0.02, 0) < getRollStrain(r, 0)) mono = false;
+  assert(mono && getRollStrain(R_MIN, 0) === 0 && getRollStrain(lim, 0) === 1 && getRollStrain(lim * 0.9, 3) < getRollStrain(lim * 0.9, 0) && getRollEffort(1, false) < getRollEffort(1, true), '무게 버티기 0~1: 한계 크기에서 최대, 밀기 강화 시 감소');
+  const look = getHoldLean(1.2, 0, 1);
+  assert(look.pitchRad > 0 && look.dropM > 0 && getHoldLean(1.2, -0.7, 1).pitchRad === 0, '한계 무게에서 몸을 숙이되 이미 내려다보면 시선은 유지');
+
+  // (5) 바위 덜컹거림: 속도 비례, 멈추면 0, 큰 공은 느리고 굵게
+  let peak = 0;
+  for (let ph = 0; ph < 400; ph += 0.05) {
+    const v = getRockRumbleWave(ph);
+    const q = getStrainTremor(ph, 1);
+    peak = Math.max(peak, Math.abs(v.bump), Math.abs(v.tilt), Math.abs(q.x), Math.abs(q.y));
+  }
+  assert(peak <= 1 && getRockRumbleScale(0, 1) === 0 && getRockRumbleScale(4, 0.5) > getRockRumbleScale(2, 0.5) && getRockRumbleHz(3, 1) < getRockRumbleHz(3, 0.3) && getRockRumbleHz(50, 0.3) === BALANCE.rollFeel.rumbleMaxHz, '바위 덜컹거림: 이동 거리·속도 비례, 저주파 상한');
+
+  const ctl = new GameSimulation().playerCtrl;
+  const cam = { position: { set() {} }, rotation: {}, updateProjectionMatrix() {} };
+  ctl.input.forward = true;
+  let sway = 0;
+  for (let f = 0; f < 120; f++) { ctl.syncCamera(cam, 1 / 60, null, lim * 0.98, 0.3, getRollStrain(lim * 0.98, 0)); sway = Math.max(sway, Math.abs(ctl.rollKick)); }
+  const heavyPitch = ctl.holdLeanPitch;
+  for (let f = 0; f < 240; f++) ctl.syncCamera(cam, 1 / 60, null, 0, 0, 0);
+  assert(heavyPitch > 0.03 && sway > 0.005 && sway < 0.03 && ctl.rollFeel.effort < 1e-3 && Math.abs(ctl.rollKick) < 1e-3 && ctl.holdLeanPitch < 1e-3, `한계 무게: 카메라 숙임 ${heavyPitch.toFixed(3)} · 좌우 쏠림 ${sway.toFixed(3)}, 놓으면 원위치`);
+
+  // (6) 작은 구체 시야: 작을수록 앞·위, 커지는 동안 공이 몸 쪽으로 되돌아오지 않는다
+  const small = getRollContact(0.13);
+  const large = getRollContact(1.0);
+  let forward = true;
+  for (let r = 0.11; r < 1.2; r += 0.01) if (getBallHoldDistance(r + 0.01) <= getBallHoldDistance(r)) forward = false;
+  assert(getSmallBallClearance(0.11) === 1 && getSmallBallClearance(0.2) === 1 && getSmallBallClearance(R_MIN) > 0.9 && getSmallBallClearance(1) === 0 && small.up > large.up && small.toCam < large.toCam && forward, '작은 구체: 손은 꼭대기 쪽을 짚고 공은 조금 더 앞에, 크기에 따라 매끄럽게 이어짐');
 }
 
 console.log(`\n========================================`);

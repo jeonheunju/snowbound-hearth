@@ -12,10 +12,15 @@ import {
   getPlayerFloorOffset,
   getCameraMinY,
   getHoldLean,
+  getRollEffort,
+  getRockRumbleHz,
+  getRockRumbleScale,
+  getRockRumbleWave,
+  getStrainTremor,
   stepRollMomentum,
-} from '../data/balance.js?v=69';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=69';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=69';
+} from '../data/balance.js?v=70';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=70';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=70';
 
 export function createPlayerState() {
   return {
@@ -52,6 +57,11 @@ export class PlayerController {
     this.rollKick = 0;
     this.holdLeanDrop = 0;  // v67: 작은 공을 굴릴 때 몸 숙임
     this.holdLeanPitch = 0;
+    // v70: 굴리기 무게감. 카메라와 손이 같은 값을 쓴다
+    this.rollFeel = { bump: 0, tilt: 0, effort: 0, heave: 0, timeSec: 0 };
+    this._rumblePhase = 0;
+    this._rumbleScale = 0;
+    this._heavePhase = 0;
     this.fovPunch = 0;
     this.rollFovOffset = 0;
     this._baseFov = PLAYER.fov;
@@ -243,9 +253,34 @@ export class PlayerController {
     }
   }
 
+  /** v70: 바위 덜컹거림(구른 거리 기준)과 무게 버티기(strain 기준) 갱신 */
+  _updateRollFeel(dt, heldRadius, ballSpeed, strain) {
+    const f = BALANCE.rollFeel;
+    const inp = this.input;
+    const out = this.rollFeel;
+    const holding = heldRadius > 0;
+    const pushing = inp.forward !== inp.backward || inp.left !== inp.right;
+
+    if (holding) this._rumblePhase += dt * Math.PI * 2 * getRockRumbleHz(ballSpeed, heldRadius);
+    const scale = holding && this.state.onGround ? getRockRumbleScale(ballSpeed, heldRadius) : 0;
+    this._rumbleScale += (scale - this._rumbleScale) * (1 - Math.exp(-f.rumbleFollowPerSec * dt));
+    const wave = getRockRumbleWave(this._rumblePhase);
+    out.bump = wave.bump * this._rumbleScale;
+    out.tilt = wave.tilt * this._rumbleScale;
+
+    const effort = holding ? getRollEffort(strain, pushing) : 0;
+    out.effort += (effort - out.effort) * (1 - Math.exp(-f.strainFollowPerSec * dt));
+    this._heavePhase += dt * Math.PI * 2 * f.strainHeaveHz;
+    out.heave = Math.sin(this._heavePhase) * out.effort; // 양쪽 어깨를 번갈아 싣는 흔들림
+    out.timeSec += dt;
+    return out;
+  }
+
   /** Three.js 1인칭 카메라 동기화 (보행 흔들림, 트라우마 셰이크, 킥, FOV 펀치) */
-  syncCamera(camera, dt, getSurfaceY = null, heldRadius = 0) {
+  syncCamera(camera, dt, getSurfaceY = null, heldRadius = 0, ballSpeed = 0, strain = 0) {
     const p = this.state;
+    const f = BALANCE.rollFeel;
+    const feel = this._updateRollFeel(dt, heldRadius, ballSpeed, strain);
     const speedHoriz = Math.hypot(p.vx, p.vz);
 
     if (p.onGround && speedHoriz > 0.2) {
@@ -258,7 +293,7 @@ export class PlayerController {
       this.pitchKick += (0 - this.pitchKick) * Math.min(1, dt * 15);
       if (Math.abs(this.pitchKick) < 0.0004) this.pitchKick = 0;
     }
-    const leanTarget = heldRadius > 0 ? getHoldLean(heldRadius, p.pitch) : { dropM: 0, pitchRad: 0 };
+    const leanTarget = heldRadius > 0 ? getHoldLean(heldRadius, p.pitch, feel.effort) : { dropM: 0, pitchRad: 0 };
     const leanFollow = 1 - Math.exp(-8 * dt);
     this.holdLeanDrop += (leanTarget.dropM - this.holdLeanDrop) * leanFollow;
     this.holdLeanPitch += (leanTarget.pitchRad - this.holdLeanPitch) * leanFollow;
@@ -267,6 +302,9 @@ export class PlayerController {
       this.rollKick += (0 - this.rollKick) * Math.min(1, dt * 14);
       if (Math.abs(this.rollKick) < 0.0004) this.rollKick = 0;
     }
+    // 감쇠하는 rollKick을 계속 밀어 주어, 놓는 순간 자연스럽게 풀린다
+    this.rollKick += feel.heave * f.strainRollKickRad * Math.min(1, dt * 14);
+    const tremor = getStrainTremor(feel.timeSec, 0.5);
 
     let shakeX = 0;
     let shakeY = 0;
@@ -304,7 +342,7 @@ export class PlayerController {
       camera.updateProjectionMatrix();
     }
 
-    let camY = p.y + PLAYER.eyeHeight + bobY + shakeY - this.holdLeanDrop;
+    let camY = p.y + PLAYER.eyeHeight + bobY + shakeY + feel.bump * f.rumbleCamM - this.holdLeanDrop;
     if (getSurfaceY) {
       // v65: 발밑과 몸 반경 4방향의 눈 표면보다 항상 위에서 보도록 하한 보정
       const r = PLAYER.radius;
@@ -319,8 +357,8 @@ export class PlayerController {
     }
     camera.position.set(p.x + shakeX, camY, p.z);
     camera.rotation.y = p.yaw - Math.PI;
-    camera.rotation.x = p.pitch + this.pitchKick - this.holdLeanPitch;
-    camera.rotation.z = this.rollKick + shakeRoll;
+    camera.rotation.x = p.pitch + this.pitchKick - this.holdLeanPitch + tremor.y * feel.effort * f.strainTremorCamRad;
+    camera.rotation.z = this.rollKick + shakeRoll + feel.tilt * f.rumbleCamRollRad;
 
     return { bobX, bobY };
   }

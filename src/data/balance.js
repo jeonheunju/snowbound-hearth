@@ -82,6 +82,32 @@ export const BALANCE = Object.freeze({
     strengthPerHeat: 0.18,
     contactGapRatio: 0.25,   // 지면과의 틈이 이 비율보다 작을 때만 자국을 남긴다
     uploadMinSec: 0.05,
+    heatCoolSec: 2.2,        // v70: 갓 지나간 자리의 열기가 식는 시간 (이 동안 경계가 부글거린다)
+    heatCoreRatio: 0.8,
+    rimRoughness: 0.16,      // 끓는 슬러시 림의 젖은 광택
+    rimWobbleM: 0.05,        // 아지랑이로 경계가 일렁이는 폭
+    rimCrawl: 0.32,          // 뜨거울 때 덜 녹은 채로 시작해 식는 동안 바깥으로 번지는 정도
+    bubblesPerM: 8,
+    timeWrapSec: 60,         // 셰이더 시간 주기 (모든 움직임이 이 주기로 이어진다)
+  },
+
+  // v70: 구체가 지나간 자리에서 피어오르는 김과 잔불티 (수증기·파티클 풀 재활용)
+  thermalWake: {
+    spacingM: 0.55,
+    durMinSec: 1.5,
+    durMaxSec: 2.5,
+    emitGapMinSec: 0.35,
+    emitGapMaxSec: 0.75,
+    maxPoints: 72,
+    maxWisps: 40,            // 수증기 풀 128개 중 잔상이 쓸 수 있는 몫
+    minScorch: 0.55,         // 이보다 진하게 그을린 자리에서만
+    rangeM: 30,
+    emberChance: 0.2,
+    wispOpacity: 0.27,
+    wispSizeBaseM: 0.36,
+    wispSizePerRadius: 0.55,
+    nearFadeFromM: 0.8,      // 카메라 바로 앞의 김은 시야를 가리지 않게 지운다
+    nearFadeToM: 2.4,
   },
 
   // v65: 블룸·노출·광원 상한 (다중 발광 중첩 시 화이트아웃 방지)
@@ -343,12 +369,65 @@ export const BALANCE = Object.freeze({
     handSpreadBaseM: 0.1,     // 손 좌우 간격(중심에서 한 손까지) = base + radius * mult
     handSpreadPerRadius: 0.17,
     handSpreadMaxM: 0.42,
+    smallClearFullM: 0.2,     // v70: 이 반지름까지는 작은 공 시야 보정 100%
+    smallClearFadeM: 0.6,     // 여기서 사라진다
+    smallHoldPushM: 0.16,     // 공을 조금 더 앞에 둔다
+    smallHandLiftM: 0.035,
+    smallHandYawRad: 0.5,     // 손가락 끝을 안쪽으로 모으고 팔은 바깥으로 뺀다
+    contactUp: 0.72,          // 짚는 자리 = 중심 + 반지름 * (위 up + 카메라 쪽 toCam)
+    contactToCam: 0.55,
+    smallContactUp: 0.95,
+    smallContactToCam: 0.1,
     leanDropM: 0.3,           // 작은 공을 굴릴 때 몸을 숙이는 높이
     leanPitchRad: 0.26,       // 그때 시선이 내려가는 각도
     leanFadeRadiusM: 1.1,     // 이 크기부터는 숙이지 않는다
     leanLookDownRad: 0.6,     // 이미 이만큼 내려다보고 있으면 시선은 더 내리지 않는다
     idleLeftPos: [-0.3, -0.24, -0.49], // v68: 왼손 대기 위치 (화면 안쪽·위로)
     idleLeftRot: [0.16, -0.3, -0.12],
+  },
+
+  // v70: 굴리기 무게감 — 바위 덜컹거림(Rock Rumble) & 무게 한계 버티기(Strain)
+  rollFeel: {
+    rumbleWaveBaseM: 0.34,     // 덜컹 한 번의 이동 거리 = base + perRadius * 반지름
+    rumbleWavePerRadius: 0.9,
+    rumbleMaxHz: 7,
+    rumbleFullSpeed: 4.5,
+    rumbleSizeBase: 0.55,
+    rumbleSizePerRadius: 0.4,
+    rumbleSizeMax: 1.35,
+    rumbleFollowPerSec: 10,
+    rumbleCamM: 0.0045,
+    rumbleCamRollRad: 0.0024,
+    rumbleHandM: 0.006,
+    rumbleHandRad: 0.026,
+    strainCurvePow: 1.35,      // 무게 비율 -> 버티기. 중간 크기까지는 티가 적고 한계 근처에서 급해진다
+    strainIdleRatio: 0.35,     // 밀지 않고 짚고만 있을 때 남는 비율
+    strainFollowPerSec: 5,
+    strainLeanPitchRad: 0.11,
+    strainLeanDropM: 0.12,
+    strainRollKickRad: 0.017,  // 어깨를 번갈아 실으며 기우는 각도
+    strainHeaveHz: 0.8,
+    strainTremorHz: 10.5,
+    strainTremorHandM: 0.0042,
+    strainTremorHandRad: 0.026,
+    strainTremorCamRad: 0.0014,
+    strainPressTiltRad: 0.3,   // 손목을 세워 손바닥으로 누르는 각도
+    strainPressDownM: 0.03,
+    strainPressForwardM: 0.05,
+  },
+
+  // v70: 굴리기 소리 — 새로 녹이는 면적(m²/s)에 따라 지글거림과 젖은 눈 눌림이 커진다
+  rollSound: {
+    meltRateRef: 3,            // 이 속도로 녹일 때 세기 약 63%
+    meltFollowPerSec: 9,
+    minSpeed: 0.25,
+    fullSpeed: 9.5,
+    sizeFullM: 2.4,
+    snowVolMax: 0.24,
+    sizzleVolMin: 0.008,
+    sizzleVolGain: 0.14,
+    crackleVol: 0.2,
+    squashVol: 0.17,
   },
 
   // v58: 달궈진 열탄(불똥)이 눈에 닿아 눈덩이로 뭉치는 원본 파라미터
@@ -967,7 +1046,87 @@ export function getFreeRollMassCoef(radius) {
 /** 굴릴 때 공 중심까지의 거리: 작은 공은 손 바로 앞, 큰 공은 반지름만큼 멀리 */
 export function getBallHoldDistance(radius) {
   const s = BALANCE.snowball;
-  return s.holdBaseDistM + Math.max(0, radius) * s.holdRadiusMult;
+  return s.holdBaseDistM + Math.max(0, radius) * s.holdRadiusMult + BALANCE.handMotion.smallHoldPushM * getSmallBallClearance(radius);
+}
+
+/** v70: 작은 공 시야 보정 세기. 갓 생긴 불똥 구체 = 1, 공이 커지면 0 */
+export function getSmallBallClearance(radius) {
+  const m = BALANCE.handMotion;
+  return 1 - _smoothstep(m.smallClearFullM, m.smallClearFadeM, radius);
+}
+
+/** v70: 손이 공을 짚는 자리 (반지름 배수). 작은 공은 앞면이 아니라 꼭대기 쪽을 짚어 지면이 보인다 */
+export function getRollContact(radius) {
+  const m = BALANCE.handMotion;
+  const k = getSmallBallClearance(radius);
+  return {
+    up: m.contactUp + (m.smallContactUp - m.contactUp) * k,
+    toCam: m.contactToCam + (m.smallContactToCam - m.contactToCam) * k,
+  };
+}
+
+/** v70: 무게 부담 체감 0~1. 크기 감속이 심해질수록 커져 한계 크기에서 1 (탄력·최고 속도 강화와 무관) */
+export function getRollStrain(radius, pushLevel = 0) {
+  const sizeFactor = getRollPushSpeedFactor(radius, pushLevel, 1) / getRollTopSpeedFactor(pushLevel);
+  return Math.pow(Math.max(0, Math.min(1, 1 - sizeFactor)), BALANCE.rollFeel.strainCurvePow);
+}
+
+/** v70: 실제로 힘을 주는 정도. 짚고만 있으면 일부만 남는다 */
+export function getRollEffort(strain, pushing) {
+  return strain * (pushing ? 1 : BALANCE.rollFeel.strainIdleRatio);
+}
+
+/** v70: 바위가 덜컹거리는 빈도(Hz). 이동 거리에 비례하고 큰 공일수록 느리고 굵다 */
+export function getRockRumbleHz(ballSpeed, radius) {
+  const f = BALANCE.rollFeel;
+  return Math.min(f.rumbleMaxHz, Math.max(0, ballSpeed) / (f.rumbleWaveBaseM + f.rumbleWavePerRadius * Math.max(0, radius)));
+}
+
+/** v70: 덜컹거림 세기. 공 속도에 비례 */
+export function getRockRumbleScale(ballSpeed, radius) {
+  const f = BALANCE.rollFeel;
+  return Math.min(1, Math.max(0, ballSpeed) / f.rumbleFullSpeed) * Math.min(f.rumbleSizeMax, f.rumbleSizeBase + f.rumbleSizePerRadius * Math.max(0, radius));
+}
+
+/** v70: 울퉁불퉁한 면이 바닥을 지나는 파형 (-1~1). phase는 구른 거리만큼 쌓인다 */
+export function getRockRumbleWave(phase) {
+  return {
+    bump: 0.55 * Math.sin(phase) + 0.3 * Math.sin(phase * 1.7 + 1.1) + 0.15 * Math.sin(phase * 2.6 + 2.4),
+    tilt: 0.6 * Math.sin(phase * 0.8 + 0.7) + 0.4 * Math.sin(phase * 1.9 + 3.1),
+  };
+}
+
+/** v70: 힘줄 때의 미세한 떨림 (-1~1). side가 다르면 두 손이 따로 떨린다 */
+export function getStrainTremor(timeSec, side = 0) {
+  const w = timeSec * Math.PI * 2 * BALANCE.rollFeel.strainTremorHz;
+  return {
+    x: 0.6 * Math.sin(w + side * 1.9) + 0.4 * Math.sin(w * 0.63 + side * 4.1),
+    y: 0.6 * Math.sin(w * 0.87 + 1.3 + side * 2.7) + 0.4 * Math.sin(w * 1.31 + side),
+  };
+}
+
+/** v70: 새로 녹이는 면적 속도(m²/s) -> 지글거림 세기 0~1 */
+export function getSizzleIntensity(meltRate) {
+  return 1 - Math.exp(-Math.max(0, meltRate) / BALANCE.rollSound.meltRateRef);
+}
+
+/** v70: 굴리기 연속음 배합 (음량·음높이) */
+export function getRollSoundMix(speed, radius, heatRatio, meltRate) {
+  const c = BALANCE.rollSound;
+  const spd = Math.min(1, speed / c.fullSpeed);
+  const size = Math.min(1, Math.max(0, (radius - BALANCE.snowball.rMin) / c.sizeFullM));
+  const sizzle = getSizzleIntensity(meltRate);
+  return {
+    sizzle,
+    snowHz: Math.max(120, 260 + spd * 420 - size * 110),
+    snowVol: Math.min(c.snowVolMax, 0.04 + spd * 0.14 + size * 0.06),
+    sizzleHz: 1700 + heatRatio * 900 + sizzle * 1700,
+    sizzleVol: c.sizzleVolMin + c.sizzleVolGain * sizzle * (0.6 + 0.4 * heatRatio),
+    crackleRate: 0.75 + 0.75 * sizzle,
+    crackleVol: c.crackleVol * sizzle,
+    squashHz: 420 + 320 * sizzle - 200 * size,
+    squashVol: c.squashVol * sizzle * (0.7 + 0.3 * size),
+  };
 }
 
 /** v67: 교대 굴리기 위상 속도(rad/s). 공 속도와 탄력에 비례하고, 공이 클수록 느리고 묵직해진다 */
@@ -1011,13 +1170,17 @@ export function getRollHandSpread(radius) {
   return Math.min(m.handSpreadMaxM, m.handSpreadBaseM + Math.max(0, radius) * m.handSpreadPerRadius);
 }
 
-/** v67: 작은 공을 굴릴 때 몸을 숙이는 정도. 공이 커지면 사라진다 */
-export function getHoldLean(radius, pitch = 0) {
+/** v67: 작은 공을 굴릴 때 몸을 숙이는 정도. 공이 커지면 사라졌다가, v70: 한계 무게에 가까우면 온몸을 실어 다시 숙인다 */
+export function getHoldLean(radius, pitch = 0, effort = 0) {
+  const f = BALANCE.rollFeel;
   const m = BALANCE.handMotion;
   const rMin = BALANCE.snowball.rMin;
   const size = Math.max(0, Math.min(1, 1 - (radius - rMin) / (m.leanFadeRadiusM - rMin)));
   const look = Math.max(0, Math.min(1, 1 + pitch / m.leanLookDownRad));
-  return { dropM: m.leanDropM * size, pitchRad: m.leanPitchRad * size * look };
+  return {
+    dropM: m.leanDropM * size + f.strainLeanDropM * effort,
+    pitchRad: (m.leanPitchRad * size + f.strainLeanPitchRad * effort) * look,
+  };
 }
 
 /** 공 중심 기준 사거리: 기준 체급보다 큰 공은 표면까지 닿으면 되도록 반지름만큼 연장 */
@@ -1190,6 +1353,17 @@ export function getScorchStrength(heatRatio) {
 /** v69: 궤적 중심에서의 상대 거리(0~1) -> 그을음 비율 (안쪽은 1, 가장자리로 갈수록 슬러시 띠) */
 export function getScorchFalloff(u) {
   return 1 - _smoothstep(BALANCE.scorchTrail.coreRatio, 1, u);
+}
+
+/** v70: 궤적 열기는 슬러시 림까지 거의 같은 세기로 닿는다 */
+export function getTrailHeatFalloff(u) {
+  return 1 - _smoothstep(BALANCE.scorchTrail.heatCoreRatio, 1, u);
+}
+
+/** v70: 카메라와 잔상 김의 거리 -> 불투명도 배율 */
+export function getWakeNearFade(distM) {
+  const w = BALANCE.thermalWake;
+  return _smoothstep(w.nearFadeFromM, w.nearFadeToM, distM);
 }
 
 /** v69: 용암 호흡 빈도 (Hz) — 달아오를수록 가쁘게 */
