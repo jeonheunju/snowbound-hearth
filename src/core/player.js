@@ -11,9 +11,21 @@ import {
   getSkiDashTrailParams,
   getPlayerFloorOffset,
   getCameraMinY,
-} from '../data/balance.js?v=65';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=65';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=65';
+} from '../data/balance.js?v=66';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=66';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=66';
+
+/** v66: 왼손 열탄 동작 단계 — none | pull(꺼내기) | hold(차지) | pitch(앞으로 보내기), t = 0~1 */
+export function getCoreHandPhase(p) {
+  const tc = BALANCE.thermalCore;
+  const charge = Math.min(1, (p.coreChargeSec || 0) / tc.maxChargeSec);
+  if (p.coreThrowTimer > 0 && p.coreThrowTimer <= tc.pitchSec) {
+    return { phase: 'pitch', t: 1 - p.coreThrowTimer / tc.pitchSec, charge: p.coreThrowRatio };
+  }
+  if (!p.coreCharging && !(p.coreThrowTimer > 0)) return { phase: 'none', t: 0, charge: 0 };
+  if (p.coreHandSec < tc.pullOutSec) return { phase: 'pull', t: p.coreHandSec / tc.pullOutSec, charge };
+  return { phase: 'hold', t: 1, charge };
+}
 
 export function createPlayerState() {
   return {
@@ -36,6 +48,9 @@ export function createPlayerState() {
     radarCooldown: 0,
     coreCharging: false,
     coreChargeSec: 0,
+    coreHandSec: 0,     // v66: [F]를 누른 뒤 손동작 경과 시간
+    coreThrowTimer: 0,  // v66: 손을 뗀 뒤 실제 투척까지 남은 시간
+    coreThrowRatio: 0,
     walkCycleDist: 0,
     skiTrailAccum: 0,
     targetInfo: null,
@@ -111,7 +126,7 @@ export class PlayerController {
   }
 
   /** 순수 물리 이동 스텝 (투명 벽 없음: 부츠/스키 대시 업그레이드 연동) */
-  update(dt, inputOverride, snowGrid, events, upgrades = {}, onSkiMelt = null) {
+  update(dt, inputOverride, snowGrid, events, upgrades = {}, onSkiMelt = null, pushSpeedFactor = 1) {
     const p = this.state;
     const inp = inputOverride || this.input;
 
@@ -121,6 +136,7 @@ export class PlayerController {
     if (p.magnetCooldown > 0) p.magnetCooldown = Math.max(0, p.magnetCooldown - dt);
     if (p.overdriveCooldown > 0) p.overdriveCooldown = Math.max(0, p.overdriveCooldown - dt);
     if (p.radarCooldown > 0) p.radarCooldown = Math.max(0, p.radarCooldown - dt);
+    if (p.coreCharging || p.coreThrowTimer > 0) p.coreHandSec += dt;
     if (p.coreCharging) {
       p.coreChargeSec = Math.min(BALANCE.thermalCore.maxChargeSec, p.coreChargeSec + dt);
     }
@@ -146,7 +162,7 @@ export class PlayerController {
     const curSnow = snowGrid.getDepthAtWorld(p.x, p.z);
     const snowMult = getSnowSpeedMultiplier(curSnow, bootsLvl);
     const sprintMult = inp.sprint ? getSprintMultiplier(skiLvl) : 1.0;
-    const speed = getWalkSpeed(bootsLvl) * sprintMult * snowMult;
+    const speed = getWalkSpeed(bootsLvl) * sprintMult * snowMult * pushSpeedFactor;
 
     p.vx = wx * speed;
     p.vz = wz * speed;

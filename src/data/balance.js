@@ -116,9 +116,8 @@ export const BALANCE = Object.freeze({
 
   // 열기 눈덩이(Thermal Snowball) 원본 파라미터
   snowball: {
-    rMin: 0.45,
-    rMaxBase: 1.2, // Lv 0 -> 1.2m, Lv 10 -> 4.2m
-    rMaxPerLevel: 0.3,
+    rMin: 0.24,       // v66: 열탄이 눈에 닿아 처음 뭉친 소형 눈덩이 반지름
+    refRadiusM: 0.45, // v66: 위력·타구·장치 수식의 기준 체급 (시작 크기와 분리)
     maxHeatBase: 100,
     maxHeatPerLevel: 30,
     baseMaxActiveBalls: 12,
@@ -127,13 +126,19 @@ export const BALANCE = Object.freeze({
     summonCooldownSec: 1.5,
     summonDistM: 2.0,
     grabRangeM: 4.2,
-    holdBaseDistM: 2.45,
+    holdBaseDistM: 1.6,     // v66: holdDist = base + radius * holdRadiusMult
+    holdRadiusMult: 0.95,
+    holdBobAmpM: 0.08,
     holdSpringRate: 8.5,
     heldGrowthPlayerMoveRatio: 1.35,
     heldGrowthBasePerSec: 0.03,
-    snowAbsorptionBase: 0.12,
-    snowAbsorptionPerLevel: 0.032,
-    radiusGrowthDrag: 1.4,
+    snowAbsorptionBase: 0.092,
+    snowAbsorptionPerLevel: 0.045,
+    growthResistExponent: 1.15,   // v66: 표면적/부피 비례 성장 저항 지수
+    growthMinRadiusRatio: 0.5,
+    growthFullSnowDepthM: 0.6,    // v66: 이 깊이 이상이면 100% 흡수
+    growthThinSnowRatio: 0.7,
+    freeRollMassExponent: 0.3,    // v66: FREE_ROLLING 관성 질량 지수
     heatGainPerMeterBase: 7.0,
     heatGainPerLevel: 1.4,
     heatHitCountFactor: 0.15,
@@ -172,6 +177,58 @@ export const BALANCE = Object.freeze({
     idleDespawnSec: 60.0,
   },
 
+  // v66: 질량-속도 단일 수식 (밀기 힘 -> 감속 곡선 -> 최대 반지름 역산)
+  ballPush: {
+    baseCapacity: 0.94,
+    capacityGrowth: 1.237,
+    massExponent: 1.5,
+    stallSpeedFactor: 0.2,
+    speedCurvePow: 0.9,
+    maxedRadiusRatio: 0.985,
+  },
+
+  // v66: 최대치 눈덩이 연타 파쇄 & 파편 해빙
+  shatter: {
+    bareHitsBase: 4,
+    bareHitsPerLevels: 3,
+    bareHitsCap: 7,
+    hammerHitsRatio: 0.5,
+    hammerHitsMin: 2,
+    punchCooldownSec: 0.2,
+    standGapM: 1.25,          // 최대치 공 표면과 플레이어 사이 최소 거리 (주먹이 닿는 간격)
+    hammerCooldownSec: 0.32,
+    hitstopSec: 0.03,
+    burstHitstopSec: 0.07,
+    squashSec: 0.24,
+    squashAmp: 0.24,
+    fragmentCountBase: 8,
+    fragmentCountPerRatio: 2.2,
+    fragmentCountPerBlast: 1.5,
+    fragmentCountCap: 28,
+    fragmentPoolCap: 96,
+    fragmentRadiusMinM: 0.10,
+    fragmentRadiusMaxM: 0.22,
+    rangeMinM: 3.5,
+    rangeBaseM: 5.4,
+    rangePerRatio: 0.34,
+    rangePerBlast: 0.28,
+    forwardBias: 0.28,
+    launchUpMin: 5.2,
+    launchUpMax: 8.6,
+    meltRadiusBaseM: 0.55,
+    meltRadiusPerRatio: 0.125,
+    meltRadiusPerBlast: 0.04,
+    meltDepthBase: 2.0,
+    meltDepthHeatMult: 1.1,
+    meltDepthPerBlast: 0.12,
+    meltDepthSizeExponent: 0.55,
+    coreRadiusMult: 1.7,
+    bounceRetention: 0.32,
+    bounceUpSpeed: 2.4,
+    residueSec: 0.55,
+    maxFlightSec: 6.0,
+  },
+
   // 열기 망치(Thermal Hammer), 맨손 밀기 & [R] 자기장 끌어당김 원본 파라미터
   hammer: {
     basePushForce: 9.0,
@@ -199,7 +256,15 @@ export const BALANCE = Object.freeze({
 
   // v58: 달궈진 열탄(쇳덩이) 투척 & 눈덩이 형성 원본 파라미터
   thermalCore: {
-    coreRadiusM: 0.14,
+    coreRadiusM: 0.11,
+    pullOutSec: 0.18,        // v66: 주머니에서 꺼내기
+    pitchSec: 0.20,          // v66: 앞으로 보내기 (끝나는 순간 투척)
+    recoverSec: 0.22,        // v66: 던진 뒤 손 복귀
+    releaseOffsetRightM: -0.2, // v66: 왼손 끝 발사 위치 (카메라 기준)
+    releaseOffsetUpM: -0.15,
+    releaseOffsetForwardM: 0.82,
+    aimConvergeDistM: 9.0,
+    throwPitchBonusDeg: 10.0,
     minThrowSpeed: 5.5,
     maxThrowSpeed: 17.5,
     maxChargeSec: 0.72,
@@ -208,7 +273,7 @@ export const BALANCE = Object.freeze({
     impactMeltRadiusM: 0.85,
     impactMeltDepthM: 0.48,
     throwPowerPerLevel: 0.08,
-    bareGroundRadiusM: 0.24,
+    bareGroundRadiusM: 0.17,
     formCarrySpeedRatio: 0.45,
   },
 
@@ -367,7 +432,7 @@ export const BALANCE = Object.freeze({
 
   // 주재화: 제설 수당 현금 ($, cash)
   cash: {
-    baseDollarPerM2: 0.46,
+    baseDollarPerM2: 0.56,
     hitCountBonusPerHit: 0.25,
     payoutRatePerLevel: 0.15,
   },
@@ -400,7 +465,7 @@ export const UPGRADE_TABS = Object.freeze([
 
 export const UPGRADE_DEFS = Object.freeze([
   // [탭 A. 장비 & 발굴]
-  { id: 'unlockThermalHammer', tab: 'hammer', name: '열기 망치 해금', icon: 'hammer_power', currency: 'fossils', maxLevel: 1, baseCost: 30, growthRate: 1.0 },
+  { id: 'unlockThermalHammer', tab: 'hammer', name: '열기 망치 해금', icon: 'hammer_power', currency: 'fossils', maxLevel: 1, baseCost: 55, growthRate: 1.0 },
   { id: 'excavationTool', tab: 'hammer', name: '발굴 도구 강화', icon: 'shovel', currency: 'fossils', maxLevel: 5, baseCost: 25, growthRate: 1.85 },
   { id: 'fossilRadar', tab: 'hammer', name: '화석 음파 탐지기', icon: 'radar', currency: 'fossils', maxLevel: 4, baseCost: 40, growthRate: 2.0 },
   { id: 'hammerPower', tab: 'hammer', name: '망치 충격력', icon: 'hammer_power', currency: 'cash', requires: 'unlockThermalHammer', maxLevel: 10, baseCost: 160, growthRate: 4.35 },
@@ -409,7 +474,7 @@ export const UPGRADE_DEFS = Object.freeze([
   { id: 'magnetPull', tab: 'hammer', name: '자기장 끌어당김', icon: 'magnet', currency: 'cash', maxLevel: 5, baseCost: 850, growthRate: 5.2 },
 
   // [탭 B. 눈덩이 물리] (전부 cash)
-  { id: 'maxSnowballSize', tab: 'snowball', name: '최대 눈덩이 크기', icon: 'size', currency: 'cash', maxLevel: 10, baseCost: 260, growthRate: 6.8 },
+  { id: 'maxSnowballSize', tab: 'snowball', name: '밀기 힘 · 최대 눈덩이', icon: 'size', currency: 'cash', maxLevel: 10, baseCost: 260, growthRate: 6.8 },
   { id: 'snowAbsorption', tab: 'snowball', name: '눈 흡수율', icon: 'absorb', currency: 'cash', maxLevel: 8, baseCost: 200, growthRate: 4.8 },
   { id: 'lavaCoreHeat', tab: 'snowball', name: '용암 코어 축열', icon: 'heat', currency: 'cash', maxLevel: 10, baseCost: 180, growthRate: 4.4 },
   { id: 'maxActiveBalls', tab: 'snowball', name: '동시 구체 한도', icon: 'balls', currency: 'cash', maxLevel: 6, baseCost: 2800, growthRate: 5.6 },
@@ -639,7 +704,7 @@ export function getCoreThrowVelocity(chargeRatio = 0, throwPowerLevel = 0) {
 /** 맨손 밀기 속도 원본 수식 */
 export function getGentlePushSpeed(radius, pushLevel = 0) {
   const h = BALANCE.hammer;
-  const rRatio = Math.max(0.5, radius / BALANCE.snowball.rMin);
+  const rRatio = Math.max(0.5, radius / BALANCE.snowball.refRadiusM);
   return (h.basePushForce * (1 + 0.1 * Math.max(0, pushLevel))) / Math.pow(rRatio, h.massExponent);
 }
 
@@ -733,10 +798,51 @@ export function getRemoteOverdriveParams(level = 0) {
 
 // ── 열기 눈덩이 원본 수식 ─────────────────────────────────────────────────
 
-/** R_MAX 확장: Lv 0 = 1.2m -> Lv 10 = 4.2m */
-export function getSnowballMaxRadius(sizeLevel = 0) {
+// v66: 밀기 힘 하나로 감속 곡선과 최대 크기가 함께 정해지는 질량-속도 원본 수식
+
+/** 강화 단계별 밀기 힘 = baseCapacity * capacityGrowth ^ level */
+export function getPushCapacity(maxSizeLevel = 0) {
+  const b = BALANCE.ballPush;
+  return b.baseCapacity * Math.pow(b.capacityGrowth, Math.max(0, maxSizeLevel));
+}
+
+/** 무게 부담 load = (radius - R_MIN) ^ massExponent / pushCapacity (1.0 = 한계) */
+export function getBallPushLoad(radius, maxSizeLevel = 0) {
+  const b = BALANCE.ballPush;
+  return Math.pow(Math.max(0, radius - BALANCE.snowball.rMin), b.massExponent) / getPushCapacity(maxSizeLevel);
+}
+
+/** 미는 속도 배율: R_MIN = 1.0 -> load 1.0 = stallSpeedFactor */
+export function getBallPushSpeedFactor(radius, maxSizeLevel = 0) {
+  const b = BALANCE.ballPush;
+  const load = Math.min(1, getBallPushLoad(radius, maxSizeLevel));
+  return Math.max(b.stallSpeedFactor, 1 - (1 - b.stallSpeedFactor) * Math.pow(load, b.speedCurvePow));
+}
+
+/** 최대 반지름 = load 1.0(속도 하한 도달) 지점의 역산 */
+export function getMaxBallRadius(maxSizeLevel = 0) {
+  return BALANCE.snowball.rMin + Math.pow(getPushCapacity(maxSizeLevel), 1 / BALANCE.ballPush.massExponent);
+}
+
+export function isBallMaxed(radius, maxSizeLevel = 0) {
+  return radius >= getMaxBallRadius(maxSizeLevel) * BALANCE.ballPush.maxedRadiusRatio;
+}
+
+/** 스스로 구르는 공의 관성 질량 계수 (R_MIN = 1, 클수록 늦게 붙고 늦게 멈춤) */
+export function getFreeRollMassCoef(radius) {
   const s = BALANCE.snowball;
-  return s.rMaxBase + s.rMaxPerLevel * Math.max(0, sizeLevel);
+  return Math.pow(Math.max(1, radius / s.rMin), s.freeRollMassExponent);
+}
+
+/** 굴릴 때 공 중심까지의 거리: 작은 공은 손 바로 앞, 큰 공은 반지름만큼 멀리 */
+export function getBallHoldDistance(radius) {
+  const s = BALANCE.snowball;
+  return s.holdBaseDistM + Math.max(0, radius) * s.holdRadiusMult;
+}
+
+/** 공 중심 기준 사거리: 기준 체급보다 큰 공은 표면까지 닿으면 되도록 반지름만큼 연장 */
+export function getBallReachRange(baseRange, radius) {
+  return baseRange + Math.max(0, radius - BALANCE.snowball.refRadiusM);
 }
 
 export function getSnowballMaxHeat(heatLevel = 0) {
@@ -776,11 +882,14 @@ export function getHeldRollGrowthDistance(ballDs, playerMoveDs, dt) {
   return Math.min(ballDs, Math.max(0, playerMoveDs) * s.heldGrowthPlayerMoveRatio + s.heldGrowthBasePerSec * Math.max(0, dt));
 }
 
-/** dRadius = (ds * snowAbsorptionRate) / (1 + radius * 1.4) */
-export function getSnowballRadiusDelta(ds, radius, absorbLevel = 0) {
+/** dRadius = ds * 흡수율 * 적설 계수 / (radius / R_MIN) ^ 1.15 — 커질수록 천천히 자란다 */
+export function getSnowballRadiusDelta(radius, ds, snowDepth = BALANCE.snowball.growthFullSnowDepthM, absorptionLevel = 0) {
   if (ds <= 0) return 0;
   const s = BALANCE.snowball;
-  return (ds * getSnowballAbsorptionRate(absorbLevel)) / (1 + Math.max(0, radius) * s.radiusGrowthDrag);
+  const depthT = Math.min(1, Math.max(0, snowDepth) / s.growthFullSnowDepthM);
+  const depthFactor = s.growthThinSnowRatio + (1 - s.growthThinSnowRatio) * depthT;
+  const resist = Math.pow(Math.max(s.growthMinRadiusRatio, radius / s.rMin), s.growthResistExponent);
+  return (ds * getSnowballAbsorptionRate(absorptionLevel) * depthFactor) / resist;
 }
 
 /** dHeat = ds * heatGainPerMeter * (1 + 0.15 * hitCount) */
@@ -820,7 +929,7 @@ export function getSnowballRollMeltDepth(
   if (ds <= 0) return 0;
   const s = BALANCE.snowball;
   const heatRatio = maxHeat > 0 ? Math.min(1, Math.max(0, heat / maxHeat)) : 0;
-  const sizeScale = Math.max(0.6, radius / s.rMin);
+  const sizeScale = Math.max(0.6, radius / s.refRadiusM);
   return (
     ds *
     s.rollMeltDepthPerM *
@@ -838,10 +947,10 @@ export function getHammerReboundMultiplier(hammerPowerLevel = 0) {
   return h.reboundSpeedMult + h.reboundMultPerPowerLevel * Math.max(0, hammerPowerLevel);
 }
 
-/** launchSpeed = baseHammerForce * (1 + 0.18 * hammerLevel) / Math.pow(radius / R_MIN, 0.35) */
+/** launchSpeed = baseHammerForce * (1 + 0.18 * hammerLevel) / Math.pow(radius / refRadius, 0.35) */
 export function getHammerLaunchSpeed(radius, hammerLevel = 0, isRebound = false) {
   const h = BALANCE.hammer;
-  const rRatio = Math.max(0.5, radius / BALANCE.snowball.rMin);
+  const rRatio = Math.max(0.5, radius / BALANCE.snowball.refRadiusM);
   const base = (h.baseHammerForce * (1 + h.forcePerLevel * Math.max(0, hammerLevel))) / Math.pow(rRatio, h.massExponent);
   return base * (isRebound ? getHammerReboundMultiplier(hammerLevel) : 1.0);
 }
@@ -948,21 +1057,130 @@ export function getSnowballExplodeMeltDepth(
     (1 + 1.15 * heatRatio) *
     (1 + 0.18 * Math.max(0, hitCount)) *
     (1 + 0.15 * Math.max(0, blastLevel)) *
-    Math.pow(Math.max(0.6, radius / s.rMin), 0.55) *
+    Math.pow(Math.max(0.6, radius / s.refRadiusM), 0.55) *
     getPermanentMeltMultiplier(unlockedCores)
   );
 }
 
 export function shouldSnowballSplit(radius, generation = 0) {
   const s = BALANCE.snowball;
-  return generation < s.maxGeneration && radius >= s.rMin * s.splitThresholdMult;
+  return generation < s.maxGeneration && radius >= s.refRadiusM * s.splitThresholdMult;
 }
 
 export function getSnowballSplitCount(radius, heat = 0, maxHeat = BALANCE.snowball.maxHeatBase, blastLevel = 0) {
   const s = BALANCE.snowball;
   const heatRatio = maxHeat > 0 ? Math.min(1, Math.max(0, heat / maxHeat)) : 0;
-  const base = radius >= s.rMin * 2.8 || heatRatio >= 0.65 ? s.splitChildMax : s.splitChildMin;
+  const base = radius >= s.refRadiusM * 2.8 || heatRatio >= 0.65 ? s.splitChildMax : s.splitChildMin;
   return Math.min(5, base + Math.floor(Math.max(0, blastLevel) / 4));
+}
+
+/** 폭발 분열 자식 공 반지름 */
+export function getSplitChildRadius(parentRadius) {
+  const s = BALANCE.snowball;
+  return Math.max(s.splitChildMinRadius, Math.min(s.refRadiusM, parentRadius * s.splitChildRadiusRatio));
+}
+
+// ── v66 최대치 눈덩이 연타 파쇄 & 파편 해빙 원본 수식 ──────────────────────
+
+/** 맨손 min(7, 4 + floor(level / 3)), 망치 max(2, ceil(맨손 * 0.5)) */
+export function getMaxBallShatterHits(maxSizeLevel = 0, hasHammer = false) {
+  const h = BALANCE.shatter;
+  const bareHits = Math.min(h.bareHitsCap, h.bareHitsBase + Math.floor(Math.max(0, maxSizeLevel) / h.bareHitsPerLevels));
+  return hasHammer ? Math.max(h.hammerHitsMin, Math.ceil(bareHits * h.hammerHitsRatio)) : bareHits;
+}
+
+/** round(8 + (radius / R_MIN) * 2.2 + blastLevel * 1.5), 동시 파편 상한 적용 */
+export function getShatterFragmentCount(radius, blastLevel = 0) {
+  const h = BALANCE.shatter;
+  const raw = Math.round(
+    h.fragmentCountBase + (Math.max(0, radius) / BALANCE.snowball.rMin) * h.fragmentCountPerRatio + Math.max(0, blastLevel) * h.fragmentCountPerBlast
+  );
+  return Math.min(h.fragmentCountCap, raw);
+}
+
+/** 파편 최대 비거리 (최소 비거리는 shatter.rangeMinM) */
+export function getShatterFragmentRange(radius, blastLevel = 0) {
+  const h = BALANCE.shatter;
+  return h.rangeBaseM + (Math.max(0, radius) / BALANCE.snowball.rMin) * h.rangePerRatio + Math.max(0, blastLevel) * h.rangePerBlast;
+}
+
+/** 파편 1개의 실제 비거리: 면적 균등 분포(sqrt) + 전방 편향. u = 0~1, forwardDot = -1~1 */
+export function getShatterFragmentDistance(u, forwardDot, radius, blastLevel = 0) {
+  const h = BALANCE.shatter;
+  const far = getShatterFragmentRange(radius, blastLevel);
+  const base = h.rangeMinM + (far - h.rangeMinM) * Math.sqrt(Math.max(0, Math.min(1, u)));
+  return Math.max(h.rangeMinM, base * (1 + h.forwardBias * forwardDot));
+}
+
+export function getShatterFragmentMeltRadius(radius, blastLevel = 0) {
+  const h = BALANCE.shatter;
+  return h.meltRadiusBaseM + (Math.max(0, radius) / BALANCE.snowball.rMin) * h.meltRadiusPerRatio + Math.max(0, blastLevel) * h.meltRadiusPerBlast;
+}
+
+export function getShatterMeltDepth(radius, heatRatio = 0, blastLevel = 0, unlockedCores = 0) {
+  const h = BALANCE.shatter;
+  return (
+    h.meltDepthBase *
+    (1 + h.meltDepthHeatMult * Math.max(0, Math.min(1, heatRatio))) *
+    (1 + h.meltDepthPerBlast * Math.max(0, blastLevel)) *
+    Math.pow(Math.max(0.6, radius / BALANCE.snowball.refRadiusM), h.meltDepthSizeExponent) *
+    getPermanentMeltMultiplier(unlockedCores)
+  );
+}
+
+/** 최대치 공 중심에서 플레이어가 설 수 있는 최소 거리 */
+export function getMaxedBallStandDistance(radius) {
+  return Math.max(0, radius) + BALANCE.shatter.standGapM;
+}
+
+/** 파쇄 순간 본체 자리의 1차 해빙 반경 */
+export function getShatterCoreMeltRadius(radius) {
+  return Math.max(0, radius) * BALANCE.shatter.coreRadiusMult;
+}
+
+/** 높이 h에서 수직 속도 vy로 떠난 물체가 distance만큼 날아가기 위한 수평 속도 */
+export function getBallisticHorizSpeed(distance, vy, dropHeight, gravity = BALANCE.snowball.gravity) {
+  const t = (vy + Math.sqrt(vy * vy + 2 * gravity * Math.max(0, dropHeight))) / gravity;
+  return Math.max(0, distance) / Math.max(0.05, t);
+}
+
+/** 타격 후 찌그러짐 정도 (0~squashAmp, 되튐 포함) */
+export function getShatterSquash(timerSec) {
+  const h = BALANCE.shatter;
+  if (timerSec <= 0) return 0;
+  const t = 1 - Math.min(1, timerSec / h.squashSec);
+  return h.squashAmp * Math.cos(t * Math.PI * 1.5) * (1 - t);
+}
+
+// ── v66 열탄 주머니 투척 동작 ────────────────────────────────────────────────
+
+/** 손을 뗀 뒤 실제 투척까지: 남은 꺼내기 시간 + 앞으로 보내기 시간 */
+export function getCoreThrowDelaySec(heldSec = 0) {
+  const tc = BALANCE.thermalCore;
+  return Math.max(0, tc.pullOutSec - Math.max(0, heldSec)) + tc.pitchSec;
+}
+
+/** 카메라 자세 -> 왼손 끝 월드 위치 (가장 앞으로 뻗은 순간) */
+export function getCoreReleasePoint(x, eyeY, z, yaw, pitch) {
+  const tc = BALANCE.thermalCore;
+  const sy = Math.sin(yaw);
+  const cy = Math.cos(yaw);
+  const sp = Math.sin(pitch);
+  const cp = Math.cos(pitch);
+  const r = tc.releaseOffsetRightM;
+  const u = tc.releaseOffsetUpM;
+  const f = tc.releaseOffsetForwardM;
+  return {
+    x: x - cy * r - sy * sp * u + sy * cp * f,
+    y: eyeY + cp * u + sp * f,
+    z: z + sy * r - cy * sp * u + cy * cp * f,
+  };
+}
+
+/** 왼손에서 떠난 열탄이 시선 앞 aimConvergeDistM 지점으로 모이도록 하는 좌우 보정각 */
+export function getCoreThrowYaw(yaw) {
+  const tc = BALANCE.thermalCore;
+  return yaw + Math.atan2(tc.releaseOffsetRightM, tc.aimConvergeDistM);
 }
 
 // ── 코스 장치 4종 해금 & 원본 수식 ────────────────────────────────────────
@@ -994,7 +1212,7 @@ export function getContraptionRefund(paidCost = 0) {
 
 // (1) 분열 게이트: Lv1 해금(2분열, gen 1) -> Lv4(4분열, gen 2)
 export function getSplitGateMinRadius() {
-  return R_MIN * BALANCE.contraptions.split_gate.minRadiusMult;
+  return BALANCE.snowball.refRadiusM * BALANCE.contraptions.split_gate.minRadiusMult;
 }
 
 export function getSplitGateMaxGen(unlockLevel = 1) {
@@ -1075,7 +1293,7 @@ export function getMeteorImpactMeltDepth(radius, airTimeSeconds = 0, hitCount = 
     (1 + 0.65 * Math.max(0, airTimeSeconds)) *
     (1 + 0.16 * Math.max(0, hitCount)) *
     (1 + 0.18 * eff) *
-    Math.pow(Math.max(0.6, radius / R_MIN), 0.5) *
+    Math.pow(Math.max(0.6, radius / BALANCE.snowball.refRadiusM), 0.5) *
     getPermanentMeltMultiplier(unlockedCores)
   );
 }
@@ -1088,7 +1306,7 @@ export function getCollectorRadius(unlockLevel = 1) {
 }
 
 export function getCollectorMinRadius() {
-  return R_MIN * BALANCE.contraptions.collector_hearth.minRadiusMult;
+  return BALANCE.snowball.refRadiusM * BALANCE.contraptions.collector_hearth.minRadiusMult;
 }
 
 export function getCollectorRelaunchSpeed(unlockLevel = 1) {
@@ -1107,7 +1325,7 @@ export function getDispenserIntervalSec(unlockLevel = 1) {
 export function getDispenserSpawnRadius(unlockLevel = 1) {
   const d = BALANCE.contraptions.dispenser;
   const eff = Math.max(0, unlockLevel - 1);
-  return R_MIN * (d.spawnRadiusMult + 0.06 * eff);
+  return BALANCE.snowball.refRadiusM * (d.spawnRadiusMult + 0.06 * eff);
 }
 
 export function getDispenserLaunchSpeed(unlockLevel = 1) {
@@ -1152,6 +1370,8 @@ export function getImpactHitstopSec(ev) {
   if (!ev) return 0;
   if (ev.type === 'snowball_rebound') return ev.hitstopSec ?? BALANCE.hammer.reboundHitstopSec;
   if (ev.type === 'snowball_strike') return ev.hitstopSec ?? BALANCE.hammer.normalHitstopSec;
+  if (ev.type === 'shatter_hit') return BALANCE.shatter.hitstopSec;
+  if (ev.type === 'snowball_shatter') return BALANCE.shatter.burstHitstopSec;
   if (ev.type === 'snowball_explode' && ev.byPlayer) return ev.hitstopSec ?? BALANCE.hammer.slamHitstopSec;
   return 0;
 }

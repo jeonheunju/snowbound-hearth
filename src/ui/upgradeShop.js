@@ -18,7 +18,9 @@ import {
   getOverchargeDurationSec,
   getOverchargeMeltMultiplier,
   getMagnetPullRange,
-  getSnowballMaxRadius,
+  getMaxBallRadius,
+  getPushCapacity,
+  getBallPushSpeedFactor,
   getSnowballAbsorptionRate,
   getSnowballMaxHeat,
   getSnowballMaxActive,
@@ -34,7 +36,7 @@ import {
   getFossilRadarRadius,
   formatCash,
   R_MIN,
-} from '../data/balance.js?v=65';
+} from '../data/balance.js?v=66';
 
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
@@ -59,6 +61,10 @@ const ICON_SVG = {
   shovel: `<svg viewBox="0 0 36 36"><line x1="11" y1="25" x2="23" y2="13" stroke="#8b5a34" stroke-width="3.2" stroke-linecap="round"/><polygon points="21,11 29,7 25,15" fill="#8fa0b5" stroke="#222" stroke-width="1.4"/></svg>`,
   overdrive: `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="13" fill="none" stroke="#ffd258" stroke-width="2.2"/><circle cx="18" cy="18" r="7.5" fill="#ff8418"/><polygon points="19,8 13,19 18,19 16,28 24,16 19,16" fill="#fffbe0"/></svg>`,
 };
+
+// v66: 밀기 힘 강화 표기 — 강화 0단계 밀기 힘 / 강화 0단계 최대치 공을 미는 속도를 기준으로 비교
+const pushForcePct = (lvl) => Math.round((getPushCapacity(lvl) / getPushCapacity(0)) * 100);
+const bigBallSpeedPct = (lvl) => Math.round(getBallPushSpeedFactor(getMaxBallRadius(0), lvl) * 100);
 
 /** 카드 1줄 핵심 수치 변화 포맷 (장황한 문장 없이 "현재 → 다음"만 간결하게 표시) */
 function formatUpgradeStatDelta(id, lvl, maxLvl) {
@@ -97,7 +103,11 @@ function formatUpgradeStatDelta(id, lvl, maxLvl) {
         ? `[R] 해금 → ${getMagnetPullRange(1).toFixed(0)}m`
         : pair(`[R] ${getMagnetPullRange(lvl).toFixed(0)}m`, `${getMagnetPullRange(next).toFixed(0)}m`);
     case 'maxSnowballSize':
-      return pair(`R ${getSnowballMaxRadius(lvl).toFixed(1)}m`, `${getSnowballMaxRadius(next).toFixed(1)}m`);
+      return [
+        pair(`밀기 힘 ${pushForcePct(lvl)}%`, `${pushForcePct(next)}%`),
+        pair(`큰 공 속도 ${bigBallSpeedPct(lvl)}%`, `${bigBallSpeedPct(next)}%`),
+        pair(`최대 크기 ${getMaxBallRadius(lvl).toFixed(1)}m`, `${getMaxBallRadius(next).toFixed(1)}m`),
+      ].join('<br>');
     case 'snowAbsorption':
       return pair(
         `흡수 +${Math.round((getSnowballAbsorptionRate(lvl) / getSnowballAbsorptionRate(0) - 1) * 100)}%`,

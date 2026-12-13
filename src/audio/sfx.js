@@ -10,6 +10,8 @@
  * - 업그레이드/보물 해동/마일스톤 따뜻한 화음 팡파르
  */
 
+import { BALANCE } from '../data/balance.js?v=66';
+
 const PENTATONIC_HZ = [
   523.25, // C5
   587.33, // D5
@@ -41,6 +43,7 @@ export class ProceduralSfxEngine {
     this._rollSizzleFilter = null;
     this._lastTickAt = 0;
     this._lastCashChimeAt = 0;
+    this._lastFragLandAt = 0;
   }
 
   unlock() {
@@ -137,7 +140,7 @@ export class ProceduralSfxEngine {
   }
 
   /** 눈덩이 굴리기 연속 사운드 업데이트 (속도·크기·열기 연동) */
-  updateRollingLoop(speed = 0, radius = 0.45, heatRatio = 0, active = false) {
+  updateRollingLoop(speed = 0, radius = BALANCE.snowball.rMin, heatRatio = 0, active = false) {
     if (!this.ctx || !this._rollSnowGain || !this._rollSizzleGain) return;
     const now = this.ctx.currentTime;
     if (!active || this.muted || speed < 0.25) {
@@ -147,7 +150,7 @@ export class ProceduralSfxEngine {
     }
 
     const spdNorm = Math.min(1, speed / 9.5);
-    const sizeNorm = Math.min(1, Math.max(0, (radius - 0.45) / 2.2));
+    const sizeNorm = Math.min(1, Math.max(0, (radius - BALANCE.snowball.rMin) / 2.4));
     // 크기가 클수록 묵직하게 낮아지고, 빠를수록 밝아지는 눈 뭉치는 소리
     const snowFreq = 260 + spdNorm * 420 - sizeNorm * 110;
     const snowVol = Math.min(0.24, 0.04 + spdNorm * 0.14 + sizeNorm * 0.06);
@@ -227,6 +230,57 @@ export class ProceduralSfxEngine {
       this._tone('triangle', hz, hz * 1.03, 0.28, 0.26, 0.008);
       this._tone('sine', hz * 2, hz * 2.02, 0.18, 0.11, 0.016);
     }
+  }
+
+  /** v66: 최대치 공 타격 — 진행도(0~1)가 오를수록 피치가 올라가고 마지막엔 콰직 */
+  playFistPunch(progress = 0, isHammer = false) {
+    this.init();
+    const p = Math.max(0, Math.min(1, progress));
+    const up = 1 + p * 0.75;
+    this._tone('sine', (isHammer ? 128 : 150) * up, 44 * up, 0.15, isHammer ? 0.56 : 0.48);
+    this._tone('triangle', 250 * up, 92 * up, 0.08, 0.2);
+    this._noise(0.075, 0.34, 760 * up, 210, 0.9);
+    if (isHammer) this._tone('triangle', 420 * up, 260, 0.1, 0.16);
+    // 균열이 번지는 바삭한 소리
+    if (p > 0.45) this._noise(0.07 + p * 0.05, 0.14 + p * 0.16, 3200, 1300, 2.6, 0.018);
+  }
+
+  /** v66: 최대치 공 파쇄 — 저음 붐 + 얼음 깨짐 + 증기 분출 */
+  playShatterBurst(radius = 1.2) {
+    this.init();
+    const s = Math.min(1.5, Math.max(0.85, 0.75 + radius * 0.2));
+    this._tone('sine', 138 / s, 24, 0.5, 0.64);
+    this._noise(0.2, 0.46, 560, 100, 0.85);
+    this._noise(0.16, 0.34, 4600, 1500, 1.8, 0.01);
+    for (let i = 0; i < 4; i++) {
+      this._tone('triangle', 1500 + i * 310 + Math.random() * 160, 700, 0.07, 0.085, 0.03 + i * 0.035);
+    }
+    this._noise(0.55, 0.32, 3800, 620, 0.65, 0.05);
+  }
+
+  /** v66: 파편 착탄 — 여러 개가 겹쳐도 시끄럽지 않게 쿨다운 */
+  playFragmentLand() {
+    this.init();
+    const nowMs = performance.now();
+    if (nowMs - this._lastFragLandAt < 55) return;
+    this._lastFragLandAt = nowMs;
+    const r = Math.random();
+    this._noise(0.11, 0.13, 2900 + r * 900, 800, 1.2);
+    this._tone('sine', 150 + r * 60, 62, 0.07, 0.13);
+  }
+
+  /** v66: 공이 최대치에 도달 — 낮게 차오르는 압력음 */
+  playBallMaxed() {
+    this.init();
+    this._tone('triangle', 110, 220, 0.3, 0.22);
+    this._noise(0.34, 0.2, 1200, 3800, 1.0);
+  }
+
+  /** v66: 주머니에서 열탄 꺼내기 */
+  playCorePullOut() {
+    this.init();
+    this._noise(0.12, 0.13, 900, 1900, 1.1);
+    this._noise(0.14, 0.08, 4200, 2600, 1.8, 0.07);
   }
 
   /** 내려찍기 압력 폭발: 저주파 붐 + 고압 증기 분출음 */

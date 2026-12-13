@@ -11,13 +11,14 @@ import {
   R_MIN,
   getSnowballMaxActive,
   getSnowballMaxHeat,
-  getSnowballMaxRadius,
+  getMaxBallRadius,
   clampEmissiveIntensity,
   clampLightPool,
   getSteamNearFade,
   getSteamStackScale,
-} from '../data/balance.js?v=65';
-import { PALETTE } from '../config.js?v=65';
+  getShatterSquash,
+} from '../data/balance.js?v=66';
+import { PALETTE } from '../config.js?v=66';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',
@@ -189,6 +190,13 @@ export class ThermalSnowball {
     this.collectorId = null;
     this.reheatTimer = 0;
     this.fromCourse = false;
+    // v66: 최대치 도달 & 연타 파쇄
+    this.isMaxed = false;
+    this.shatterHits = 0;
+    this.shatterRequired = 0;
+    this.squashTimer = 0;
+    this.squashDirX = 0;
+    this.squashDirZ = 1;
   }
 
   reset(opts = {}) {
@@ -224,6 +232,10 @@ export class ThermalSnowball {
     this.formTargetRadius = Number(opts.formTargetRadius) || R_MIN;
     this.formCarryVx = Number(opts.formCarryVx) || 0;
     this.formCarryVz = Number(opts.formCarryVz) || 0;
+    this.isMaxed = false;
+    this.shatterHits = 0;
+    this.shatterRequired = 0;
+    this.squashTimer = 0;
     return this;
   }
 
@@ -248,6 +260,11 @@ export class ThermalSnowball {
     this.formCarryVz = 0;
   }
 
+  /** 파쇄 진행도 0~1 */
+  getShatterProgress() {
+    return this.shatterRequired > 0 ? Math.min(1, this.shatterHits / this.shatterRequired) : 0;
+  }
+
   isOvercharged() {
     return this.overchargeTimer > 0;
   }
@@ -263,6 +280,25 @@ export class ThermalSnowball {
     const comboBoost = Math.min(0.65, this.hitCount * 0.16);
     const genBoost = this.generation > 0 ? 0.22 : 0;
     return Math.min(1.35, hr * 0.78 + comboBoost + genBoost);
+  }
+}
+
+/** v66: 최대치 눈덩이를 깨뜨렸을 때 흩어지는 뜨거운 눈+용암 파편 */
+export class ShatterFragment {
+  constructor({ x, y, z, vx, vy, vz, radius, meltRadius, meltDepth, hitCount = 0, isOver = false, volley = null, seed = 0 }) {
+    this.position = new Vec3(x, y, z);
+    this.velocity = new Vec3(vx, vy, vz);
+    this.radius = radius;
+    this.meltRadius = meltRadius;
+    this.meltDepth = meltDepth;
+    this.hitCount = hitCount;
+    this.isOver = isOver;
+    this.volley = volley;
+    this.seed = seed;
+    this.age = 0;
+    this.landings = 0;
+    this.residueTimer = 0;
+    this.done = false;
   }
 }
 
@@ -378,7 +414,7 @@ export class SnowballPool {
     this.clear();
     if (!Array.isArray(list)) return;
     const capLevel = upgrades.maxActiveBalls ?? upgrades.snowballCap ?? 0;
-    const maxRadius = getSnowballMaxRadius(upgrades.maxSnowballSize ?? upgrades.snowballSize ?? 0);
+    const maxRadius = getMaxBallRadius(upgrades.maxSnowballSize ?? upgrades.snowballSize ?? 0);
     const maxHeat = getSnowballMaxHeat(upgrades.lavaCoreHeat ?? upgrades.snowballHeat ?? 0);
     for (const item of list) {
       if (!item || !item.position) continue;
@@ -392,7 +428,7 @@ export class SnowballPool {
           vy: Number(item.velocity?.y) || 0,
           vz: Number(item.velocity?.z) || 0,
           quat: item.quaternion,
-          radius: Math.min(maxRadius, Math.max(BALANCE.snowball.splitChildMinRadius, Number(item.radius) || R_MIN)),
+          radius: Math.min(maxRadius, Math.max(BALANCE.thermalCore.bareGroundRadiusM, Number(item.radius) || R_MIN)),
           heat: Number(item.heat) || 0,
           maxHeat,
           hitCount: Number(item.hitCount) || 0,
@@ -766,6 +802,42 @@ export class SnowballView {
     this.colGold = new THREE.Color(0xffb800);
     this.colWhiteHot = new THREE.Color(0xfff2a6);
     this._tmpCol = new THREE.Color();
+    this._mA = new THREE.Matrix4();
+    this._mB = new THREE.Matrix4();
+
+    // v66: 파쇄 파편 (눈 껍질 + 용암 속) 인스턴스 풀
+    const fragCap = BALANCE.shatter.fragmentPoolCap;
+    const shellGeom = new THREE.IcosahedronGeometry(1, 0);
+    const sp = shellGeom.attributes.position;
+    for (let i = 0; i < sp.count; i++) {
+      // 같은 꼭짓점은 같은 값이 되도록 좌표로만 찌그러뜨려 틈이 벌어지지 않게 한다
+      const x = sp.getX(i), y = sp.getY(i), z = sp.getZ(i);
+      const k = 1 + 0.26 * Math.sin(x * 7.1 + y * 3.3) * Math.cos(z * 5.7 + x * 2.1);
+      sp.setXYZ(i, x * k, y * k * 0.82, z * k);
+    }
+    shellGeom.computeVertexNormals();
+    this.fragShell = new THREE.InstancedMesh(
+      shellGeom,
+      new THREE.MeshStandardMaterial({ color: 0xdfe8f2, roughness: 0.9, metalness: 0.02, flatShading: true }),
+      fragCap
+    );
+    this.fragLava = new THREE.InstancedMesh(
+      new THREE.OctahedronGeometry(1, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0xffa23c,
+        emissive: new THREE.Color(0xff5a12),
+        emissiveIntensity: clampEmissiveIntensity(3.0),
+        roughness: 0.5,
+        flatShading: true,
+      }),
+      fragCap
+    );
+    for (const m of [this.fragShell, this.fragLava]) {
+      m.frustumCulled = false;
+      m.count = 0;
+      this.scene.add(m);
+    }
+    this._fragDummy = new THREE.Object3D();
 
     // 최대 40슬롯 PBR 용암 눈덩이 + 열탄 코어 + 바닥 접촉 그림자 사전 할당
     const cap = BALANCE.snowball.maxActiveBallsCap;
@@ -838,6 +910,7 @@ export class SnowballView {
         t: 0,
         dur: 1.0,
         baseScale: 0.5,
+        peakOpacity: 0.44,
       });
     }
     this._steamBillboardCursor = 0;
@@ -909,7 +982,9 @@ export class SnowballView {
     sb.sprite.position.set(x, y, z);
     sb.sprite.scale.setScalar(sb.baseScale * 0.55);
     sb.mat.opacity = 0.46;
+    sb.peakOpacity = 0.44;
     sb.sprite.visible = true;
+    return sb;
   }
 
   spawnSteamColumn(x, y, z, radius = 2.5) {
@@ -942,9 +1017,63 @@ export class SnowballView {
     slot.mesh.visible = true;
   }
 
+  /** 타격 방향(월드 수평축)으로 찌그러뜨린 행렬 = T · Ry · S · Ry⁻¹ · R · r */
+  _applySquash(mesh, ball, squash) {
+    const yaw = Math.atan2(ball.squashDirX, ball.squashDirZ);
+    const bulge = 1 + squash * 0.5;
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.makeTranslation(ball.position.x, ball.position.y - squash * ball.radius * 0.2, ball.position.z);
+    mesh.matrix.multiply(this._mA.makeRotationY(yaw));
+    mesh.matrix.multiply(this._mA.makeScale(bulge, bulge, 1 - squash));
+    mesh.matrix.multiply(this._mA.makeRotationY(-yaw));
+    mesh.matrix.multiply(this._mA.makeRotationFromQuaternion(mesh.quaternion));
+    mesh.matrix.multiply(this._mB.makeScale(ball.radius, ball.radius, ball.radius));
+    mesh.matrixWorldNeedsUpdate = true;
+  }
+
+  _updateFragments(elapsedSec, spawnParticle) {
+    const list = this.game.shatterFragments || [];
+    const n = Math.min(list.length, BALANCE.shatter.fragmentPoolCap);
+    const d = this._fragDummy;
+    for (let i = 0; i < n; i++) {
+      const f = list[i];
+      const flying = f.residueTimer <= 0;
+      const fade = flying ? 1 : Math.max(0.001, f.residueTimer / BALANCE.shatter.residueSec);
+      const spin = flying ? f.age * (7 + f.seed * 8) : f.seed * 9;
+      d.position.set(f.position.x, f.position.y, f.position.z);
+      d.rotation.set(spin, spin * 0.7 + f.seed * 6, f.seed * 4);
+      d.scale.setScalar(f.radius * fade);
+      d.updateMatrix();
+      this.fragShell.setMatrixAt(i, d.matrix);
+      d.scale.set(f.radius * fade * 1.02, f.radius * fade * 1.12, f.radius * fade * 0.96);
+      d.rotation.x += 0.9;
+      d.updateMatrix();
+      this.fragLava.setMatrixAt(i, d.matrix);
+
+      if (flying && spawnParticle && Math.random() < 0.4) {
+        const ember = Math.random() < 0.62;
+        spawnParticle({
+          x: f.position.x, y: f.position.y, z: f.position.z,
+          vx: -f.velocity.x * 0.08 + (Math.random() - 0.5) * 0.7,
+          vy: 0.4 + Math.random() * 0.8,
+          vz: -f.velocity.z * 0.08 + (Math.random() - 0.5) * 0.7,
+          gravity: ember ? -2.4 : 0.6,
+          scale: ember ? 0.26 + Math.random() * 0.16 : 0.5 + Math.random() * 0.3,
+          maxLife: ember ? 0.36 : 0.5,
+          color: ember ? 0xff8424 : 0xeaf9ff,
+        });
+      }
+    }
+    for (const m of [this.fragShell, this.fragLava]) {
+      m.count = n;
+      m.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   update(dt, elapsedSec = 0, spawnParticle = null) {
     const pool = this.game.snowballPool;
     if (!pool) return;
+    this._updateFragments(elapsedSec, spawnParticle);
 
     const player = this.game.state.player;
     const heldId = player.heldSnowballId;
@@ -973,7 +1102,8 @@ export class SnowballView {
         view.coreMesh.visible = true;
         view.coreMesh.position.copy(ball.position);
         view.coreMesh.rotation.set(elapsedSec * 9.0 + i, elapsedSec * 12.0, elapsedSec * 6.0);
-        view.coreMesh.scale.setScalar(ball.radius);
+        // 손에 쥔 크기에서 이어지도록 떠난 직후 잠깐 커진다
+        view.coreMesh.scale.setScalar(ball.radius * Math.min(1, 0.68 + ball.age * 3));
 
         const surfYCore = this.game.getSnowSurfaceY(ball.position.x, ball.position.z);
         const clrCore = Math.max(0, ball.position.y - ball.radius - surfYCore);
@@ -1012,6 +1142,7 @@ export class SnowballView {
       view.mesh.castShadow = allowShadow;
       if (allowShadow) shadowCount++;
 
+      view.mesh.matrixAutoUpdate = true;
       view.mesh.position.copy(ball.position);
       view.mesh.quaternion.copy(ball.quaternion);
 
@@ -1043,6 +1174,7 @@ export class SnowballView {
       }
 
       view.mesh.scale.setScalar(ball.radius);
+      if (ball.squashTimer > 0) this._applySquash(view.mesh, ball, getShatterSquash(ball.squashTimer));
 
       // 균열 용암 발광 (HDR Bloom threshold 1.15 대응: 2.6 ~ 4.4 강도): #FF4500 -> #FFB800 -> 오버차지 #FFF2A6
       if (isOvercharged) {
@@ -1059,6 +1191,35 @@ export class SnowballView {
         this._tmpCol.copy(this.colGold).lerp(this.colWhiteHot, t * 0.72);
         view.mat.emissive.copy(this._tmpCol);
         view.mat.emissiveIntensity = clampEmissiveIntensity((3.45 + t * 0.95) * pulse);
+      }
+
+      // v66: 최대치 공 — 밝기 상한 안에서 어둡게 가라앉았다 치솟는 강한 맥동 + 타격할수록 백열
+      view.mat.color.setRGB(1, 1, 1);
+      if (ball.isMaxed) {
+        const prog = ball.getShatterProgress();
+        const beat = Math.pow(0.5 + 0.5 * Math.sin(elapsedSec * (6.5 + prog * 9)), 1.6);
+        const low = 0.42 + 0.45 * prog;
+        view.mat.emissive.copy(this.colGold).lerp(this.colWhiteHot, 0.25 + 0.75 * prog);
+        view.mat.emissiveIntensity = clampEmissiveIntensity(BALANCE.render.emissiveMax * (low + (1 - low) * beat));
+        // 눈 껍질 자체도 속에서부터 달아오른다 (맥동 + 타격 누적). 발광이 아닌 표면색이라 화면이 하얗게 뜨지 않는다
+        const heatTint = Math.min(1, 0.12 + 0.18 * beat + 0.62 * prog);
+        view.mat.color.setRGB(1, 1 - 0.8 * heatTint, 1 - 0.97 * heatTint);
+        if (emitSteamThisFrame) {
+          // 균열에서 바깥으로 뿜어져 나오는 증기: 공 윤곽 밖에서 시작해 옆·위로 분출
+          const a = Math.random() * Math.PI * 2;
+          const up = 0.15 + Math.random() * 0.8;
+          const side = Math.sqrt(Math.max(0, 1 - up * up)) * 1.04;
+          const puff = this.spawnSteamBillboard(
+            ball.position.x + Math.cos(a) * ball.radius * side,
+            ball.position.y + ball.radius * up,
+            ball.position.z + Math.sin(a) * ball.radius * side,
+            Math.min(1.5, ball.radius * (0.7 + 0.35 * prog))
+          );
+          puff.vx = Math.cos(a) * (1.1 + prog * 1.2);
+          puff.vz = Math.sin(a) * (1.1 + prog * 1.2);
+          puff.vy = 1.5 + Math.random() * 1.2;
+          puff.peakOpacity = 0.9;
+        }
       }
 
       // 구르는 동안 바닥에서 피어오르는 하얀 수증기 빌보드, 주황 불티 & 2단 접촉면 좌우 눈보라(Snow Spray)
@@ -1165,7 +1326,7 @@ export class SnowballView {
       sb.sprite.position.y += sb.vy * dt;
       sb.sprite.position.z += sb.vz * dt;
       sb.sprite.scale.setScalar(sb.baseScale * (0.55 + u * 1.45));
-      sb.mat.opacity = 0.44 * Math.sin(Math.min(1, u) * Math.PI);
+      sb.mat.opacity = sb.peakOpacity * Math.sin(Math.min(1, u) * Math.PI);
     }
 
     if (ringBall && ringBall.active && ringBall.state !== SNOWBALL_STATES.EXPLODING) {

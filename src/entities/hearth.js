@@ -8,8 +8,8 @@
  * - 따뜻한 주황 웜라이트(PointLight #ff6b1a) + 화로 열기 충전 영역 링(4.0m)
  */
 
-import { BALANCE } from '../data/balance.js?v=65';
-import { PALETTE, VERSION, WORLD, getGroundElevation } from '../config.js?v=65';
+import { BALANCE } from '../data/balance.js?v=66';
+import { PALETTE, VERSION, WORLD, getGroundElevation } from '../config.js?v=66';
 
 export function isNearHearth(x, z, range = BALANCE.hearth.summonRangeM) {
   return Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) <= range;

@@ -3,7 +3,7 @@
  *
  * 1. 분열 게이트 (split_gate)       [키 1]: 3.2m 열선 아치, 부채꼴 분열(±18°~±32°), radius*0.72, speed*1.15, hitCount+1, gen+1
  * 2. 점프 램프 (launch_ramp)        [키 2]: 30° 가열 철제 도약대, 포물선 AIRBORNE 발사 -> 착탄 시 운석 크레이터 해빙 + 65% 속도 유지 구름
- * 3. 재점화 화로 (collector_hearth) [키 3]: 7~14m 느린 구슬(<3.5m/s) 흡입 -> 0.8초 재가열(heat=max, r>=R_MIN*1.5) -> 배출구 고속 재발사
+ * 3. 재점화 화로 (collector_hearth) [키 3]: 7~14m 느린 구슬(<3.5m/s) 흡입 -> 0.8초 재가열(heat=max, r>=기준 체급*1.5) -> 배출구 고속 재발사
  * 4. 자동 사출기 (dispenser)        [키 4]: dispenseInterval마다 지정 방향 자동 사출 (활성 수 < maxActiveBalls 엄격 준수)
  */
 
@@ -29,22 +29,22 @@ import {
   getDispenserLaunchSpeed,
   getSnowballMaxActive,
   getSnowballMaxHeat,
-  getSnowballMaxRadius,
+  getMaxBallRadius,
   isContraptionUnlocked,
   getMaxDispenserCount,
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
   clampEmissiveIntensity,
   clampLightPool,
-} from '../data/balance.js?v=65';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=65';
-import { findBlockingLandmark } from '../data/worldColliders.js?v=65';
-import { SNOWBALL_STATES } from './snowball.js?v=65';
+} from '../data/balance.js?v=66';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=66';
+import { findBlockingLandmark } from '../data/worldColliders.js?v=66';
+import { SNOWBALL_STATES } from './snowball.js?v=66';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=65';
+} from '../art/steampunkMaterials.js?v=66';
 
 /** 재점화 화로 바닥 흡입 링 스케일 배율 (Lv 1: 7m -> 1.0×, Lv 5: 14m -> 2.0×) */
 export function getCollectorRingScale(unlockCollectorLevel = 1) {
@@ -231,7 +231,7 @@ export class ContraptionManager {
     const up = sim.state.upgrades;
     const maxActive = getSnowballMaxActive(up.maxActiveBalls || 0);
     const maxHeat = getSnowballMaxHeat(up.lavaCoreHeat || 0);
-    const maxRadius = getSnowballMaxRadius(up.maxSnowballSize || 0);
+    const maxRadius = getMaxBallRadius(up.maxSnowballSize || 0);
     const splitLvl = Math.max(1, up.unlockSplitGate || 0);
     const rampLvl = Math.max(1, up.unlockLaunchRamp || 0);
     const collectorLvl = Math.max(1, up.unlockCollector || 0);
@@ -272,7 +272,7 @@ export class ContraptionManager {
       ball.velocity.set(0, 0, 0);
 
       if (ball.reheatTimer <= 0) {
-        // 재가열 완료: heat = maxHeat, radius = Math.max(radius, R_MIN * 1.5), 배출구 방향 고속 재발사
+        // 재가열 완료: heat = maxHeat, radius = Math.max(radius, 기준 체급 * 1.5), 배출구 방향 고속 재발사
         const fwdX = Math.sin(collector.yaw);
         const fwdZ = Math.cos(collector.yaw);
         const relaunchSpeed = getCollectorRelaunchSpeed(collectorLvl);
