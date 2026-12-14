@@ -22,10 +22,10 @@ import {
   getScorchRadius,
   getScorchStrength,
   getWakeNearFade,
-} from '../data/balance.js?v=70';
-import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=70';
-import { PLAYER } from '../config.js?v=70';
-import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=70';
+} from '../data/balance.js?v=71';
+import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=71';
+import { PLAYER } from '../config.js?v=71';
+import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=71';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',

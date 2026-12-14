@@ -94,29 +94,29 @@ import {
   getPlayerFloorOffset,
   getScorchRadius,
   getScorchStrength,
-} from '../src/data/balance.js?v=70';
-import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=70';
-import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=70';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=70';
-import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=70';
-import { SparseSnowField } from '../src/snowField.js?v=70';
+} from '../src/data/balance.js?v=71';
+import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=71';
+import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=71';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=71';
+import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=71';
+import { SparseSnowField } from '../src/snowField.js?v=71';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=70';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=70';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=70';
-import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=70';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=70';
+} from '../src/entities/snowball.js?v=71';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=71';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=71';
+import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=71';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=71';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=70';
-import { GameSimulation } from '../src/game.js?v=70';
+} from '../src/ui/menu.js?v=71';
+import { GameSimulation } from '../src/game.js?v=71';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -153,10 +153,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=70 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=70 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=71 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=71 Consistency');
 {
-  assert(VERSION === '70', `config VERSION === '70' (actual=${VERSION})`);
+  assert(VERSION === '71', `config VERSION === '71' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -209,7 +209,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=7
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=70 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=71 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -1172,7 +1172,7 @@ section('13. v59 Hybrid Currency, Prereq Lock, Fossil Codex & 6-SFX Verification
 // ── 14. v65 화이트아웃 상한·카메라 하한·작은 폭발 하한·화석 도감 ──────────────
 section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Codex Safety');
 {
-  const bal = await import('../src/data/balance.js?v=70');
+  const bal = await import('../src/data/balance.js?v=71');
   const r = BALANCE.render;
 
   assert(bal.clampEmissiveIntensity(9.8) === r.emissiveMax && bal.clampEmissiveIntensity(1.9) === 1.9, '발광 세기 상한 클램프');
@@ -1529,6 +1529,51 @@ section('v70. Roll Weight, Sizzling Rim & Small Ball View');
   let forward = true;
   for (let r = 0.11; r < 1.2; r += 0.01) if (getBallHoldDistance(r + 0.01) <= getBallHoldDistance(r)) forward = false;
   assert(getSmallBallClearance(0.11) === 1 && getSmallBallClearance(0.2) === 1 && getSmallBallClearance(R_MIN) > 0.9 && getSmallBallClearance(1) === 0 && small.up > large.up && small.toCam < large.toCam && forward, '작은 구체: 손은 꼭대기 쪽을 짚고 공은 조금 더 앞에, 크기에 따라 매끄럽게 이어짐');
+}
+
+// ── v71: 강화소 구매 버튼은 누르는 동안 새로 만들어지지 않는다 ───────────────
+section('v71. Upgrade Shop Click');
+{
+  const { UpgradeShopUI } = await import('../src/ui/upgradeShop.js?v=71');
+  const makeEl = () => {
+    const on = {};
+    let html = '';
+    return {
+      on, writes: 0, style: {}, textContent: '',
+      get innerHTML() { return html; },
+      set innerHTML(v) { html = v; this.writes++; },
+      addEventListener(type, fn) { on[type] = fn; },
+      querySelectorAll: () => [],
+    };
+  };
+  const els = {};
+  const saved = { document: globalThis.document, window: globalThis.window };
+  const winOn = {};
+  globalThis.document = { getElementById: (id) => (els[id] ||= makeEl()), pointerLockElement: null };
+  globalThis.window = { addEventListener: (type, fn) => { winOn[type] = fn; } };
+  try {
+    const s = new GameSimulation();
+    s.state.resources.cash = 1000;
+    s.state.resources.fossils = 0;
+    const shop = new UpgradeShopUI(s);
+    shop.open();
+    const grid = els['shop-grid'];
+    const first = grid.writes;
+    for (let f = 0; f < 120; f++) { s.state.resources.cash += 0.01; shop.render(); }
+    assert(first === 1 && grid.writes === 1, '강화소를 열어 둔 120프레임 동안 카드 버튼이 그대로 유지됨');
+
+    const def = UPGRADE_DEFS.find((u) => u.tab === shop.activeTab && getUpgradeCurrency(u, 0) === 'fossils' && isUpgradePrereqMet(u, s.state.upgrades));
+    grid.on.pointerdown({});
+    s.state.resources.fossils = 500; // 누르는 사이 화석이 늘어 카드 내용이 바뀌는 경우
+    shop.render();
+    const during = grid.writes;
+    const btn = { disabled: false, dataset: { upgradeId: def.id } };
+    grid.on.click({ target: { closest: () => btn } });
+    assert(during === 1 && s.state.upgrades[def.id] === 1 && grid.writes === 2, `누르는 동안에는 카드 교체를 미루고, 클릭하면 구매 후 갱신 (${def.name})`);
+  } finally {
+    globalThis.document = saved.document;
+    globalThis.window = saved.window;
+  }
 }
 
 console.log(`\n========================================`);

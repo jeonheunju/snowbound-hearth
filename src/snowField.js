@@ -12,8 +12,8 @@ import {
   getInitialSnowDepthAt,
   getMeltResistanceAt,
   getWorldSize,
-} from './data/balance.js?v=70';
-import { WORLD } from './config.js?v=70';
+} from './data/balance.js?v=71';
+import { WORLD } from './config.js?v=71';
 
 const MELT_EPS = 1e-7;
 const BARE_INIT = 0.001;

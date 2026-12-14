@@ -36,7 +36,7 @@ import {
   getFossilRadarRadius,
   formatCash,
   R_MIN,
-} from '../data/balance.js?v=70';
+} from '../data/balance.js?v=71';
 
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
@@ -167,6 +167,12 @@ export class UpgradeShopUI {
     this.elFossilCount = document.getElementById('shop-fossil-count');
     this.btnClose = document.getElementById('shop-close-btn');
 
+    // v71: 매 프레임 render()가 불려도 내용이 같으면 DOM을 건드리지 않고, 누르는 동안에는 카드를 바꾸지 않는다.
+    // 버튼이 누름과 뗌 사이에 새로 만들어지면 브라우저가 클릭을 버린다.
+    this._pressing = false;
+    this._gridHtml = null;
+    this._codexHtml = null;
+
     this._renderTabs();
     this._bindEvents();
   }
@@ -189,7 +195,18 @@ export class UpgradeShopUI {
       this.activeTab = btn.dataset.tab;
       this.render();
     });
+    this.grid?.addEventListener('pointerdown', () => {
+      this._pressing = true;
+    });
+    const endPress = () => {
+      // click은 pointerup 바로 뒤에 오므로 그다음에 푼다
+      if (this._pressing) setTimeout(() => { this._pressing = false; }, 0);
+    };
+    window.addEventListener('pointerup', endPress);
+    window.addEventListener('pointercancel', endPress);
+    window.addEventListener('blur', endPress);
     this.grid?.addEventListener('click', (e) => {
+      this._pressing = false;
       const btn = e.target.closest('.shop-buy-btn');
       if (!btn || btn.disabled) return;
       const id = btn.dataset.upgradeId;
@@ -213,6 +230,7 @@ export class UpgradeShopUI {
   close() {
     if (!this.modal) return;
     this.isOpen = false;
+    this._pressing = false;
     this.modal.style.display = 'none';
   }
 
@@ -250,7 +268,7 @@ export class UpgradeShopUI {
     }
 
     const list = UPGRADE_DEFS.filter((u) => u.tab === this.activeTab);
-    this.grid.innerHTML = list
+    const gridHtml = list
       .map((u) => {
         const lvl = upgrades[u.id] || 0;
         const isMax = lvl >= u.maxLevel;
@@ -285,13 +303,21 @@ export class UpgradeShopUI {
         `;
       })
       .join('');
+    if (gridHtml !== this._gridHtml && !this._pressing) {
+      this._gridHtml = gridHtml;
+      this.grid.innerHTML = gridHtml;
+    }
 
     if (this.codexBar) {
       const { entries, speciesFound, totalFound } = summarizeFossilCodex(this.sim.state.fossilCodex);
       const badges = entries.map(({ tier: t, count: cnt }) => {
         return `<span class="codex-badge ${cnt > 0 ? 'is-found' : 'is-unknown'}" title="${cnt > 0 ? t.name : '미발견 화석'}">${cnt > 0 ? `🦴 ${t.name} ×${cnt}` : '🦴 ???'}</span>`;
       }).join('');
-      this.codexBar.innerHTML = `<div class="codex-summary">화석 도감 <b>${speciesFound}/${FOSSIL_TIERS.length}종 · 총 ${totalFound}점</b></div><div class="codex-list">${badges}</div>`;
+      const codexHtml = `<div class="codex-summary">화석 도감 <b>${speciesFound}/${FOSSIL_TIERS.length}종 · 총 ${totalFound}점</b></div><div class="codex-list">${badges}</div>`;
+      if (codexHtml !== this._codexHtml) {
+        this._codexHtml = codexHtml;
+        this.codexBar.innerHTML = codexHtml;
+      }
     }
   }
 }

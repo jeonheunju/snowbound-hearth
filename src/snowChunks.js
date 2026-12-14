@@ -11,8 +11,8 @@
  */
 
 import * as THREE from 'three';
-import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=70';
-import { getGroundElevation } from './config.js?v=70';
+import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=71';
+import { getGroundElevation } from './config.js?v=71';
 
 const glsl = (v) => Number(v).toFixed(4);
 

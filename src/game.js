@@ -66,23 +66,23 @@ import {
   getRollPushSpeedFactor,
   getRollStrain,
   formatCash,
-} from './data/balance.js?v=70';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=70';
-import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=70';
-import { SparseSnowField } from './snowField.js?v=70';
-import { PlayerController, createPlayerState } from './core/player.js?v=70';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=70';
+} from './data/balance.js?v=71';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=71';
+import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=71';
+import { SparseSnowField } from './snowField.js?v=71';
+import { PlayerController, createPlayerState } from './core/player.js?v=71';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=71';
 import {
   SnowballPool,
   SnowballView,
   ShatterFragment,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=70';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=70';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=70';
-import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=70';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=70';
+} from './entities/snowball.js?v=71';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=71';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=71';
+import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=71';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=71';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 
@@ -1861,15 +1861,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=70'),
-    import('./snowChunks.js?v=70'),
-    import('./entities/environment.js?v=70'),
-    import('./entities/viewmodel.js?v=70'),
-    import('./entities/thawFoliage.js?v=70'),
-    import('./ui/topHud.js?v=70'),
-    import('./ui/upgradeShop.js?v=70'),
-    import('./ui/menu.js?v=70'),
-    import('./audio/sfx.js?v=70'),
+    import('./core/renderer.js?v=71'),
+    import('./snowChunks.js?v=71'),
+    import('./entities/environment.js?v=71'),
+    import('./entities/viewmodel.js?v=71'),
+    import('./entities/thawFoliage.js?v=71'),
+    import('./ui/topHud.js?v=71'),
+    import('./ui/upgradeShop.js?v=71'),
+    import('./ui/menu.js?v=71'),
+    import('./audio/sfx.js?v=71'),
   ]);
 
   const sim = new GameSimulation();

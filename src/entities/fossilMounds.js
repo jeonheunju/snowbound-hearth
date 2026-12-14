@@ -14,9 +14,9 @@ import {
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
   getZoneAtPosition,
-} from '../data/balance.js?v=70';
-import { WORLD, getGroundElevation } from '../config.js?v=70';
-import { findBlockingLandmark } from '../data/worldColliders.js?v=70';
+} from '../data/balance.js?v=71';
+import { WORLD, getGroundElevation } from '../config.js?v=71';
+import { findBlockingLandmark } from '../data/worldColliders.js?v=71';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
