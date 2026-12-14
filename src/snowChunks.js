@@ -12,8 +12,9 @@
  */
 
 import * as THREE from 'three';
-import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset, getThawBlendBand } from './data/balance.js?v=76';
-import { getGroundElevation } from './config.js?v=76';
+import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset, getThawBlendBand } from './data/balance.js?v=77';
+import { getGroundElevation } from './config.js?v=77';
+import { loadTiledTexture } from './art/textureLibrary.js?v=77';
 
 const glsl = (v) => Number(v).toFixed(4);
 const glslVec3 = (c) => `vec3(${c.map(glsl).join(', ')})`;
@@ -47,8 +48,15 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
     uSizzleTime: { value: 0 },
   };
 
+  // v77: 노출된 흙 그림. 다 읽기 전에는 1x1 텍스처와 섞는 비율 0으로 원래 흙 색만 보인다
+  mat.userData.soil = { uSoilMap: { value: blank }, uSoilMix: { value: 0 } };
+  loadTiledTexture(threeLib, 'thawed_soil', (tex) => {
+    mat.userData.soil.uSoilMap.value = tex;
+    mat.userData.soil.uSoilMix.value = 1;
+  });
+
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, mat.userData.scorch);
+    Object.assign(shader.uniforms, mat.userData.scorch, mat.userData.soil);
     shader.uniforms.uSunDir = { value: new threeLib.Vector3(24, 25, 20).normalize() };
 
     shader.vertexShader = shader.vertexShader
@@ -80,6 +88,8 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         #include <common>
         uniform vec3 uSunDir;
         uniform sampler2D uScorchMap;
+        uniform sampler2D uSoilMap;
+        uniform float uSoilMix;
         uniform vec3 uScorchWindow;
         uniform float uSizzleTime;
         varying float vMelt;
@@ -194,6 +204,15 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         vec3 colMoss = mix(vec3(0.11, 0.19, 0.065), vec3(0.22, 0.33, 0.115), nFine * 0.65 + nMicro * 0.35);
         vec3 colThawed = mix(colWarmSoil, colMoss, mossPatch * 0.82);
 
+        // v77) 흙 그림: 크기와 방향이 다른 두 겹을 섞어 반복 무늬를 숨긴다
+        vec2 soilUv = wp * ${glsl(BALANCE.thawShader.soilMap.tilesPerM)};
+        vec3 soilA = texture2D(uSoilMap, soilUv).rgb;
+        vec3 soilB = texture2D(uSoilMap, mat2(0.62, 0.48, -0.48, 0.62) * soilUv + vec2(0.37, 0.71)).rgb;
+        vec3 soilTex = mix(soilA, soilB, smoothstep(0.38, 0.62, nMoss));
+        vec3 soilCol = soilTex * ${glsl(BALANCE.thawShader.soilMap.gain)};
+        colWetSoil = mix(colWetSoil, soilCol * 0.78, uSoilMix * ${glsl(BALANCE.thawShader.soilMap.wetMix)});
+        colThawed = mix(colThawed, soilCol, uSoilMix * ${glsl(BALANCE.thawShader.soilMap.warmMix)});
+
         // 4단계 매끄러운 연속 블렌딩
         vec3 terrainCol = colSnow;
         terrainCol = mix(terrainCol, colSlush, ${glslBand('slush')});
@@ -285,7 +304,8 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         /* glsl */ `
         #include <normal_fragment_maps>
         // 절차적 미세 요철(눈 언덕 리플 / 회화적 흙·이끼 질감)을 프래그먼트 노멀에 부드럽게 주입
-        float soilRelief = stFbm(wp * 1.35) * 0.62 + nMicro * 0.28 + pebbleMask * 0.14 * (1.0 - mossPatch);
+        float soilRelief = stFbm(wp * 1.35) * 0.62 + nMicro * 0.28 + pebbleMask * 0.14 * (1.0 - mossPatch)
+          + dot(soilTex, vec3(0.3333)) * uSoilMix * ${glsl(BALANCE.thawShader.soilMap.relief)};
         float hBump = mix(
           stFbm(wp * 0.42) * 0.55 + nFine * 0.18,
           soilRelief,

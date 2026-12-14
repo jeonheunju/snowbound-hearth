@@ -111,6 +111,16 @@ npm start                  # http://localhost:4173
 - 1구역 흙무덤(`spawnCountZ1` 54)은 기계 6종과 핵심 강화 값에 맞춘 수다. 설계도 값이나 보상을 바꾸면 밸런스 시뮬의 "다 캐지 않아도 완주" 항목을 본다.
 - 밸런스 시뮬의 기준은 Ch.1 완주(1구역 8,000 m² + 기계 6종 + 기계별 핵심 강화 1단계)다. 평균 14.7분(구역 목표 13.9분), 캐주얼 15.4분. 첫 망치 2.2분, 첫 말뚝 3.8분. 사람의 손놀림 가정은 시뮬 파일 위쪽 상수에 모여 있다. 250,000 m²는 Ch.1 장비로 30분 안에 닿지 않는다.
 
+### 그림 에셋 연결 (v77)
+
+- 원본 PNG는 `assets/{textures,decals,icons,story,keyart}/*.png`에 있고 git에는 올리지 않는다(약 125 MB, 이 PC에만 있음). 게임은 `python scripts/process-assets.py`(PIL·numpy)가 만든 같은 이름의 `.webp`만 읽는다. 원본을 바꾸면 이 스크립트를 다시 돌린다.
+- `src/art/textureLibrary.js`가 그림 텍스처를 읽고 캐시한다(브라우저 전용). 재질은 처음부터 같은 텍스처 객체를 들고 있고 다 읽힌 뒤 속 그림만 바뀐다. `DataTexture`는 이렇게 바꿔 끼울 수 없다(검게 나온다).
+- 주철·벽돌 재질의 `userData.tileM`은 그림 한 장이 덮는 실제 크기(m)다. `PartBatch`의 `box`·`cyl`이 이 값으로 부품 크기에 맞는 UV를 만든다. 구리는 황동 그림에 색만 입힌다.
+- 노출된 흙은 `snowChunks.js`가 `thawed_soil`을 두 겹(크기·방향이 다름)으로 섞는다. 수치는 `BALANCE.thawShader.soilMap`. 눈 구간은 건드리지 않는다.
+- 아이콘은 `src/ui/icons.js`의 `ICON_IMAGES`(18장), `UPGRADE_ICON_IMAGE`(정비대 강화 → 장비 그림), `iconHtml`. 기계와 동결 부품은 id가 곧 파일 이름이다. 그림이 없으면 기존 SVG가 나타난다. 기계 전용 강화 카드는 SVG를 쓴다.
+- 라디오 단말기 `[E]`는 기록 보관함 화면(`radioArchiveUi.js`)을 연다. 하단 자막 바(`radioLog.js`)는 기록이 풀릴 때만 뜬다.
+- 시작 화면은 `titleScreen.js`. 열려 있는 동안 시뮬레이션과 3D 그리기를 쉬고, 시작하면 요소를 지운다.
+
 ## 폴더 구조
 
 ```
@@ -127,11 +137,12 @@ src/
                        ch1Machines(소형 기계 시뮬), ch1MachineViews(모델·연출)
   systems/buildMode.js
   ui/                  topHud, stationPanel(공통), playerStationUi, machineStationUi, icons,
-                       menu, radioLog, frameImage
-  audio/sfx.js         art/steampunkMaterials.js, magmaRock.js, partBatch.js
+                       menu, titleScreen, radioLog(자막), radioArchiveUi(기록 보관함), frameImage
+  audio/sfx.js         art/steampunkMaterials.js, textureLibrary.js, magmaRock.js, partBatch.js
 test/                  qa.mjs, balance-sim.mjs
-scripts/               dev-server.mjs, deploy-vercel.sh, pre-push-hook.sh, install-deploy-hook.sh
-assets/                models/hearth_stage2.glb, ui/ui_top_center_hud.png
+scripts/               dev-server.mjs, process-assets.py(그림 변환), deploy-vercel.sh, pre-push-hook.sh, install-deploy-hook.sh
+assets/                models/hearth_stage2.glb, ui/ui_top_center_hud.png,
+                       textures/, decals/, icons/, story/, keyart/ (.webp)
 ```
 
 ## Git · 배포

@@ -94,6 +94,8 @@ export const BALANCE = Object.freeze({
     warmLight: [0.270, 0.184, 0.096],
     dryGrass: [0.165, 0.178, 0.066],
     dryGrassMix: 0.62,
+    // v77: 노출된 흙에 섞는 그림(thawed_soil). 그림 평균 밝기가 위 흙 색과 맞도록 gain을 곱한다
+    soilMap: { tilesPerM: 0.22, gain: 1.15, wetMix: 0.8, warmMix: 0.68, relief: 0.4 },
   },
 
   // v69: 열기 구체(Thermal Core Boulder) 겉모습 — 검갈색 현무암 껍질 + 용암 균열 + 젖은 슬러시 얼음 막

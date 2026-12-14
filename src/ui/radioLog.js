@@ -1,10 +1,11 @@
 /**
  * 라디오 블랙박스 자막 바: 화면 하단 중앙에 2~3줄이 떴다가 사라진다.
+ * 다시 듣기와 현장 사진은 단말기 화면(radioArchiveUi.js)이 맡는다.
  * 조작을 막지 않으며, 여러 기록이 겹치면 차례로 보여 준다. 시간은 게임 루프가 흘려보낸다 (일시정지 중에는 멈춘다).
  */
 
-import { BALANCE } from '../data/balance.js?v=76';
-import { BLACKBOX_LOGS, getBlackboxLog } from '../data/blackboxLogs.js?v=76';
+import { BALANCE } from '../data/balance.js?v=77';
+import { BLACKBOX_LOGS, getBlackboxLog } from '../data/blackboxLogs.js?v=77';
 
 export class RadioLogUI {
   /** onSpeak(sec): 자막이 새로 뜰 때 (치직거리는 소리와 램프) */
@@ -20,10 +21,6 @@ export class RadioLogUI {
   handleEvent(ev) {
     if (ev.type === 'blackbox_unlocked') {
       this.queue.push(this._logEntry(ev.id));
-    } else if (ev.type === 'radio_read') {
-      this._show(ev.kind === 'log'
-        ? this._logEntry(ev.id)
-        : { title: `다음 단서 · 기록 ${ev.foundCount}/${ev.totalCount}`, lines: [ev.text, ev.direction].filter(Boolean) });
     } else if (ev.type === 'game_reset') {
       this.queue.length = 0;
       this._hide();

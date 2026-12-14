@@ -10,7 +10,7 @@
  * - 업그레이드/보물 해동/마일스톤 따뜻한 화음 팡파르
  */
 
-import { BALANCE, getRollSoundMix } from '../data/balance.js?v=76';
+import { BALANCE, getRollSoundMix } from '../data/balance.js?v=77';
 
 const PENTATONIC_HZ = [
   523.25, // C5

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH — 열기 눈덩이 &amp; 열기 망치</title>
-  <link rel="stylesheet" href="./style.css?v=76" />
+  <link rel="stylesheet" href="./style.css?v=77" />
   <script type="importmap">
     {
       "imports": {
@@ -16,6 +16,17 @@
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
+
+  <!-- v77: 시작 화면 (게임을 시작하면 titleScreen.js가 통째로 지운다) -->
+  <section id="title-screen" class="title-screen" aria-label="시작 화면">
+    <h1>SNOWBOUND<br />HEARTH</h1>
+    <p class="title-tagline">눈에 묻힌 계곡을 불씨 하나로 녹인다</p>
+    <div class="title-actions">
+      <p id="title-status" class="title-status" role="status">불러오는 중…</p>
+      <button id="btn-continue" type="button" class="title-btn is-primary" hidden>이어하기</button>
+      <button id="btn-start" type="button" class="title-btn" hidden>시작하기</button>
+    </div>
+  </section>
 
   <!-- 화면 가장자리 따뜻한 열기 글로우 & 타격/폭발 열기 펄스 비네트 -->
   <div id="screen-heat-vignette" class="screen-heat-vignette" aria-hidden="true"></div>
@@ -107,13 +118,14 @@
 
   <!-- v73: 좌측 하단 휴대 상태 (융해수 탱크 · 얼음 덩어리 · 해동로) -->
   <aside id="carry-hud" class="carry-hud" aria-label="휴대 탱크와 짐">
-    <div id="furnace-chip" class="carry-chip furnace-chip" aria-live="polite"></div>
+    <div id="furnace-chip" class="carry-chip furnace-chip"><span class="chip-icon" aria-hidden="true"></span><span class="chip-text"></span></div>
     <div class="carry-row">
+      <span id="tank-icon" class="tank-icon" aria-hidden="true"></span>
       <div id="tank-gauge" class="tank-gauge" title="휴대 응축 탱크">
         <i id="tank-fill"></i>
         <span data-top="tankText">0.0 / 45 L</span>
       </div>
-      <div id="chunk-chip" class="carry-chip" title="들고 있는 동결 부품"><span data-top="chunkText">🧊 0 / 1</span></div>
+      <div id="chunk-chip" class="carry-chip" title="들고 있는 동결 부품"><span id="chunk-icons" class="chip-icon" aria-hidden="true"></span><span data-top="chunkText">0 / 1</span></div>
     </div>
   </aside>
 
@@ -175,6 +187,22 @@
     </div>
   </div>
 
+  <!-- v77: 라디오 블랙박스 단말기 (찾은 기록 다시 보기 + 현장 사진) -->
+  <div id="radio-archive-modal" class="shop-overlay" style="display: none;" role="dialog" aria-modal="true" aria-label="라디오 블랙박스">
+    <div class="shop-panel is-wide">
+      <div class="shop-header">
+        <div class="shop-title-group">
+          <h2>라디오 블랙박스</h2>
+        </div>
+        <button id="radio-archive-close" type="button" class="pause-btn">닫기 [Tab]</button>
+      </div>
+      <div class="machine-layout">
+        <div id="radio-archive-tabs" class="machine-list"></div>
+        <div id="radio-archive-body" class="archive-detail"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Phase 4: [ESC] 설정(감도·볼륨·파티클 품질) & 30초 자동저장/초기화 메뉴 -->
   <div id="pause-modal" class="pause-overlay" style="display: none;" role="dialog" aria-modal="true" aria-label="설정 및 일시정지">
     <div class="pause-panel">
@@ -224,6 +252,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/game.js?v=76"></script>
+  <script type="module" src="./src/game.js?v=77"></script>
 </body>
 </html>

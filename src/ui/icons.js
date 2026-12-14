@@ -1,4 +1,50 @@
-/** 강화 카드와 기계 핫바가 함께 쓰는 아이콘 (36×36 SVG) */
+/**
+ * 화면 아이콘
+ * - ICON_IMAGES: 그림 아이콘 18장 (기계 6 · 동결 부품 6 · 생존자 장비 6). 이름이 곧 파일 이름이다
+ * - UPGRADE_ICON_IMAGE: 생존자 정비대 강화 -> 장비 그림
+ * - ICON_SVG: 그림이 없는 강화의 아이콘이자, 그림을 못 읽었을 때의 대체 아이콘
+ */
+
+import { VERSION } from '../config.js?v=77';
+
+export const ICON_IMAGES = Object.freeze([
+  'heat_stake', 'hand_sled', 'clockwork_pinger', 'scrap_sweeper', 'spring_kicker', 'relay_valve',
+  'frozen_bolts', 'frozen_gear', 'frozen_pipe', 'frozen_valve', 'frozen_coil', 'frozen_core',
+  'thermal_hammer', 'meltwater_tank', 'excavation_shovel', 'thermal_gloves', 'heat_core', 'sprint_boots',
+]);
+
+export const UPGRADE_ICON_IMAGE = Object.freeze({
+  tankCapacity: 'meltwater_tank',
+  boilerEfficiency: 'meltwater_tank',
+  furnaceSpeed: 'meltwater_tank',
+  unlockThermalHammer: 'thermal_hammer',
+  hammerForce: 'thermal_hammer',
+  pressureBlast: 'thermal_hammer',
+  overchargeChain: 'thermal_hammer',
+  excavationTool: 'excavation_shovel',
+  handCarryLimit: 'thermal_gloves',
+  maxBallSize: 'thermal_gloves',
+  snowAbsorption: 'thermal_gloves',
+  coreHeat: 'heat_core',
+  maxActiveBalls: 'heat_core',
+  edgeMeltConduction: 'heat_core',
+  shatterSeeking: 'heat_core',
+  sprintBoots: 'sprint_boots',
+  skiDash: 'sprint_boots',
+});
+
+export const getIconPath = (name) => `assets/icons/${name}.webp`;
+
+/** 그림 아이콘. 그림을 못 읽으면 img가 사라지고 뒤의 대체 표시(fallback)가 나타난다 */
+export function iconHtml(name, fallback = ICON_SVG[name] || '') {
+  if (!ICON_IMAGES.includes(name)) return fallback;
+  return `<span class="art-icon"><img src="./${getIconPath(name)}?v=${VERSION}" alt="" draggable="false" onerror="this.remove()"><span>${fallback}</span></span>`;
+}
+
+/** 동결 부품 종류(FROZEN_TIERS id)별 아이콘 */
+export const tierIconHtml = (tierId) => iconHtml(tierId, '🧊');
+
+/** 36×36 SVG */
 export const ICON_SVG = Object.freeze({
   hammer_power: `<svg viewBox="0 0 36 36"><rect x="16" y="15" width="4" height="17" rx="1.5" fill="#8b5a34"/><rect x="7" y="6" width="22" height="10" rx="2.5" fill="#465260" stroke="#e5b44e" stroke-width="1.8"/><rect x="14" y="7" width="8" height="8" fill="#ff9824"/></svg>`,
   pressure_blast: `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="11" fill="none" stroke="#ff7a24" stroke-width="2.2" stroke-dasharray="4 3"/><polygon points="18,4 22,13 32,14 24,20 27,30 18,24 9,30 12,20 4,14 14,13" fill="#ffd25a" stroke="#b3380a" stroke-width="1.4"/></svg>`,

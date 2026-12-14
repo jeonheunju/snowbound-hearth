@@ -217,11 +217,17 @@ export class GameMenuUI {
       }
       this._resetArmed = false;
       if (this.btnReset) this.btnReset.textContent = '진행 초기화';
-      this.onboarding.reset();
-      this._renderOnboarding();
-      this.onReset?.();
+      this.resetProgress();
       this.close();
     });
+  }
+
+  /** 저장과 조작 힌트를 모두 처음 상태로 (일시정지 메뉴와 시작 화면이 함께 쓴다) */
+  resetProgress() {
+    this.onboarding.reset();
+    this.hammerUnlocked = false;
+    this._renderOnboarding();
+    this.onReset?.();
   }
 
   setSaveTimestamp(prefix = '자동 저장') {

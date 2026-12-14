@@ -6,10 +6,10 @@
  * - vent(): 배출할 때 굴뚝에서 하얀 증기 기둥이 솟고 압력계 바늘이 튄다.
  */
 
-import { BALANCE, getBoilerGaugeRatio } from '../data/balance.js?v=76';
-import { OUTPOST, PALETTE, WORLD, getGroundElevation } from '../config.js?v=76';
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=76';
-import { PartBatch } from '../art/partBatch.js?v=76';
+import { BALANCE, getBoilerGaugeRatio } from '../data/balance.js?v=77';
+import { OUTPOST, PALETTE, WORLD, getGroundElevation } from '../config.js?v=77';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=77';
+import { PartBatch } from '../art/partBatch.js?v=77';
 
 export function isNearHearth(x, z, range = BALANCE.hearth.summonRangeM) {
   return Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) <= range;
@@ -97,14 +97,12 @@ export class HearthView {
 
   _buildBoiler(THREE) {
     const m = getSteampunkMaterials(THREE);
-    const brick = m.stone.clone();
-    brick.color.setHex(0xb0583e);
     this.emberMat = new THREE.MeshStandardMaterial({ color: 0x2d140c, emissive: 0xff5a14, emissiveIntensity: 1.9, roughness: 0.8 });
     this.emberMat.userData.noShadow = true;
 
     const b = new PartBatch(THREE);
     // 벽돌 기단 · 주철 받침 · 구리 몸통 · 돔
-    b.cyl(brick, 1.28, 1.34, 0.34, [0, 0.17, 0], undefined, 20);
+    b.cyl(m.brick, 1.28, 1.34, 0.34, [0, 0.17, 0], undefined, 20);
     b.cyl(m.darkIron, 1.2, 1.26, 0.16, [0, 0.42, 0], undefined, 28);
     b.cyl(m.copper, 1.02, 1.06, 1.16, [0, 1.06, 0], undefined, 32);
     b.add(new THREE.SphereGeometry(1.02, 32, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), m.castIron, [0, 1.62, 0], undefined, [1, 0.4, 1]);

@@ -62,8 +62,8 @@ import {
   getUpgradeCostById,
   getUpgradeCurrency,
   isUpgradePrereqMet,
-} from '../data/balance.js?v=76';
-import { ICON_SVG } from './icons.js?v=76';
+} from '../data/balance.js?v=77';
+import { ICON_SVG, UPGRADE_ICON_IMAGE, iconHtml } from './icons.js?v=77';
 
 // v66: 밀기 힘 강화 표기 — 강화 0단계 밀기 힘 / 강화 0단계 최대치 공을 미는 속도를 기준으로 비교
 const topRollSpeedPct = (lvl) => Math.round(getRollTopSpeedFactor(lvl) * 100);
@@ -245,7 +245,7 @@ export function renderUpgradeCard(u, state) {
   return `
     <div class="shop-card ${isMax ? 'is-max' : ''} ${canBuy ? 'is-ready' : ''} ${prereqMet ? '' : 'is-locked'}">
       <div class="shop-card-top">
-        <div class="shop-icon-wrap">${ICON_SVG[u.icon]}</div>
+        <div class="shop-icon-wrap">${iconHtml(UPGRADE_ICON_IMAGE[u.id], ICON_SVG[u.icon])}</div>
         <div class="shop-card-meta">
           <div class="shop-card-name">${u.name}</div>
           <div class="shop-card-lvl">Lv ${lvl} / ${u.maxLevel}</div>
@@ -258,7 +258,7 @@ export function renderUpgradeCard(u, state) {
 
 /**
  * 하위 클래스는 stationId, activeTab, renderTabs(), renderBody(), onAction(button)을 채운다.
- * 화면 요소는 `${prefix}-modal / -tabs / -body / -steam / -scrap / -close` id로 찾는다.
+ * 화면 요소는 `${prefix}-modal / -tabs / -body / -steam / -scrap / -close` id로 찾는다 (자원 표시는 없어도 된다).
  */
 export class StationPanel {
   constructor(sim, prefix, stationId, onPurchased) {
@@ -331,8 +331,8 @@ export class StationPanel {
   render() {
     if (!this.isOpen) return;
     const { steamPower, scrap } = this.sim.state.resources;
-    this.elSteam.textContent = formatAmount(steamPower);
-    this.elScrap.textContent = formatAmount(scrap);
+    if (this.elSteam) this.elSteam.textContent = formatAmount(steamPower);
+    if (this.elScrap) this.elScrap.textContent = formatAmount(scrap);
     this._setHtml(this.tabBar, this.renderTabs());
     this._setHtml(this.body, this.renderBody());
   }

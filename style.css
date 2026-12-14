@@ -611,20 +611,64 @@ body {
 
 .carry-row {
   display: flex;
+  align-items: center;
   gap: 6px;
+}
+
+/* v77: 그림 아이콘. 그림을 못 읽으면 img가 지워지고 뒤의 대체 표시가 나타난다 */
+.art-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.art-icon img,
+.art-icon > span,
+.art-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.art-icon img {
+  object-fit: cover;
+  -webkit-user-drag: none;
+}
+
+.art-icon img + span {
+  display: none;
+}
+
+.tank-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+
+.chip-icon {
+  display: flex;
+  flex: none;
+  gap: 3px;
+}
+
+.chip-icon .art-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
 }
 
 .tank-gauge,
 .carry-chip {
   position: relative;
-  height: 30px;
+  height: 36px;
   border: 2px solid #b88944;
   border-radius: 7px;
   background: rgba(18, 21, 25, 0.88);
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
   font-size: 0.82rem;
   font-weight: 800;
-  line-height: 26px;
+  line-height: 32px;
   white-space: nowrap;
   text-shadow: 0 1px 3px #000;
 }
@@ -662,24 +706,28 @@ body {
 }
 
 .carry-chip {
-  padding: 0 10px;
-  opacity: 0.72;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px 0 3px;
+}
+
+.carry-chip:not(.has-chunk):not(.furnace-chip) .chip-icon {
+  filter: grayscale(1) brightness(0.6);
 }
 
 .carry-chip.has-chunk {
-  opacity: 1;
   border-color: #8fdcff;
 }
 
 .furnace-chip {
   display: none;
-  opacity: 1;
   border-color: #ff9a3c;
   color: #ffe0b0;
 }
 
 .furnace-chip.is-visible {
-  display: block;
+  display: flex;
 }
 
 .furnace-chip.is-done {
@@ -726,11 +774,14 @@ body.has-radio-log .bottom-gain-popup-layer {
 
 .rack-tip {
   position: fixed;
-  top: calc(50% + 96px);
+  top: calc(50% + 66px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 15;
   pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
   padding: 5px 14px;
   border: 1.5px solid #b88944;
   border-radius: 6px;
@@ -743,6 +794,19 @@ body.has-radio-log .bottom-gain-popup-layer {
   white-space: nowrap;
   opacity: 0;
   transition: opacity 0.16s ease;
+}
+
+.rack-tip > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 30px;
+}
+
+.rack-tip .art-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
 }
 
 .rack-tip.is-visible {
@@ -1011,7 +1075,7 @@ body.has-radio-log .bottom-gain-popup-layer {
 /* 하단 중앙 소형 기계 6칸 핫바 & 배치 모드 스트립 */
 .build-mode-strip {
   position: fixed;
-  bottom: 92px;
+  bottom: 98px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 16;
@@ -1074,13 +1138,10 @@ body.has-radio-log .bottom-gain-popup-layer {
 
 .hotbar-slot {
   position: relative;
-  width: 54px;
-  height: 54px;
-  padding: 3px 3px 2px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
+  width: 62px;
+  height: 62px;
+  padding: 0;
+  overflow: hidden;
   border-radius: 6px;
   border: 1.5px solid #6b5230;
   background: linear-gradient(180deg, #2b2e33 0%, #191b1f 100%);
@@ -1096,9 +1157,8 @@ body.has-radio-log .bottom-gain-popup-layer {
 }
 
 .hotbar-slot.is-selected {
-  border-color: #62e89d;
-  background: linear-gradient(180deg, #24372d, #15211b);
-  box-shadow: 0 0 12px rgba(74, 222, 138, 0.48), inset 0 0 0 1px rgba(130, 255, 185, 0.32);
+  border-color: #ffb547;
+  box-shadow: 0 0 0 1px #ffb547, 0 0 16px rgba(255, 146, 40, 0.8);
   transform: translateY(-2px);
 }
 
@@ -1108,6 +1168,7 @@ body.has-radio-log .bottom-gain-popup-layer {
 
 .slot-key {
   position: absolute;
+  z-index: 1;
   top: 2px;
   left: 2px;
   padding: 0 4px;
@@ -1121,22 +1182,23 @@ body.has-radio-log .bottom-gain-popup-layer {
 }
 
 .slot-icon {
-  width: 28px;
-  height: 28px;
-  margin-top: 4px;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+  position: absolute;
+  inset: 0;
 }
 
 .slot-icon svg {
-  display: block;
-  width: 100%;
-  height: 100%;
+  padding: 12px 12px 16px;
 }
 
 .slot-count {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 3px 0;
+  background: rgba(16, 17, 20, 0.86);
   font-size: 0.64rem;
   font-weight: 900;
   line-height: 1;
+  text-align: center;
   color: #fff5df;
   white-space: nowrap;
 }
@@ -1158,22 +1220,21 @@ body.has-radio-log .bottom-gain-popup-layer {
   font-size: 1.15rem;
 }
 
-.hotbar-slot.is-locked {
-  opacity: 0.56;
+.hotbar-slot.is-locked .slot-icon {
+  filter: grayscale(1) brightness(0.45);
 }
 
-.hotbar-slot.is-locked .slot-icon,
 .hotbar-slot.is-locked .slot-count {
-  filter: grayscale(0.75);
-  opacity: 0.72;
+  color: #b9ab97;
 }
 
 .slot-lock-icon {
   position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 13px;
-  height: 13px;
+  z-index: 1;
+  top: 12px;
+  left: calc(50% - 13px);
+  width: 26px;
+  height: 26px;
   pointer-events: none;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
 }
@@ -1299,7 +1360,7 @@ body.has-radio-log .bottom-gain-popup-layer {
 
 .machine-layout {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 236px minmax(0, 1fr);
   gap: 14px;
 }
 
@@ -1313,8 +1374,8 @@ body.has-radio-log .bottom-gain-popup-layer {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px 10px;
+  gap: 10px;
+  padding: 5px 10px 5px 6px;
   border-radius: 8px;
   border: 1.5px solid #4d4137;
   background: #1d1a18;
@@ -1346,8 +1407,8 @@ body.has-radio-log .bottom-gain-popup-layer {
 
 .machine-item i {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 52px;
+  height: 52px;
 }
 
 .machine-item b,
@@ -1384,13 +1445,8 @@ body.has-radio-log .bottom-gain-popup-layer {
 }
 
 .machine-overview .shop-icon-wrap {
-  width: 62px;
-  height: 62px;
-}
-
-.machine-overview .shop-icon-wrap svg {
-  width: 50px;
-  height: 50px;
+  width: 108px;
+  height: 108px;
 }
 
 .machine-overview .shop-buy-btn {
@@ -1553,9 +1609,14 @@ body.has-radio-log .bottom-gain-popup-layer {
   gap: 11px;
 }
 
+.shop-icon-wrap:has(img) {
+  border: 0;
+  background: none;
+}
+
 .shop-icon-wrap {
-  width: 44px;
-  height: 44px;
+  width: 52px;
+  height: 52px;
   flex: none;
   display: flex;
   align-items: center;
@@ -1813,4 +1874,196 @@ body.has-radio-log .bottom-gain-popup-layer {
   font-size: 0.74rem;
   color: #d6a47a;
   background: rgba(38, 28, 22, 0.9);
+}
+
+/* v77: 라디오 블랙박스 단말기 */
+.archive-item {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1.5px solid #4d4137;
+  background: #1d1a18;
+  color: #e6d7c2;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.archive-item:hover:not(:disabled) {
+  border-color: #a87f47;
+}
+
+.archive-item.is-active {
+  border-color: #ffc55c;
+  background: linear-gradient(180deg, #3c2f20, #241c13);
+}
+
+.archive-item:disabled {
+  color: #8d8172;
+  cursor: default;
+}
+
+.archive-item b,
+.archive-item small {
+  display: block;
+}
+
+.archive-item b {
+  font-size: 0.88rem;
+}
+
+.archive-item small {
+  margin-top: 1px;
+  font-size: 0.74rem;
+  color: #b9a68c;
+}
+
+.archive-item:disabled small {
+  color: #8d8172;
+}
+
+.archive-detail {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 26px;
+  min-height: 420px;
+  padding: 24px 26px;
+  border: 1.5px solid #4d4137;
+  border-radius: 9px;
+  background: #191512;
+}
+
+/* 낡은 인화지: 살짝 기울고 위 두 귀퉁이가 황동 핀으로 꽂혀 있다 */
+.archive-photo {
+  position: relative;
+  align-self: center;
+  width: min(430px, 92%, 62vh);
+  margin: 0;
+  padding: 11px 11px 34px;
+  background: linear-gradient(160deg, #efe3c8, #cdb88f);
+  box-shadow: inset 0 0 26px rgba(98, 64, 22, 0.45), 0 10px 24px rgba(0, 0, 0, 0.6);
+  transform: rotate(-1.8deg);
+}
+
+.archive-photo img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px rgba(60, 38, 12, 0.5);
+}
+
+.archive-photo::before,
+.archive-photo::after {
+  content: '';
+  position: absolute;
+  top: -5px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffe7ad, #c08a35 52%, #5d3c10);
+  box-shadow: 0 3px 5px rgba(0, 0, 0, 0.55);
+}
+
+.archive-photo::before { left: 12px; }
+.archive-photo::after { right: 12px; }
+
+.archive-text h3 {
+  margin: 0 0 7px;
+  font-size: 1.12rem;
+  color: #fff2d6;
+}
+
+.archive-text p {
+  margin: 0;
+  max-width: 34em;
+  color: #e6dac6;
+  line-height: 1.65;
+  word-break: keep-all;
+}
+
+.archive-text .archive-direction {
+  margin-top: 6px;
+  color: #ffd57e;
+  font-weight: 800;
+}
+
+/* v77: 시작 화면 */
+.title-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: clamp(28px, 7vh, 84px) clamp(28px, 4.5vw, 92px);
+  background:
+    radial-gradient(ellipse 62% 105% at 0% 22%, rgba(9, 13, 21, 0.86) 0%, rgba(9, 13, 21, 0.5) 46%, transparent 100%),
+    url('./assets/keyart/key_art_main.webp?v=77') center / cover no-repeat,
+    #1c2531;
+}
+
+.title-screen h1 {
+  margin: 0;
+  font-family: Rockwell, 'Roboto Slab', 'Bookman Old Style', Georgia, serif;
+  font-size: clamp(2.3rem, min(5.2vw, 9.6vh), 5.8rem);
+  font-weight: 800;
+  line-height: 0.96;
+  color: #ffe3ad;
+  text-shadow: 0 3px 0 #5b3711, 0 8px 26px rgba(0, 0, 0, 0.75);
+}
+
+.title-tagline {
+  margin: clamp(10px, 2vh, 20px) 0 clamp(18px, 4vh, 42px);
+  font-size: clamp(0.95rem, 1.35vw, 1.3rem);
+  font-weight: 600;
+  color: #f1e6d4;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+}
+
+.title-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 11px;
+  min-width: clamp(190px, 17vw, 290px);
+}
+
+.title-status {
+  margin: 0;
+  color: #f1e6d4;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+}
+
+.title-btn {
+  padding: 13px 22px;
+  border: 2px solid #8f6b36;
+  border-radius: 8px;
+  background: rgba(22, 20, 19, 0.88);
+  color: #f3e4c8;
+  font: inherit;
+  font-size: 1.06rem;
+  font-weight: 800;
+  text-align: center;
+  cursor: pointer;
+}
+
+.title-btn.is-primary {
+  border-color: #6a4312;
+  background: linear-gradient(180deg, #ffc566, #cf8a33);
+  color: #251503;
+}
+
+.title-btn:hover {
+  filter: brightness(1.12);
+}
+
+.title-btn:focus-visible {
+  outline: 3px solid #fff0cb;
+  outline-offset: 3px;
+}
+
+.title-btn[hidden],
+.title-status[hidden] {
+  display: none;
 }

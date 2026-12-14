@@ -87,8 +87,8 @@ import {
   getRelayPressureMult,
   getRelayWarmLineSpeedMult,
   getScrapRequiredHits,
-} from '../src/data/balance.js?v=76';
-import { SCRAP_LAYOUT } from '../src/entities/scrapMounds.js?v=76';
+} from '../src/data/balance.js?v=77';
+import { SCRAP_LAYOUT } from '../src/entities/scrapMounds.js?v=77';
 
 // 지열 간헐천 5 + Thermal Roll-Bot 3 중 1·2구역 앞부분의 자연 해동 임계 해빙 면적
 const TREASURE_DISCOVERY_SCHEDULE = [

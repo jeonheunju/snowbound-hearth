@@ -104,26 +104,26 @@ import {
   getEmberWaitingCap,
   getRollPushSpeedFactor,
   getRollStrain,
-} from './data/balance.js?v=76';
-import { OUTPOST, PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=76';
-import { findBlockingLandmark, isOnOutpostFloor, resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=76';
-import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS, getBlackboxLog, getCompassLabel, getNextBlackboxLog } from './data/blackboxLogs.js?v=76';
-import { SparseSnowField } from './snowField.js?v=76';
-import { PlayerController, createPlayerState } from './core/player.js?v=76';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=76';
+} from './data/balance.js?v=77';
+import { OUTPOST, PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=77';
+import { findBlockingLandmark, isOnOutpostFloor, resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=77';
+import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS, getBlackboxLog, getCompassLabel, getNextBlackboxLog } from './data/blackboxLogs.js?v=77';
+import { SparseSnowField } from './snowField.js?v=77';
+import { PlayerController, createPlayerState } from './core/player.js?v=77';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=77';
 import {
   SnowballPool,
   SnowballView,
   ShatterFragment,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=76';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=76';
-import { Ch1MachineManager } from './entities/ch1Machines.js?v=76';
-import { Ch1MachineView } from './entities/ch1MachineViews.js?v=76';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=76';
-import { ScrapMoundManager, ScrapMoundView, DroppedChunkView, MOUND_STATES } from './entities/scrapMounds.js?v=76';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=76';
+} from './entities/snowball.js?v=77';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=77';
+import { Ch1MachineManager } from './entities/ch1Machines.js?v=77';
+import { Ch1MachineView } from './entities/ch1MachineViews.js?v=77';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=77';
+import { ScrapMoundManager, ScrapMoundView, DroppedChunkView, MOUND_STATES } from './entities/scrapMounds.js?v=77';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=77';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 const SAVE_VERSION = 5; // v73: 융해수·증기 동력·고철 체계
@@ -165,7 +165,7 @@ const readSavedChunks = (list) => (Array.isArray(list) ? list.map(readSavedChunk
 
 export function createInitialState() {
   return {
-    version: '4.0.0-v76',
+    version: '4.0.0-v77',
     elapsedSec: 0,
     player: createPlayerState(),
     resources: {
@@ -527,7 +527,6 @@ export class GameSimulation {
     if (station.action === 'drain') return { action: 'drain_tank', ...this.drainTankToBoiler() };
     if (station.action === 'thaw') return { action: 'load_furnace', ...this.loadFurnace() };
     if (station.action === 'busy') return { action: 'furnace_busy', ...this.loadFurnace() };
-    if (station.id === 'radio') return { action: 'read_radio', ...this.readRadio() };
     this.events.push({ type: 'station_opened', station: station.id });
     return { action: 'open_station', station: station.id };
   }
@@ -556,9 +555,6 @@ export class GameSimulation {
       this.state.blackboxLogs.push(id);
       this.events.push({ type: 'blackbox_unlocked', id });
     }
-    // 단말기에서 멀어지면 다음에는 다시 단서부터 들려준다
-    const p = this.state.player;
-    if (this._radioCursor && getStationApproach(OUTPOST.radio, p.x, p.z).distM > getStationRangeM(OUTPOST.radio) * 2) this._radioCursor = 0;
   }
 
   /** 다음에 찾을 기록의 짧은 안내. 위치가 있으면 단말기에서 본 방향과 거리를 붙인다 */
@@ -569,18 +565,6 @@ export class GameSimulation {
     if (!target) return { text: next.clue, direction: null };
     const a = getStationApproach(target, OUTPOST.radio.x, OUTPOST.radio.z);
     return { text: next.clue, direction: `${getCompassLabel(a.dirX, a.dirZ)} ${Math.round(a.distM)} m` };
-  }
-
-  /** 단말기 [E]: 다음 단서 -> 찾은 기록 1, 2, 3 ... -> 다시 단서 순서로 하나씩 들려준다 */
-  readRadio() {
-    const found = BLACKBOX_LOG_IDS.filter((id) => this.state.blackboxLogs.includes(id));
-    const cursor = (this._radioCursor || 0) % (found.length + 1);
-    this._radioCursor = cursor + 1;
-    const entry = cursor === 0
-      ? { kind: 'clue', ...this.getBlackboxClue() }
-      : { kind: 'log', id: found[cursor - 1] };
-    this.events.push({ type: 'radio_read', ...entry, index: cursor, foundCount: found.length, totalCount: BLACKBOX_LOGS.length });
-    return entry;
   }
 
   /** 업그레이드 구매 (화면에서는 purchaseAtStation으로만 부른다. 원본 수식 getUpgradeCostById + getUpgradeCurrency + 선행 조건 검사) */
@@ -2555,7 +2539,6 @@ export class GameSimulation {
       this._resetTankNotice();
       this.state.stats.excavatedMounds = this.scrapMounds.getExcavatedCount();
       this._syncSnowStats();
-      this._radioCursor = 0;
       // 블랙박스가 없던 세이브: 이미 지나온 일의 기록은 자막 없이 채워 둔다
       if (!Array.isArray(parsed.state.blackboxLogs)) this.state.blackboxLogs = this._getReadyBlackboxIds();
       return true;
@@ -2574,7 +2557,6 @@ export class GameSimulation {
     this._resetEmbers();
     this._resetTankNotice();
     this.shatterFragments.length = 0;
-    this._radioCursor = 0;
     this.contraptions.clear();
     this.machines.clear();
     this.treasures.reset();
@@ -2604,26 +2586,30 @@ export async function bootGame(canvas) {
     { MachineStationUI },
     { GameMenuUI },
     { RadioLogUI },
+    { RadioArchiveUI },
+    { TitleScreen },
     { OutpostView },
     { sfx },
   ] = await Promise.all([
     import('three'),
-    import('./core/renderer.js?v=76'),
-    import('./snowChunks.js?v=76'),
-    import('./entities/environment.js?v=76'),
-    import('./entities/viewmodel.js?v=76'),
-    import('./entities/thawFoliage.js?v=76'),
-    import('./ui/topHud.js?v=76'),
-    import('./ui/playerStationUi.js?v=76'),
-    import('./ui/machineStationUi.js?v=76'),
-    import('./ui/menu.js?v=76'),
-    import('./ui/radioLog.js?v=76'),
-    import('./entities/baseStations.js?v=76'),
-    import('./audio/sfx.js?v=76'),
+    import('./core/renderer.js?v=77'),
+    import('./snowChunks.js?v=77'),
+    import('./entities/environment.js?v=77'),
+    import('./entities/viewmodel.js?v=77'),
+    import('./entities/thawFoliage.js?v=77'),
+    import('./ui/topHud.js?v=77'),
+    import('./ui/playerStationUi.js?v=77'),
+    import('./ui/machineStationUi.js?v=77'),
+    import('./ui/menu.js?v=77'),
+    import('./ui/radioLog.js?v=77'),
+    import('./ui/radioArchiveUi.js?v=77'),
+    import('./ui/titleScreen.js?v=77'),
+    import('./entities/baseStations.js?v=77'),
+    import('./audio/sfx.js?v=77'),
   ]);
 
   const sim = new GameSimulation();
-  sim.loadFromStorage();
+  const hasSave = sim.loadFromStorage() && sim.state.elapsedSec > 0;
 
   // c2b325c 원작 황혼-겨울 분위기 복원 렌더러 + IBL + 제어된 Bloom + GLSL 스카이돔
   const gfx = createSteampunkRenderer(THREE, canvas);
@@ -2664,7 +2650,7 @@ export async function bootGame(canvas) {
     menu.setHammerUnlocked(unlocked);
     hud.update(sim, 1 / 60);
   };
-  const stationUis = { survivor: new PlayerStationUI(sim, onPurchased), workshop: new MachineStationUI(sim, onPurchased) };
+  const stationUis = { survivor: new PlayerStationUI(sim, onPurchased), workshop: new MachineStationUI(sim, onPurchased), radio: new RadioArchiveUI(sim) };
   const getOpenStation = () => Object.values(stationUis).find((ui) => ui.isOpen) || null;
   const closeStation = () => {
     getOpenStation()?.close();
@@ -2758,6 +2744,16 @@ export async function bootGame(canvas) {
     },
   });
 
+  // v77: 시작 화면. 열려 있는 동안 시뮬레이션과 3D 그리기를 모두 쉰다
+  const title = new TitleScreen({
+    hasSave,
+    onStart: () => {
+      sfx.unlock();
+      inputApi.requestLock();
+    },
+    onNewGame: () => menu.resetProgress(),
+  });
+
   function setPaused(next) {
     paused = Boolean(next);
     if (paused) {
@@ -2771,11 +2767,13 @@ export async function bootGame(canvas) {
   }
 
   inputApi = sim.playerCtrl.bindBrowserInput(canvas, {
-    isPaused: () => paused,
+    isPaused: () => paused || title.isOpen,
     isShopOpen: () => Boolean(getOpenStation()),
     isBuildMode: () => sim.buildMode.active,
     onUserGesture: () => sfx.unlock(),
-    onTogglePause: () => setPaused(!paused),
+    onTogglePause: () => {
+      if (!title.isOpen) setPaused(!paused);
+    },
     onTab: () => {
       if (getOpenStation()) closeStation();
       else hud.showFieldSummary(sim);
@@ -3010,7 +3008,12 @@ export async function bootGame(canvas) {
       }
     } else if (ev.type === 'station_opened') {
       stationUis[ev.station].open();
-      menu.completeOnboarding('shop');
+      if (ev.station === 'radio') {
+        sfx.playRadioStatic();
+        outpostView.blinkRadio(BALANCE.blackbox.showSec);
+      } else {
+        menu.completeOnboarding('shop');
+      }
     } else if (ev.type === 'machine_crafted') {
       sfx.playBuildAssemble();
       machineView.startAssembly(ev.machineType);
@@ -3518,7 +3521,9 @@ export async function bootGame(canvas) {
     lastNow = now;
     if (dt > 0.0005) fpsSmooth = fpsSmooth * 0.9 + Math.min(240, 1 / dt) * 0.1;
 
-    if (!paused) {
+    if (title.isOpen) {
+      // 시작 화면이 가리고 있으므로 아무것도 그리지 않는다
+    } else if (!paused) {
       if (!getOpenStation()) {
         sim.playerCtrl.pollHoldInput(performance.now(), paused, {
           onGrabHold: () => sim.tryGrabSnowball('hold'),
@@ -3565,6 +3570,7 @@ export async function bootGame(canvas) {
     hud,
     stationUis,
     menu,
+    title,
     sfx,
     snowChunks,
     valleyEnv,
@@ -3592,6 +3598,8 @@ export async function bootGame(canvas) {
   window.__SNOWBOUND__ = api;
   window.__THREE_GAME_DIAGNOSTICS__ = api.getDiagnostics;
 
+  gfx.render(); // 첫 화면을 미리 그려 두어 시작할 때 멈칫하지 않게 한다
+  title.setReady();
   requestAnimationFrame(animate);
   return api;
 }
@@ -3599,6 +3607,9 @@ export async function bootGame(canvas) {
 if (typeof document !== 'undefined') {
   const canvas = document.getElementById('game-canvas');
   if (canvas) {
-    bootGame(canvas);
+    bootGame(canvas).catch((err) => {
+      document.getElementById('title-status').textContent = '게임을 불러오지 못했습니다. 새로고침해 주세요.';
+      throw err;
+    });
   }
 }

@@ -1,12 +1,19 @@
 /**
  * SNOWBOUND HEARTH — Hand-Painted Warm Steampunk PBR Material & Procedural Texture Library
  *
- * - 외부 텍스처 파일 없이 256px 회화적 브러시 질감 CanvasTexture(albedo + bump + roughness) 생성
+ * - 주철·황동·구리·벽돌은 textureLibrary의 그림 텍스처, 나머지는 256px 회화적 브러시 질감 CanvasTexture
+ * - 그림을 읽기 전이거나 파일이 없으면 주철·황동·벽돌도 브러시 질감으로 보인다
  * - 주철(#2F3338), 낡은 황동(#B88944), 망치질 구리(#C46C3B), 석조, 오일드 우드, 방한 가죽, 양털 커프스, 상단 적설, 압력 게이지
  * - RoomEnvironment IBL 환경맵에 반응하는 물리 기반 PBR 머티리얼을 캐시 공유
  */
 
+import { getTiledMaps } from './textureLibrary.js?v=77';
+
 const _libCache = new WeakMap();
+
+// 그림 한 장이 덮는 실제 크기 (m). PartBatch가 이 값으로 부품 크기에 맞는 UV를 만든다
+const IRON_TILE_M = 2.2;
+const BRICK_TILE_M = 1.5;
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -243,18 +250,6 @@ export function getSteampunkMaterials(THREE) {
     seed: 202,
   });
 
-  const copperTex = createPaintedPair(THREE, {
-    baseHex: '#C46C3B',
-    darkHex: '#7A3B1B',
-    lightHex: '#EA9E6A',
-    strokes: 340,
-    strokeW: 22,
-    strokeH: 3,
-    angleRange: 0.25,
-    grain: 12,
-    seed: 303,
-  });
-
   const stoneTex = createPaintedPair(THREE, {
     baseHex: '#5E666E',
     darkHex: '#3A4047',
@@ -314,53 +309,58 @@ export function getSteampunkMaterials(THREE) {
 
   const gaugeTex = createPressureGaugeTexture(THREE);
 
+  const ironMaps = getTiledMaps(THREE, 'cast_iron', 0.025, 1, 1, ironTex.map);
+  const brassMaps = getTiledMaps(THREE, 'weathered_brass', 0.018, 1, 1, brassTex.map);
+  const brickMaps = getTiledMaps(THREE, 'frosted_brick', 0.03, 1, 1, stoneTex.map);
+
   const mkShared = (opts) => {
-    const m = new THREE.MeshStandardMaterial(opts);
-    m.userData.shared = true;
+    const { userData, ...rest } = opts;
+    const m = new THREE.MeshStandardMaterial(rest);
+    Object.assign(m.userData, userData, { shared: true });
     return m;
   };
 
   lib = {
     castIron: mkShared({
-      color: 0xffffff,
-      map: ironTex.map,
-      bumpMap: ironTex.bumpMap,
-      bumpScale: 0.025,
+      color: 0xd8dde2,
+      ...ironMaps,
       metalness: 0.75,
       roughness: 0.42,
+      userData: { tileM: IRON_TILE_M },
     }),
     darkIron: mkShared({
-      color: 0x7c838c,
-      map: ironTex.map,
-      bumpMap: ironTex.bumpMap,
-      bumpScale: 0.03,
+      color: 0x9aa1a9,
+      ...ironMaps,
       metalness: 0.78,
       roughness: 0.48,
+      userData: { tileM: IRON_TILE_M },
     }),
     agedBrass: mkShared({
       color: 0xffffff,
-      map: brassTex.map,
-      bumpMap: brassTex.bumpMap,
-      bumpScale: 0.018,
-      metalness: 0.85,
-      roughness: 0.32,
+      ...brassMaps,
+      metalness: 0.72,
+      roughness: 0.34,
     }),
     agedBrassDouble: mkShared({
       color: 0xffffff,
-      map: brassTex.map,
-      bumpMap: brassTex.bumpMap,
-      bumpScale: 0.018,
-      metalness: 0.85,
-      roughness: 0.32,
+      ...brassMaps,
+      metalness: 0.72,
+      roughness: 0.34,
       side: THREE.DoubleSide,
     }),
+    // 황동과 같은 그림에 붉은 기를 입혀 구리로 쓴다
     copper: mkShared({
-      color: 0xffffff,
-      map: copperTex.map,
-      bumpMap: copperTex.bumpMap,
-      bumpScale: 0.016,
-      metalness: 0.82,
+      color: 0xffa98c,
+      ...brassMaps,
+      metalness: 0.72,
       roughness: 0.34,
+    }),
+    brick: mkShared({
+      color: 0xffffff,
+      ...brickMaps,
+      metalness: 0.02,
+      roughness: 0.88,
+      userData: { tileM: BRICK_TILE_M },
     }),
     stone: mkShared({
       color: 0xffffff,
@@ -412,7 +412,6 @@ export function getSteampunkMaterials(THREE) {
     textures: {
       ironTex,
       brassTex,
-      copperTex,
       stoneTex,
       woodTex,
       leatherTex,

@@ -106,30 +106,30 @@ import {
   getPlayerFloorOffset,
   getScorchRadius,
   getScorchStrength,
-} from '../src/data/balance.js?v=76';
-import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=76';
-import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=76';
-import { OUTPOST, PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=76';
-import { getLandmarkColliders, findBlockingLandmark, isOnOutpostFloor } from '../src/data/worldColliders.js?v=76';
-import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS } from '../src/data/blackboxLogs.js?v=76';
-import { SparseSnowField } from '../src/snowField.js?v=76';
+} from '../src/data/balance.js?v=77';
+import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=77';
+import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=77';
+import { OUTPOST, PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=77';
+import { getLandmarkColliders, findBlockingLandmark, isOnOutpostFloor } from '../src/data/worldColliders.js?v=77';
+import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS } from '../src/data/blackboxLogs.js?v=77';
+import { SparseSnowField } from '../src/snowField.js?v=77';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=76';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=76';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=76';
-import { SCRAP_LAYOUT, MOUND_STATES } from '../src/entities/scrapMounds.js?v=76';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=76';
+} from '../src/entities/snowball.js?v=77';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=77';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=77';
+import { SCRAP_LAYOUT, MOUND_STATES } from '../src/entities/scrapMounds.js?v=77';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=77';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=76';
-import { GameSimulation } from '../src/game.js?v=76';
+} from '../src/ui/menu.js?v=77';
+import { GameSimulation } from '../src/game.js?v=77';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -166,10 +166,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=76 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=76 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=77 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=77 Consistency');
 {
-  assert(VERSION === '76', `config VERSION === '76' (actual=${VERSION})`);
+  assert(VERSION === '77', `config VERSION === '77' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -227,7 +227,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=7
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=76 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=77 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -1189,7 +1189,7 @@ section('13. v59 Hybrid Currency, Prereq Lock & SFX Verification');
 // ── 14. v65 화이트아웃 상한·카메라 하한·작은 폭발 하한·고철 종류 ──────────────
 section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Scrap Tiers');
 {
-  const bal = await import('../src/data/balance.js?v=76');
+  const bal = await import('../src/data/balance.js?v=77');
   const r = BALANCE.render;
 
   assert(bal.clampEmissiveIntensity(9.8) === r.emissiveMax && bal.clampEmissiveIntensity(1.9) === 1.9, '발광 세기 상한 클램프');
@@ -1547,7 +1547,7 @@ section('v70. Roll Weight, Sizzling Rim & Small Ball View');
 // ── v71: 강화소 구매 버튼은 누르는 동안 새로 만들어지지 않는다 ───────────────
 section('v71. Station Panel Click');
 {
-  const { PlayerStationUI } = await import('../src/ui/playerStationUi.js?v=76');
+  const { PlayerStationUI } = await import('../src/ui/playerStationUi.js?v=77');
   const makeEl = () => {
     const on = {};
     let html = '';
@@ -1594,7 +1594,7 @@ section('v71. Station Panel Click');
 // ── v72: 잔설 열전도 · 파편 잔설 유도 · 해빙 지면 ────────────────────────────
 section('v72. Edge Melt Conduction & Shatter Seeking');
 {
-  const b = await import('../src/data/balance.js?v=76');
+  const b = await import('../src/data/balance.js?v=77');
   const lv = [1, 2, 3, 4, 5];
   const rising = (fn) => lv.every((l) => l === 1 || fn(l) > fn(l - 1));
   assert(
@@ -1954,8 +1954,10 @@ section('21. v74 Outpost 01 Colliders, Single-Slot Furnace, Material Rack & Blac
   assert(unlockedIds().join() === 'log_06_bridge_clue', '목교 근처에서 여섯째 기록');
   r.snowGrid.meltCircle(0, 0, 55, 10); run(0.3);
   assert(unlockedIds().join() === 'log_07_ch1_cleared' && r.state.blackboxLogs.length === BLACKBOX_LOGS.length, '1구역 8,000 m² 해빙 완료 기록, 7편 모두 해금');
-  const reads = Array.from({ length: 9 }, () => r.readRadio());
-  assert(reads[0].kind === 'clue' && reads.slice(1, 8).map((e) => e.id).join() === BLACKBOX_LOG_IDS.join() && reads[8].kind === 'clue', '단말기 [E]: 단서 -> 기록 7편 -> 다시 단서');
+  Object.assign(r.state.player, { x: OUTPOST.radio.x, z: OUTPOST.radio.z + OUTPOST.radio.d * 0.5 + 1, yaw: Math.PI, pitch: 0 });
+  r.consumeEvents();
+  const opened = r.performInteract();
+  assert(opened?.station === 'radio' && r.consumeEvents().some((e) => e.type === 'station_opened' && e.station === 'radio'), '단말기 앞 [E]: 기록 보관함 화면이 열림');
   assert(BLACKBOX_LOGS.length === 7 && BLACKBOX_LOGS.every((l) => l.lines.length >= 2 && l.lines.length <= 3), '기록 7편, 편마다 2~3줄');
 
   // (4) 저장 왕복 · 블랙박스가 없던 v73 세이브 · 거점 자리에 있던 장치 환급
@@ -1998,8 +2000,8 @@ section('21. v74 Outpost 01 Colliders, Single-Slot Furnace, Material Rack & Blac
 // ── 22. v75 거점 2분할 강화소 · Ch.1 소형 기계 1~3번 ─────────────────────────
 section('22. v75 Two Stations, Heat Stake, Hand Sled & Clockwork Pinger');
 {
-  const b = await import('../src/data/balance.js?v=76');
-  const { findBlockingLandmark } = await import('../src/data/worldColliders.js?v=76');
+  const b = await import('../src/data/balance.js?v=77');
+  const { findBlockingLandmark } = await import('../src/data/worldColliders.js?v=77');
   const run = (s, sec, input = {}) => { for (let i = 0; i < Math.round(sec * 60); i++) s.update(1 / 60, input); };
   const standAt = (s, id) => {
     s.state.player.x = OUTPOST[id].x;
@@ -2199,8 +2201,8 @@ section('22. v75 Two Stations, Heat Stake, Hand Sled & Clockwork Pinger');
 // ── 23. v76 Ch.1 소형 기계 4~6번 ───────────────────────────────────────────
 section('23. v76 Scrap Sweeper, Spring Kicker & Relay Valve');
 {
-  const b = await import('../src/data/balance.js?v=76');
-  const { SNOWBALL_STATES } = await import('../src/entities/snowball.js?v=76');
+  const b = await import('../src/data/balance.js?v=77');
+  const { SNOWBALL_STATES } = await import('../src/entities/snowball.js?v=77');
   const run = (s, sec, input = {}) => { for (let i = 0; i < Math.round(sec * 60); i++) s.update(1 / 60, input); };
   const quiet = (up = {}) => {
     const s = Object.assign(new GameSimulation(), { _updateEmbers() {} });
@@ -2236,8 +2238,8 @@ section('23. v76 Scrap Sweeper, Spring Kicker & Relay Valve');
     return early.length === 3 && early.every((r) => r === 'prereq_not_met') && plan && ups && shop.craftMachine(m.id).crafted && shop.buildMode.selectSlot(b.CH1_MACHINES.indexOf(m) + 1, shop);
   });
   assert(bought.every(Boolean), '4~6번: 설계도 → 강화 3갈래 끝까지 → 제작 → 핫바 [4]~[6] 선택');
-  const { formatUpgradeStatDelta } = await import('../src/ui/stationPanel.js?v=76');
-  const { ICON_SVG } = await import('../src/ui/icons.js?v=76');
+  const { formatUpgradeStatDelta } = await import('../src/ui/stationPanel.js?v=77');
+  const { ICON_SVG } = await import('../src/ui/icons.js?v=77');
   const shopRows = b.UPGRADE_DEFS.filter((u) => u.station === 'workshop');
   assert(
     shopRows.every((u) => ICON_SVG[u.icon]) && shopRows.filter((u) => u.machine).every((u) => [0, 1, u.maxLevel].every((l) => /\d|해금/.test(formatUpgradeStatDelta(u.id, l)) && !/NaN|undefined/.test(formatUpgradeStatDelta(u.id, l)))),
@@ -2419,6 +2421,45 @@ section('23. v76 Scrap Sweeper, Spring Kicker & Relay Valve');
   Object.assign(fs2.state.player, { x: OUTPOST.furnace.x, z: fz + 1, yaw: Math.PI, pitch: -0.1 });
   run(fs2, 0.05);
   assert(fs2.state.player.targetInfo?.prompt.includes('해동하기'), '빈손이어도 해동로 옆 썰매의 짐으로 해동 안내가 뜸');
+}
+
+// ── 24. v77 그림 에셋 연결 ─────────────────────────────────────────────────
+section('24. v77 Visual Assets');
+{
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const isWebp = (rel) => {
+    const file = path.join(root, rel);
+    if (!fs.existsSync(file)) return false;
+    const head = fs.readFileSync(file).subarray(0, 12).toString('latin1');
+    return head.startsWith('RIFF') && head.endsWith('WEBP');
+  };
+  const b = await import('../src/data/balance.js?v=77');
+  const { ICON_IMAGES, ICON_SVG, UPGRADE_ICON_IMAGE, getIconPath, iconHtml } = await import('../src/ui/icons.js?v=77');
+  const noIcon = ICON_IMAGES.filter((n) => !isWebp(getIconPath(n)));
+  assert(ICON_IMAGES.length === 18 && noIcon.length === 0, `아이콘 18장이 모두 있음 ${noIcon.join()}`);
+  assert([...b.CH1_MACHINES, ...b.FROZEN_TIERS].every((d) => ICON_IMAGES.includes(d.id)), '기계 6종과 동결 부품 6종의 id가 아이콘 이름과 같음');
+  const survivor = b.UPGRADE_DEFS.filter((u) => u.station === 'survivor');
+  assert(
+    survivor.every((u) => ICON_IMAGES.includes(UPGRADE_ICON_IMAGE[u.id])) && Object.keys(UPGRADE_ICON_IMAGE).length === survivor.length,
+    `생존자 정비대 강화 ${survivor.length}종 모두 장비 그림에 연결됨`
+  );
+  assert(iconHtml('heat_stake').includes('onerror') && iconHtml('heat_stake').includes(ICON_SVG.heat_stake) && iconHtml(undefined, 'x') === 'x', '그림을 못 읽으면 기존 아이콘으로 대신함');
+  const photos = BLACKBOX_LOGS.filter((l) => l.photoPath);
+  assert(
+    photos.map((l) => l.id).sort().join() === 'log_01_wake,log_02_first_deposit,log_03_first_thaw,log_05_first_machine,log_06_bridge_clue'
+      && photos.every((l) => isWebp(l.photoPath)) && new Set(photos.map((l) => l.photoPath)).size === 4,
+    '블랙박스 기록 5편에 현장 사진 4장이 연결됨'
+  );
+  const others = ['textures/cast_iron', 'textures/weathered_brass', 'textures/frosted_brick', 'textures/thawed_soil', 'decals/outpost01_sign', 'decals/blueprint_sheet', 'keyart/key_art_main'];
+  assert(others.every((n) => isWebp(`assets/${n}.webp`)), '재질 4장, 데칼 2장, 키아트가 모두 있음');
+
+  // 모든 ?v= 쿼리가 VERSION과 같은지 (css 안의 그림 주소 포함)
+  const files = ['index.html', 'style.css'];
+  const walk = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : files.push(`${dir}/${e.name}`)));
+  walk('src');
+  walk('test');
+  const stale = files.filter((f) => [...fs.readFileSync(path.join(root, f), 'utf8').matchAll(/\?v=(\d+)/g)].some((m) => m[1] !== VERSION));
+  assert(stale.length === 0, `모든 ?v= 버전이 ${VERSION}로 같음 ${stale.join()}`);
 }
 
 console.log(`\n========================================`);

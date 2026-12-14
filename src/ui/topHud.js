@@ -24,19 +24,21 @@ import {
   FROZEN_TIERS,
   PART_DEFS,
   BALANCE,
-} from '../data/balance.js?v=76';
-import { loadUiFrames } from './frameImage.js?v=76';
-import { ICON_SVG } from './icons.js?v=76';
-import { BLACKBOX_LOGS } from '../data/blackboxLogs.js?v=76';
+} from '../data/balance.js?v=77';
+import { loadUiFrames } from './frameImage.js?v=77';
+import { iconHtml, tierIconHtml } from './icons.js?v=77';
+import { BLACKBOX_LOGS } from '../data/blackboxLogs.js?v=77';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
 const TIER_NAMES = Object.fromEntries(FROZEN_TIERS.map((t) => [t.id, t.name]));
 
+const TIER_OF_PART = Object.fromEntries(FROZEN_TIERS.map((t) => [t.partId, t.id]));
+
 const LOCK_SVG = '<svg class="slot-lock-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="#e4bc72" stroke-width="1.6" stroke-linecap="round"/><rect x="3.5" y="6.8" width="9" height="6.8" rx="1.6" fill="#c79546" stroke="#231910" stroke-width="1.2"/><circle cx="8" cy="10.1" r="1.1" fill="#231910"/></svg>';
 
-const renderHotbar = () => CH1_MACHINES.map((m, i) => `<button type="button" class="hotbar-slot" data-slot="${i + 1}" title="${m.name} [${i + 1}]"><kbd class="slot-key">${i + 1}</kbd>${LOCK_SVG}<span class="slot-icon">${ICON_SVG[m.id]}</span><span class="slot-count"></span></button>`).join('');
+const renderHotbar = () => CH1_MACHINES.map((m, i) => `<button type="button" class="hotbar-slot" data-slot="${i + 1}" title="${m.name} [${i + 1}]"><kbd class="slot-key">${i + 1}</kbd>${LOCK_SVG}<span class="slot-icon">${iconHtml(m.id)}</span><span class="slot-count"></span></button>`).join('');
 
 const BUILD_LOCKED_TEXT = {
   locked: (name) => `거점 기계 공학대에서 ${name} 설계도 해금 필요`,
@@ -64,7 +66,13 @@ export class TopHud {
     this.elTank = document.getElementById('tank-gauge');
     this.elTankFill = document.getElementById('tank-fill');
     this.elChunkChip = document.getElementById('chunk-chip');
+    this.elChunkIcons = document.getElementById('chunk-icons');
+    this._lastChunkIcons = null;
+    document.getElementById('tank-icon').innerHTML = iconHtml('meltwater_tank', '💧');
     this.elFurnace = document.getElementById('furnace-chip');
+    this.elFurnaceIcon = this.elFurnace.querySelector('.chip-icon');
+    this.elFurnaceText = this.elFurnace.querySelector('.chip-text');
+    this._furnaceTier = null;
     this.elRackTip = document.getElementById('rack-tip');
     this._lastRackTip = '';
     this._furnaceDoneSec = 0;
@@ -407,15 +415,24 @@ export class TopHud {
     const carried = state.carriedFrozenChunks.length;
     const sledInfo = sim.getSledInfo();
     const sled = sledInfo ? ` · 🛷 ${sledInfo.count} / ${sledInfo.capacity}` : '';
-    set('chunkText', `🧊 ${carried} / ${sim.getCarryLimit()}${sled}`);
+    set('chunkText', `${carried} / ${sim.getCarryLimit()}${sled}`);
+    const chunkIcons = state.carriedFrozenChunks.map((c) => c.tierId).join() || FROZEN_TIERS[0].id; // 빈손이면 흐린 첫 종류
+    if (this.elChunkIcons && chunkIcons !== this._lastChunkIcons) {
+      this._lastChunkIcons = chunkIcons;
+      this.elChunkIcons.innerHTML = chunkIcons.split(',').map(tierIconHtml).join('');
+    }
     this.elChunkChip?.classList.toggle('has-chunk', carried > 0);
     if (this.elFurnace) {
       const f = state.furnaceState;
       this._furnaceDoneSec = Math.max(0, this._furnaceDoneSec - dt);
       const thawing = f.status === 'THAWING';
       const done = !thawing && this._furnaceDoneSec > 0;
-      const text = thawing ? `🔥 해동 중: ${TIER_NAMES[f.chunk.tierId]} ${f.remainingSec.toFixed(1)}s` : done ? '해동 완료!' : '';
-      if (text && this.elFurnace.textContent !== text) this.elFurnace.textContent = text;
+      const text = thawing ? `해동 중: ${TIER_NAMES[f.chunk.tierId]} ${f.remainingSec.toFixed(1)}s` : done ? '해동 완료!' : '';
+      if (text && this.elFurnaceText.textContent !== text) this.elFurnaceText.textContent = text;
+      if (thawing && this._furnaceTier !== f.chunk.tierId) {
+        this._furnaceTier = f.chunk.tierId;
+        this.elFurnaceIcon.innerHTML = tierIconHtml(f.chunk.tierId);
+      }
       this.elFurnace.classList.toggle('is-visible', thawing || done);
       this.elFurnace.classList.toggle('is-done', done);
     }
@@ -425,11 +442,12 @@ export class TopHud {
       const near = sim.isNearRack();
       this.elRackTip.classList.toggle('is-visible', near);
       if (near) {
-        const parts = PART_DEFS.filter((d) => resources.parts[d.id] > 0).map((d) => `${d.name} ${formatAmount(resources.parts[d.id])}`);
-        const tip = [`자재 랙`, `⚙️ 고철 ${formatAmount(resources.scrap)}`, ...(parts.length ? parts : ['부품 없음'])].join(' · ');
+        const parts = PART_DEFS.filter((d) => resources.parts[d.id] > 0)
+          .map((d) => `<span>${tierIconHtml(TIER_OF_PART[d.id])}${d.name} ${formatAmount(resources.parts[d.id])}</span>`);
+        const tip = ['<span>자재 랙</span>', `<span>⚙️ 고철 ${formatAmount(resources.scrap)}</span>`, ...(parts.length ? parts : ['<span>부품 없음</span>'])].join('');
         if (tip !== this._lastRackTip) {
           this._lastRackTip = tip;
-          this.elRackTip.textContent = tip;
+          this.elRackTip.innerHTML = tip;
         }
       }
     }

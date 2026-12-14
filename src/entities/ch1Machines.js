@@ -34,10 +34,10 @@ import {
   getSledSkidTrail,
   getSweeperPulseThinDepth,
   getSweeperRadius,
-} from '../data/balance.js?v=76';
-import { PLAYER, WORLD } from '../config.js?v=76';
-import { SNOWBALL_STATES } from './snowball.js?v=76';
-import { findBlockingLandmark, isOnOutpostFloor, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=76';
+} from '../data/balance.js?v=77';
+import { PLAYER, WORLD } from '../config.js?v=77';
+import { SNOWBALL_STATES } from './snowball.js?v=77';
+import { findBlockingLandmark, isOnOutpostFloor, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=77';
 
 const MACHINE_TYPES = CH1_MACHINES.map((m) => m.id);
 

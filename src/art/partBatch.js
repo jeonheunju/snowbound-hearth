@@ -44,11 +44,33 @@ export class PartBatch {
   }
 
   box(mat, w, h, d, pos, rot, uvTile = Math.max(1, Math.round(Math.max(w, h, d) / 2))) {
-    return this.add(new this.THREE.BoxGeometry(w, h, d), mat, pos, rot, undefined, uvTile);
+    const geom = new this.THREE.BoxGeometry(w, h, d);
+    const tileM = mat.userData?.tileM;
+    if (!tileM) return this.add(geom, mat, pos, rot, undefined, uvTile);
+    // 벽돌·철판은 실제 크기대로: 면마다 가로세로 길이만큼 무늬를 편다 (±X, ±Y, ±Z 면, 꼭짓점 4개씩)
+    const uv = geom.attributes.uv;
+    const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+    for (let i = 0; i < uv.count; i++) {
+      const [fw, fh] = faces[Math.floor(i / 4)];
+      uv.setXY(i, uv.getX(i) * fw / tileM, uv.getY(i) * fh / tileM);
+    }
+    return this.add(geom, mat, pos, rot);
   }
 
   cyl(mat, rTop, rBottom, h, pos, rot, seg = 16) {
-    return this.add(new this.THREE.CylinderGeometry(rTop, rBottom, h, seg), mat, pos, rot);
+    const geom = new this.THREE.CylinderGeometry(rTop, rBottom, h, seg);
+    const tileM = mat.userData?.tileM;
+    if (tileM) {
+      const uv = geom.attributes.uv;
+      const around = Math.PI * 2 * Math.max(rTop, rBottom) / tileM;
+      const across = Math.max(rTop, rBottom) * 2 / tileM;
+      const normal = geom.attributes.normal;
+      for (let i = 0; i < uv.count; i++) {
+        const cap = Math.abs(normal.getY(i)) === 1;
+        uv.setXY(i, uv.getX(i) * (cap ? across : around), uv.getY(i) * (cap ? across : h / tileM));
+      }
+    }
+    return this.add(geom, mat, pos, rot);
   }
 
   torus(mat, r, tube, pos, rot, arc = Math.PI * 2, seg = 28) {

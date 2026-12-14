@@ -6,9 +6,10 @@
  * 좌표는 outpost.layout의 중심 기준이며 정면은 +Z(스폰 쪽), 벙커 해치만 -Z(보일러 쪽)를 본다.
  */
 
-import { OUTPOST, getGroundElevation } from '../config.js?v=76';
-import { getSteampunkMaterials, buildPressureGauge, buildSnowDriftCap } from '../art/steampunkMaterials.js?v=76';
-import { PartBatch } from '../art/partBatch.js?v=76';
+import { OUTPOST, getGroundElevation } from '../config.js?v=77';
+import { getSteampunkMaterials, buildPressureGauge, buildSnowDriftCap } from '../art/steampunkMaterials.js?v=77';
+import { PartBatch } from '../art/partBatch.js?v=77';
+import { loadDecal } from '../art/textureLibrary.js?v=77';
 
 export const BASKET_Y = 1.08;                  // 해동로 바스켓 바닥 높이
 export const SHELF_Y = [0.66, 1.2, 1.74];      // 자재 랙 선반 윗면 높이
@@ -56,6 +57,11 @@ function createPlate(THREE, w, h, text, sub) {
     for (let i = 0; i < 9; i++) ctx.fillRect(cw * 0.2 + i * cw * 0.075, ch * 0.18, 3, ch * 0.46);
   });
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map, metalness: 0.5, roughness: 0.45 }));
+}
+
+/** 다른 면 바로 앞에 붙는 판 재질. 겹친 면이 깜박이지 않게 살짝 앞으로 당겨 그린다 */
+function decalMaterial(THREE, map, opts) {
+  return new THREE.MeshStandardMaterial({ map, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...opts });
 }
 
 function blueprintTexture(THREE) {
@@ -135,7 +141,7 @@ function createMaterials(THREE) {
     wood: lib.wood,
     leather: lib.leather,
     snow: lib.snowCap,
-    brick: tinted(lib.stone, 0xb0583e),
+    brick: lib.brick,
     slab: tinted(lib.stone, 0x8d8f90),
     plate: tinted(lib.castIron, 0xa7b0b8, { metalness: 0.5, roughness: 0.62, side: THREE.DoubleSide }),
     redPaint: own({ color: 0x9c3320, roughness: 0.55, metalness: 0.4 }),
@@ -201,6 +207,16 @@ function buildHatch(THREE, b, m, root) {
   plate.position.set(s.x - 0.1, gy + 1.72, s.z + s.d * 0.5 - 0.72);
   plate.rotation.y = Math.PI;
   root.add(plate);
+  // 녹슨 철판 그림이 있으면 황동 명판 대신 단다. 정사각형 그림에서 글자가 있는 가운데 띠만 잘라 쓴다
+  loadDecal(THREE, 'outpost01_sign', (map) => {
+    const { width, height } = plate.geometry.parameters;
+    const band = (height / width) * (map.image.width / map.image.height);
+    map.repeat.set(1, band);
+    map.offset.set(0, (1 - band) * 0.5);
+    plate.material.map.dispose();
+    plate.material.dispose();
+    plate.material = decalMaterial(THREE, map, { metalness: 0.35, roughness: 0.6 });
+  });
 
   for (const [x, y, z, w, h, d, seed] of [
     [-0.3, 2.1, 1.2, 3.4, 0.7, 1.3, 1], [-2.5, 0, 0.5, 1.7, 2.6, 3.4, 2], [2.5, 0, 0.6, 1.7, 2.5, 3.2, 3], [0, 0, 2.2, 6.2, 3.4, 2.4, 4],
@@ -393,6 +409,15 @@ function buildWorkshop(THREE, b, m, root) {
   print.position.set(s.x - 0.4, gy + 1.63, s.z - 0.165);
   print.rotation.x = -0.2;
   root.add(print);
+  // 상판 위에 비스듬히 펼쳐 둔 도면 (그림이 있을 때만)
+  loadDecal(THREE, 'blueprint_sheet', (map) => {
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.66 * map.image.height / map.image.width), decalMaterial(THREE, map, { roughness: 0.9 }));
+    sheet.geometry.rotateX(-HALF_PI);
+    sheet.rotation.y = 0.08;
+    sheet.position.set(s.x - 0.32, gy + 0.975, s.z + 0.13);
+    sheet.receiveShadow = true;
+    root.add(sheet);
+  });
   // 작업등 · 구동축에 끼운 기어
   b.cyl(m.brass, 0.02, 0.02, 0.9, [0.62, 1.4, -0.3], [0, 0, -0.25], 8);
   b.cyl(m.brass, 0.05, 0.16, 0.16, [0.72, 1.86, -0.24], [0.5, 0, 0.3], 14);

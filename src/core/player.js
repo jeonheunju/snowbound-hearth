@@ -18,9 +18,9 @@ import {
   getRockRumbleWave,
   getStrainTremor,
   stepRollMomentum,
-} from '../data/balance.js?v=76';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=76';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=76';
+} from '../data/balance.js?v=77';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=77';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=77';
 
 export function createPlayerState() {
   return {
