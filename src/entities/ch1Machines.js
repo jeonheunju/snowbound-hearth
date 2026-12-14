@@ -4,6 +4,9 @@
  * 1. 열기 말뚝 (heat_stake)        둘레 눈을 천천히 녹이고, 강화하면 바닥을 데워 빠른 길을 만든다
  * 2. 간이 화물 썰매 (hand_sled)    동결 덩어리를 싣고 밧줄로 끌려온다. 예열 스키드는 지나간 길을 녹인다
  * 3. 태엽식 탐지 핀 (clockwork_pinger) 태엽이 도는 동안 흙무덤을 빛기둥으로 짚고 땅에 균열을 낸다
+ * 4. 자석 고철 수거기 (scrap_sweeper) 떨어진 덩어리를 쟁반으로 끌어모으고, 때리면 자성 충격파로 얇은 눈을 턴다
+ * 5. 스프링 투석 발판 (spring_kicker) 올라온 눈덩이를 화살표 쪽으로 튕겨 보낸다 (착탄은 game.js 눈덩이 물리)
+ * 6. 중계 증기 말뚝 (relay_valve)    보일러에서 배관으로 이어지면 그 자리에서 탱크를 비울 수 있다
  *
  * 보유 수(owned)에서 설치 수를 뺀 것이 가방에 든 수다. 설치와 회수는 무료다.
  */
@@ -15,17 +18,46 @@ import {
   getHeatStakeInterval,
   getHeatStakeMeltRate,
   getHeatStakeRadius,
+  getKickerFanAnglesRad,
+  getKickerLaunchVelocity,
+  getKickerPreheatRatio,
+  getKickerSplitCount,
+  getKickerSplitRadius,
   getMachineDef,
   getPingerPulseSec,
   getPingerRadius,
   getPingerSpringSec,
+  getRelayLinkRange,
+  getRelayWarmLineSpeedMult,
+  getRelayWarmRate,
   getSledCapacity,
   getSledSkidTrail,
-} from '../data/balance.js?v=75';
-import { PLAYER, WORLD } from '../config.js?v=75';
-import { findBlockingLandmark, isOnOutpostFloor, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=75';
+  getSweeperPulseThinDepth,
+  getSweeperRadius,
+} from '../data/balance.js?v=76';
+import { PLAYER, WORLD } from '../config.js?v=76';
+import { SNOWBALL_STATES } from './snowball.js?v=76';
+import { findBlockingLandmark, isOnOutpostFloor, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=76';
 
-const READY_TYPES = CH1_MACHINES.filter((m) => m.ready).map((m) => m.id);
+const MACHINE_TYPES = CH1_MACHINES.map((m) => m.id);
+
+/** 놓을 때 종류마다 붙는 상태 */
+const INITIAL_FIELDS = {
+  heat_stake: () => ({ pulseSec: 0, thawRatio: 0, warmth: 0 }),
+  hand_sled: () => ({ chunks: [], skidAccumM: 0, speed: 0 }),
+  clockwork_pinger: () => ({ springSec: 0, springTotalSec: 0, pulseSec: 0, windAnimSec: 0 }),
+  scrap_sweeper: () => ({ cooldownSec: 0, rushSec: 0, pullCount: 0 }),
+  spring_kicker: () => ({ kickSec: 0 }),
+  relay_valve: () => ({ link: null, warmSec: 0 }), // link: 앞쪽 연결점 { id, x, z } (끊겼으면 null)
+};
+
+/** 점 (x, z)에서 선분까지의 거리 */
+function distToSegment(x, z, ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+}
 
 function wrapAngle(a) {
   return Math.atan2(Math.sin(a), Math.cos(a));
@@ -39,8 +71,9 @@ export class Ch1MachineManager {
   clear() {
     this.items = [];
     this.nextId = 1;
-    this.owned = Object.fromEntries(READY_TYPES.map((t) => [t, 0]));
+    this.owned = Object.fromEntries(MACHINE_TYPES.map((t) => [t, 0]));
     this.pullingId = null;
+    this._linkRange = -1; // 배관을 이을 때 쓴 연결 거리. 음수면 다시 잇는다
   }
 
   getById(id) {
@@ -89,11 +122,9 @@ export class Ch1MachineManager {
   /** 가방에서 하나 꺼내 놓는다 (가방이 비었으면 null) */
   place(type, x, z, yaw, y = 0) {
     if (!getMachineDef(type) || this.getStock(type) <= 0) return null;
-    const item = { id: this.nextId++, type, x, y, z, yaw };
-    if (type === 'heat_stake') Object.assign(item, { pulseSec: 0, thawRatio: 0, warmth: 0 });
-    if (type === 'hand_sled') Object.assign(item, { chunks: [], skidAccumM: 0, speed: 0 });
-    if (type === 'clockwork_pinger') Object.assign(item, { springSec: 0, springTotalSec: 0, pulseSec: 0, windAnimSec: 0 });
+    const item = { id: this.nextId++, type, x, y, z, yaw, ...INITIAL_FIELDS[type]() };
     this.items.push(item);
+    this._linkRange = -1;
     return item;
   }
 
@@ -104,6 +135,7 @@ export class Ch1MachineManager {
     if (item.chunks?.length > 0) return { recalled: false, reason: 'sled_loaded', item };
     if (this.pullingId === id) this.pullingId = null;
     this.items.splice(this.items.indexOf(item), 1);
+    this._linkRange = -1;
     return { recalled: true, item };
   }
 
@@ -129,20 +161,22 @@ export class Ch1MachineManager {
     return best;
   }
 
-  // ── 열기 말뚝 ────────────────────────────────────────────────────────────
-
-  /** 이 자리가 데워진 지열 바닥이면 { speedMult }, 아니면 null */
-  getWarmGroundAt(x, z, upgrades) {
-    const level = upgrades.heatStake_warmGround || 0;
-    if (level < 1) return null;
+  /** 이 자리가 데워진 지열 바닥이나 방열 통로면 { speedMult }, 아니면 null. 겹치면 빠른 쪽 */
+  getWarmGroundAt(x, z, upgrades, snowGrid) {
+    let speedMult = 0;
+    const stakeLv = upgrades.heatStake_warmGround || 0;
     const r = getHeatStakeRadius(upgrades.heatStake_radius || 0);
-    for (const m of this.items) {
-      if (m.type === 'heat_stake' && m.warmth >= 1 && Math.hypot(x - m.x, z - m.z) <= r) {
-        return { speedMult: getHeatStakeGroundSpeedMult(level) };
-      }
+    if (stakeLv >= 1 && this.items.some((m) => m.type === 'heat_stake' && m.warmth >= 1 && Math.hypot(x - m.x, z - m.z) <= r)) {
+      speedMult = getHeatStakeGroundSpeedMult(stakeLv);
     }
-    return null;
+    const lineLv = upgrades.relay_warmLine || 0;
+    if (lineLv >= 1 && this.isOnRelayLine(x, z, upgrades) && snowGrid.getDepthAtWorld(x, z) <= BALANCE.machines.relay_valve.warmMaxDepthM) {
+      speedMult = Math.max(speedMult, getRelayWarmLineSpeedMult(lineLv));
+    }
+    return speedMult > 0 ? { speedMult } : null;
   }
+
+  // ── 열기 말뚝 ────────────────────────────────────────────────────────────
 
   _updateStake(m, dt, sim) {
     const up = sim.state.upgrades;
@@ -246,6 +280,178 @@ export class Ch1MachineManager {
     if (m.springSec <= 0) sim.events.push({ type: 'pinger_stopped', id: m.id, x: m.x, y: m.y, z: m.z });
   }
 
+  // ── 자석 고철 수거기 ─────────────────────────────────────────────────────
+
+  /** 이 자리에 자력이 닿는 가장 가까운 수거기 (없으면 null) */
+  getSweeperAt(x, z, upgrades) {
+    let best = null;
+    let bestD = getSweeperRadius(upgrades.sweeper_radius || 0);
+    for (const m of this.items) {
+      if (m.type !== 'scrap_sweeper') continue;
+      const d = Math.hypot(x - m.x, z - m.z);
+      if (d <= bestD) {
+        best = m;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  /** 떨어진 덩어리를 자기 쟁반 둘레로 끌어다 늘어놓는다 */
+  _updateSweeper(m, dt, sim) {
+    const s = BALANCE.machines.scrap_sweeper;
+    m.cooldownSec = Math.max(0, m.cooldownSec - dt);
+    m.rushSec = Math.max(0, m.rushSec - dt);
+    m.pullCount = 0;
+    const step = (m.rushSec > 0 ? s.pulsePullSpeedMps : s.pullSpeedMps) * dt;
+    let slot = 0;
+    for (const c of sim.state.droppedChunks) {
+      if (this.getSweeperAt(c.x, c.z, sim.state.upgrades) !== m) continue;
+      c.swept = true;
+      const a = m.yaw + (slot++ / s.traySlots) * Math.PI * 2;
+      const dx = m.x + Math.sin(a) * s.trayRadiusM - c.x;
+      const dz = m.z + Math.cos(a) * s.trayRadiusM - c.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 1e-3) continue;
+      const k = Math.min(1, step / d);
+      c.x += dx * k;
+      c.z += dz * k;
+      m.pullCount++;
+    }
+  }
+
+  /** 수거기를 때렸을 때. 충격파가 나가면 { pulsed: true, area, count } */
+  strikeSweeper(m, sim) {
+    const up = sim.state.upgrades;
+    const level = up.sweeper_pulse || 0;
+    const at = { id: m.id, x: m.x, y: m.y, z: m.z };
+    if (level < 1 || m.cooldownSec > 0) {
+      const reason = level < 1 ? 'locked' : 'cooldown';
+      sim.events.push({ type: 'sweeper_clang', ...at, reason, remainingSec: m.cooldownSec });
+      return { pulsed: false, reason };
+    }
+    const s = BALANCE.machines.scrap_sweeper;
+    const radius = getSweeperRadius(up.sweeper_radius || 0);
+    m.cooldownSec = s.pulseCooldownSec;
+    m.rushSec = s.pulsePullSec;
+    const area = sim.snowGrid.clearThinSnow(m.x, m.z, radius, getSweeperPulseThinDepth(level));
+    sim._collectMeltwater(area, m.x, m.z, { burst: true });
+    const count = sim.state.droppedChunks.filter((c) => this.getSweeperAt(c.x, c.z, up) === m).length;
+    sim.events.push({ type: 'sweeper_pulse', ...at, radius, area, count });
+    return { pulsed: true, area, count };
+  }
+
+  // ── 스프링 투석 발판 ─────────────────────────────────────────────────────
+
+  /** 발판에 올라온 눈덩이를 튕겨 보낸다. 분열 갈퀴가 있으면 부채꼴로 쪼갠다 */
+  _updateKicker(m, dt, sim) {
+    const s = BALANCE.machines.spring_kicker;
+    m.kickSec = Math.max(0, m.kickSec - dt);
+    for (const ball of sim.snowballPool.activeList.slice()) {
+      const state = ball.state;
+      if (state !== SNOWBALL_STATES.FREE_ROLLING && state !== SNOWBALL_STATES.AIRBORNE && state !== SNOWBALL_STATES.HELD_ROLLING) continue;
+      if (ball.rampCooldown > 0 || ball.position.y - ball.radius - m.y > s.triggerHeightM) continue;
+      if (Math.hypot(ball.position.x - m.x, ball.position.z - m.z) > s.triggerRadiusM + ball.radius * s.triggerBallRatio) continue;
+      this._kickBall(m, ball, sim);
+    }
+  }
+
+  _kickBall(m, ball, sim) {
+    const s = BALANCE.machines.spring_kicker;
+    const up = sim.state.upgrades;
+    if (sim.state.player.heldSnowballId === ball.id) sim.releaseHeldSnowball(false);
+    const canSplit = ball.generation < BALANCE.snowball.maxGeneration;
+    const count = canSplit ? getKickerSplitCount(up.kicker_splitter || 0) : 1;
+    const { horiz, vy } = getKickerLaunchVelocity(up.kicker_tension || 0);
+    const radius = getKickerSplitRadius(ball.radius, count);
+    const shot = {
+      x: m.x, y: m.y + s.launchHeightM + radius, z: m.z, vy, radius,
+      heat: Math.min(ball.maxHeat, ball.heat + ball.maxHeat * getKickerPreheatRatio(up.kicker_preheat || 0)),
+      maxHeat: ball.maxHeat,
+      hitCount: ball.hitCount,
+      generation: ball.generation + (count > 1 ? 1 : 0),
+      state: SNOWBALL_STATES.AIRBORNE,
+      launchedByHammer: true,
+      overchargeTimer: ball.overchargeTimer,
+      rampLaunched: true,
+      kicked: true,
+      rampCooldown: s.retriggerSec,
+      fromCourse: true,
+    };
+    const { id } = ball;
+    sim.snowballPool.release(ball);
+    for (const a of getKickerFanAnglesRad(count)) {
+      sim.snowballPool.acquire({ ...shot, vx: Math.sin(m.yaw + a) * horiz, vz: Math.cos(m.yaw + a) * horiz }, up.maxActiveBalls || 0);
+    }
+    m.kickSec = s.kickSec;
+    sim.events.push({ type: 'kicker_launched', id: m.id, ballId: id, splitCount: count, radius, yaw: m.yaw, x: m.x, y: m.y + s.launchHeightM, z: m.z });
+  }
+
+  // ── 중계 증기 말뚝 ───────────────────────────────────────────────────────
+
+  /** 보일러에서 가까운 것부터 차례로 이어 붙인다. 말뚝이나 연결 거리가 바뀔 때만 다시 잇는다 */
+  _linkRelays(upgrades) {
+    const range = getRelayLinkRange(upgrades.relay_range || 0);
+    if (range === this._linkRange) return;
+    this._linkRange = range;
+    const linked = [{ id: 0, x: WORLD.hearthPos.x, z: WORLD.hearthPos.z }];
+    const loose = this.items.filter((m) => m.type === 'relay_valve');
+    for (const m of loose) m.link = null;
+    while (loose.length > 0) {
+      let best = null;
+      for (const m of loose) {
+        for (const node of linked) {
+          const d = Math.hypot(m.x - node.x, m.z - node.z);
+          if (d <= range && (!best || d < best.d)) best = { m, node, d };
+        }
+      }
+      if (!best) break;
+      best.m.link = { id: best.node.id, x: best.node.x, z: best.node.z };
+      linked.push(best.m);
+      loose.splice(loose.indexOf(best.m), 1);
+    }
+  }
+
+  isRelayLinked(m, upgrades) {
+    this._linkRelays(upgrades);
+    return m.link !== null;
+  }
+
+  /** 이 자리에 말뚝을 놓으면 이어질 연결점: { x, z, distM, connected } */
+  findRelayNode(x, z, upgrades) {
+    this._linkRelays(upgrades);
+    let best = { x: WORLD.hearthPos.x, z: WORLD.hearthPos.z, distM: Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) };
+    for (const m of this.items) {
+      if (m.type !== 'relay_valve' || !m.link) continue;
+      const distM = Math.hypot(x - m.x, z - m.z);
+      if (distM < best.distM) best = { x: m.x, z: m.z, distM };
+    }
+    return { ...best, connected: best.distM <= this._linkRange };
+  }
+
+  /** 이어진 배관의 옆 폭 안인지 */
+  isOnRelayLine(x, z, upgrades) {
+    this._linkRelays(upgrades);
+    const half = BALANCE.machines.relay_valve.warmHalfWidthM;
+    return this.items.some((m) => m.type === 'relay_valve' && m.link && distToSegment(x, z, m.x, m.z, m.link.x, m.link.z) <= half);
+  }
+
+  /** 방열 통로: 배관을 따라 눈을 녹여 둔다 (융해수는 남기지 않는다) */
+  _updateRelay(m, dt, sim) {
+    const up = sim.state.upgrades;
+    if (!this.isRelayLinked(m, up) || (up.relay_warmLine || 0) < 1) return;
+    const s = BALANCE.machines.relay_valve;
+    m.warmSec += dt;
+    if (m.warmSec < s.warmPulseSec) return;
+    const depth = getRelayWarmRate(up.relay_warmLine) * m.warmSec;
+    m.warmSec = 0;
+    const steps = Math.max(1, Math.ceil(Math.hypot(m.x - m.link.x, m.z - m.link.z) / s.warmStepM));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      sim.snowGrid.meltCircle(m.x + (m.link.x - m.x) * t, m.z + (m.link.z - m.z) * t, s.warmHalfWidthM, depth);
+    }
+  }
+
   // ── 공통 ─────────────────────────────────────────────────────────────────
 
   update(dt, sim) {
@@ -253,7 +459,10 @@ export class Ch1MachineManager {
     for (const m of this.items) {
       if (m.type === 'heat_stake') this._updateStake(m, dt, sim);
       else if (m.type === 'hand_sled') this._updateSled(m, dt, sim);
-      else this._updatePinger(m, dt, sim);
+      else if (m.type === 'clockwork_pinger') this._updatePinger(m, dt, sim);
+      else if (m.type === 'scrap_sweeper') this._updateSweeper(m, dt, sim);
+      else if (m.type === 'spring_kicker') this._updateKicker(m, dt, sim);
+      else this._updateRelay(m, dt, sim);
       m.y += (sim.getSnowSurfaceY(m.x, m.z) - m.y) * settle;
     }
   }
@@ -269,7 +478,7 @@ export class Ch1MachineManager {
   deserialize(data, sim, readChunks) {
     this.clear();
     const up = sim.state.upgrades;
-    for (const type of READY_TYPES) {
+    for (const type of MACHINE_TYPES) {
       const n = Math.floor(Number(data?.owned?.[type]) || 0);
       this.owned[type] = Math.max(0, Math.min(BALANCE.machines[type].maxOwned, n));
     }

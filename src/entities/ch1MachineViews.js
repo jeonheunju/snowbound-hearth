@@ -2,16 +2,25 @@
  * SNOWBOUND HEARTH — Ch.1 소형 기계 3D 모델과 연출
  *
  * - buildMachineModel: 기계 모델 (종류마다 한 번 만들고 복제해 형상을 나눠 쓴다). 정면은 +Z
- * - Ch1MachineView: 설치된 기계 · 썰매 짐과 밧줄 · 지열 바닥 · 탐지 파동 · 조립 패드 연출
+ * - Ch1MachineView: 설치된 기계 · 썰매 짐과 밧줄 · 지열 바닥 · 증기 배관 · 파동 · 조립 패드 연출
  */
 
-import { OUTPOST, getGroundElevation } from '../config.js?v=75';
-import { BALANCE, getHeatStakeRadius } from '../data/balance.js?v=75';
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=75';
-import { PartBatch } from '../art/partBatch.js?v=75';
+import { OUTPOST, WORLD, getGroundElevation } from '../config.js?v=76';
+import { BALANCE, getHeatStakeRadius } from '../data/balance.js?v=76';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=76';
+import { PartBatch } from '../art/partBatch.js?v=76';
 
 const HALF_PI = Math.PI * 0.5;
 const VIEW_DIST_M = 95;
+
+/** 투석 발판 판의 기울기 (앞쪽이 들린다) */
+const KICKER_REST_RAD = -0.3;
+const KICKER_POP_RAD = -1.05;
+const KICKER_PLATE_M = 1.5;
+
+const PIPE_RADIUS_M = 0.085;
+const PIPE_STEP_M = 0.9;      // 배관이 땅을 따라 휘는 간격
+const PIPE_RECHECK_SEC = 0.7; // 눈이 녹아 바닥이 낮아졌는지 다시 보는 주기
 
 /** 썰매 짐칸 자리 [x, y, z]. 아래층 4개 위에 3개를 얹는다 */
 const CARGO_SLOTS = [
@@ -110,7 +119,103 @@ function buildPinger(THREE, m, coalMat) {
   return root;
 }
 
-const BUILDERS = { heat_stake: buildStake, hand_sled: buildSled, clockwork_pinger: buildPinger };
+/** 고철 수거기: 구리 코일을 감은 말굽 전자석 + 도는 수집 디스크 + 황동 바구니 */
+function buildSweeper(THREE, m, coalMat) {
+  const root = new THREE.Group();
+  const b = new PartBatch(THREE);
+  b.cyl(m.castIron, 0.5, 0.58, 0.1, [0, 0.05, 0], undefined, 20);
+  for (const s of [-1, 1]) {
+    b.cyl(m.darkIron, 0.12, 0.13, 0.75, [s * 0.36, 0.62, 0], undefined, 14);
+    for (let i = 0; i < 6; i++) b.torus(m.copper, 0.15, 0.035, [s * 0.36, 0.42 + i * 0.085, 0], [HALF_PI, 0, 0], Math.PI * 2, 18);
+    b.cyl(m.agedBrass, 0.19, 0.19, 0.06, [s * 0.36, 0.28, 0], undefined, 16);
+  }
+  b.torus(m.darkIron, 0.36, 0.125, [0, 0.98, 0], undefined, Math.PI, 24);            // 말굽 위쪽
+  for (let i = 0; i < 7; i++) {                                                      // 아치에 감은 코일
+    const a = 0.42 + (i / 6) * (Math.PI - 0.84);
+    b.torus(m.copper, 0.148, 0.032, [Math.cos(a) * 0.36, 0.98 + Math.sin(a) * 0.36, 0], [HALF_PI, a, 0], Math.PI * 2, 16);
+  }
+  b.ball(coalMat, 0.07, [0, 1.52, 0]);
+  b.cyl(m.agedBrass, 0.05, 0.09, 0.1, [0, 1.45, 0], undefined, 12);
+  for (const [y, r] of [[0.2, 0.6], [0.36, 0.66]]) b.torus(m.agedBrass, r, 0.022, [0, y, 0], [HALF_PI, 0, 0], Math.PI * 2, 30); // 바구니 테
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    b.cyl(m.agedBrass, 0.012, 0.012, 0.3, [Math.cos(a) * 0.63, 0.23, Math.sin(a) * 0.63], undefined, 6);
+  }
+  b.build(root);
+  liveGroup(THREE, root, 'disc', [0, 0.17, 0], (c) => {
+    c.cyl(m.castIron, 0.5, 0.5, 0.035, [0, 0, 0], undefined, 28);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      c.box(m.copper, 0.05, 0.07, 0.38, [Math.sin(a) * 0.28, 0.05, Math.cos(a) * 0.28], [0, a + 0.5, 0], 1);
+    }
+    c.cyl(m.agedBrass, 0.1, 0.12, 0.12, [0, 0.05, 0], undefined, 14);
+  });
+  return root;
+}
+
+/** 투석 발판: 굵은 코일 스프링 2개가 받치는 경사 철판 + 옆면 황동 화살표. 앞(+Z)으로 쏜다 */
+function buildKicker(THREE, m, coalMat) {
+  const root = new THREE.Group();
+  const b = new PartBatch(THREE);
+  b.box(m.castIron, 1.5, 0.09, 1.7, [0, 0.045, 0], undefined, 1);
+  b.cyl(m.agedBrass, 0.06, 0.06, 1.5, [0, 0.14, -0.75], [0, 0, HALF_PI], 14);          // 경첩
+  for (const s of [-1, 1]) {
+    b.box(m.darkIron, 0.07, 0.16, 1.7, [s * 0.75, 0.12, 0], undefined, 1);
+    b.box(m.agedBrass, 0.045, 0.07, 0.8, [s * 0.82, 0.2, -0.1], undefined, 1);         // 방향 화살표
+    b.add(new THREE.ConeGeometry(0.15, 0.32, 4), m.agedBrass, [s * 0.82, 0.2, 0.45], [HALF_PI, 0, 0], [0.4, 1, 1]);
+  }
+  b.build(root);
+  liveGroup(THREE, root, 'springs', [0, 0.09, 0.42], (c) => {                          // 높이 1m 기준. 판 높이에 맞춰 늘인다
+    for (const s of [-1, 1]) {
+      const turns = 6;
+      const pts = Array.from({ length: turns * 12 + 1 }, (_, i) => {
+        const a = (i / 12) * Math.PI * 2;
+        return new THREE.Vector3(s * 0.4 + Math.cos(a) * 0.17, i / (turns * 12), Math.sin(a) * 0.17);
+      });
+      c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), turns * 14, 0.038, 7), m.darkIron);
+    }
+  });
+  const plate = liveGroup(THREE, root, 'plate', [0, 0.16, -0.75], (c) => {
+    c.box(m.darkIron, 1.34, 0.07, KICKER_PLATE_M, [0, 0.02, KICKER_PLATE_M / 2], undefined, 1);
+    for (let i = 0; i < 4; i++) c.box(m.castIron, 1.2, 0.03, 0.06, [0, 0.07, 0.25 + i * 0.33], undefined, 1);
+    for (const s of [-1, 1]) c.box(m.agedBrass, 0.06, 0.11, KICKER_PLATE_M, [s * 0.66, 0.04, KICKER_PLATE_M / 2], undefined, 1);
+  });
+  plate.rotation.x = KICKER_REST_RAD;
+  liveGroup(THREE, plate, 'hotplate', [0, 0.066, 0], (c) => {                          // 예열 발사판의 열선
+    for (let i = 0; i < 5; i++) c.box(coalMat, 0.05, 0.025, KICKER_PLATE_M * 0.82, [(i - 2) * 0.24, 0, KICKER_PLATE_M / 2], undefined, 1);
+  });
+  liveGroup(THREE, plate, 'blades', [0, 0.05, KICKER_PLATE_M], (c) => {                 // 분열 갈퀴의 달궈진 날
+    for (let i = 0; i < 3; i++) c.add(new THREE.ConeGeometry(0.1, 0.42, 4), coalMat, [(i - 1) * 0.38, 0.14, 0], [0.5, 0, 0], [0.35, 1, 1]);
+  });
+  return root;
+}
+
+/** 증기 말뚝: 황동 밸브 휠 + 압력 게이지 + 꼭대기 연결 램프 */
+function buildRelay(THREE, m) {
+  const root = new THREE.Group();
+  const b = new PartBatch(THREE);
+  b.cyl(m.castIron, 0.24, 0.3, 0.12, [0, 0.06, 0], undefined, 16);
+  b.cyl(m.copper, 0.1, 0.12, 0.95, [0, 0.55, 0], undefined, 16);
+  for (const y of [0.2, 0.62, 1.0]) b.cyl(m.agedBrass, 0.15, 0.15, 0.07, [0, y, 0], undefined, 12);
+  b.cyl(m.agedBrass, 0.055, 0.055, 0.26, [0, 0.82, 0.18], [HALF_PI, 0, 0], 10);        // 휠 축
+  b.cyl(m.agedBrass, 0.14, 0.14, 0.08, [0.2, 0.56, 0], [0, 0, HALF_PI], 18);           // 게이지 몸통
+  b.cyl(m.gaugeFace, 0.115, 0.115, 0.012, [0.246, 0.56, 0], [0, 0, HALF_PI], 18);
+  b.box(m.darkIron, 0.01, 0.1, 0.016, [0.257, 0.59, 0.02], [0.6, 0, 0], 1);
+  b.cyl(m.darkIron, 0.09, 0.12, 0.08, [0, 1.09, 0], undefined, 12);
+  b.build(root);
+  liveGroup(THREE, root, 'wheel', [0, 0.82, 0.3], (c) => {
+    c.torus(m.agedBrass, 0.2, 0.026, [0, 0, 0]);
+    for (let i = 0; i < 2; i++) c.box(m.agedBrass, 0.38, 0.032, 0.026, [0, 0, 0], [0, 0, i * HALF_PI], 1);
+    c.cyl(m.darkIron, 0.045, 0.045, 0.06, [0, 0, 0], [HALF_PI, 0, 0], 10);
+  });
+  liveGroup(THREE, root, 'lamp', [0, 1.2, 0], (c) => c.ball(m.agedBrass, 0.085, [0, 0, 0]));
+  return root;
+}
+
+const BUILDERS = {
+  heat_stake: buildStake, hand_sled: buildSled, clockwork_pinger: buildPinger,
+  scrap_sweeper: buildSweeper, spring_kicker: buildKicker, relay_valve: buildRelay,
+};
 const protoCache = new WeakMap();
 
 /** { root, coalMat }: root는 형상과 재질을 나눠 쓰는 복제본 */
@@ -185,7 +290,11 @@ export class Ch1MachineView {
     this._a = new THREE.Vector3();
     this._b = new THREE.Vector3();
 
-    // 탐지 파동 링 (땅을 훑고 퍼진다)
+    this.pipeMat = getSteampunkMaterials(THREE).copper;
+    this.lampMats = [[0x3d0d08, 0xff1206], [0x0c3a18, 0x14e050]].map(([color, emissive]) => // [끊김, 이어짐]
+      new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: 1.1, roughness: 0.4 }));
+
+    // 파동 링 (땅을 훑고 퍼진다)
     this.waves = Array.from({ length: 4 }, () => {
       const mat = new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
       const mesh = new THREE.Mesh(new THREE.RingGeometry(0.965, 1, 96), mat);
@@ -264,10 +373,11 @@ export class Ch1MachineView {
 
   // ── 탐지 파동 ──────────────────────────────────────────────────────────
 
-  spawnWave(x, y, z, radius) {
+  spawnWave(x, y, z, radius, color = 0xffb347) {
     const w = this.waves[this._waveCursor];
     this._waveCursor = (this._waveCursor + 1) % this.waves.length;
     Object.assign(w, { t: 0, radius });
+    w.mat.color.setHex(color);
     w.mesh.position.set(x, y + 0.5, z);
     w.mesh.visible = true;
   }
@@ -293,7 +403,7 @@ export class Ch1MachineView {
     root.rotation.order = 'YXZ';
     this.scene.add(root);
     const e = { root, steamSec: Math.random() };
-    for (const name of ['coal', 'cargo', 'antenna', 'key']) e[name] = root.getObjectByName(name);
+    for (const name of ['coal', 'cargo', 'antenna', 'key', 'disc', 'springs', 'plate', 'hotplate', 'blades', 'wheel', 'lamp']) e[name] = root.getObjectByName(name);
     if (item.type === 'hand_sled') {
       e.cargoKey = '';
       e.rope = new this.THREE.Mesh(this.ropeGeom, this.ropeMat);
@@ -308,7 +418,114 @@ export class Ch1MachineView {
     this.scene.remove(e.root);
     if (e.rope) this.scene.remove(e.rope, e.rope2);
     this._removeWarmDisc(e);
+    this._removePipe(e);
     this.entries.delete(id);
+  }
+
+  _removePipe(e) {
+    if (!e.pipe) return;
+    this.scene.remove(e.pipe);
+    e.pipe.geometry.dispose();
+    e.pipe = null;
+  }
+
+  /** 말뚝에서 앞쪽 연결점까지 바닥(눈 표면)을 따라가는 점들. 가운데가 살짝 휜다 */
+  _getPipePoints(item) {
+    const { x: hx, z: hz } = WORLD.hearthPos;
+    let { x: bx, z: bz } = item.link;
+    if (item.link.id === 0) { // 보일러 몸통 겉면에서 끝난다
+      const cut = BALANCE.hearth.colliderRadiusM / (Math.hypot(bx - item.x, bz - item.z) || 1);
+      bx = hx + (item.x - hx) * cut;
+      bz = hz + (item.z - hz) * cut;
+    }
+    const dx = bx - item.x;
+    const dz = bz - item.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const n = Math.max(3, Math.round(len / PIPE_STEP_M));
+    const sway = Math.min(0.5, len * 0.03);
+    return Array.from({ length: n + 1 }, (_, i) => {
+      const t = i / n;
+      const off = Math.sin(t * Math.PI * 2) * sway;
+      const x = item.x + dx * t - (dz / len) * off;
+      const z = item.z + dz * t + (dx / len) * off;
+      return new this.THREE.Vector3(x, this.sim.getSnowSurfaceY(x, z) + 0.14, z);
+    });
+  }
+
+  _updatePipe(item, e, linked) {
+    const key = linked ? `${item.link.id}:${item.link.x}:${item.link.z}` : '';
+    const pts = linked ? this._getPipePoints(item) : [];
+    if (key === e.pipeKey && !pts.some((p, i) => Math.abs(p.y - e.pipePts[i].y) > 0.03)) return;
+    this._removePipe(e);
+    e.pipeKey = key;
+    e.pipePts = pts;
+    if (!linked) return;
+    const { THREE } = this;
+    e.pipe = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, PIPE_RADIUS_M, 8), this.pipeMat);
+    e.pipe.castShadow = true;
+    e.pipe.receiveShadow = true;
+    this.scene.add(e.pipe);
+  }
+
+  _updateRelay(item, e, dt, elapsedSec, spawnSteam) {
+    const on = this.sim.machines.isRelayLinked(item, this.sim.state.upgrades);
+    e.lamp.children[0].material = this.lampMats[on ? 1 : 0];
+    e.lamp.scale.setScalar(on ? 1 : 1 + 0.18 * Math.sin(elapsedSec * 7));
+    e.spinSec = Math.max(0, (e.spinSec || 0) - dt);
+    if (e.spinSec > 0) e.wheel.rotation.z += dt * 9 * e.spinSec;
+    e.steamSec -= dt;
+    if (!on || e.steamSec > 0) return;
+    e.steamSec = 0.8 + Math.random() * 0.6;
+    spawnSteam(item.x, item.y + 1.35, item.z, 0.35).peakOpacity = 0.2;
+    if ((this.sim.state.upgrades.relay_warmLine || 0) >= 1) {
+      const p = e.pipePts[Math.floor(Math.random() * e.pipePts.length)];
+      spawnSteam(p.x, p.y + 0.1, p.z, 0.45).peakOpacity = 0.16;
+    }
+  }
+
+  /** 배출한 증기가 지나갈 배관 점들 (그 말뚝에서 보일러까지) */
+  startRelayFlow(id) {
+    const out = [];
+    for (let item = this.sim.machines.getById(id); item; item = this.sim.machines.getById(item.link?.id)) {
+      const e = this.entries.get(item.id);
+      if (!e?.pipePts) break;
+      e.spinSec = 1.1;
+      out.push(...e.pipePts);
+    }
+    return out;
+  }
+
+  _updateSweeper(item, e, dt, spawnParticle) {
+    const charged = (this.sim.state.upgrades.sweeper_pulse || 0) >= 1 && item.cooldownSec <= 0;
+    e.disc.rotation.y += dt * (item.rushSec > 0 ? 14 : item.pullCount > 0 ? 6 : 1.6);
+    e.hitSec = Math.max(0, (e.hitSec || 0) - dt);
+    e.root.rotation.z = 0.12 * e.hitSec * Math.sin(e.hitSec * 60);
+    const pulling = item.pullCount > 0;
+    if ((!pulling && !charged) || Math.random() >= dt * (pulling ? 22 : 5)) return;
+    const a = Math.random() * Math.PI * 2;
+    const r = pulling ? 1.6 : 0.45;
+    spawnParticle({
+      x: item.x + Math.cos(a) * r, y: item.y + (pulling ? 0.4 : 1.1), z: item.z + Math.sin(a) * r,
+      vx: -Math.cos(a) * r * 1.6, vy: 0.7, vz: -Math.sin(a) * r * 1.6,
+      gravity: 0, scale: 0.16, maxLife: 0.5, color: Math.random() < 0.5 ? 0x7ad8ff : 0xffa24a,
+    });
+  }
+
+  /** 맞은 수거기가 부르르 떤다 */
+  shakeSweeper(id) {
+    const e = this.entries.get(id);
+    if (e) e.hitSec = 0.5;
+  }
+
+  _updateKicker(item, e) {
+    const { kickSec } = BALANCE.machines.spring_kicker;
+    const up = this.sim.state.upgrades;
+    const t = 1 - item.kickSec / kickSec;
+    const pop = item.kickSec > 0 ? Math.exp(-t * 4.5) * Math.cos(t * 13) : 0; // 튀어 오른 뒤 출렁이며 돌아온다
+    e.plate.rotation.x = KICKER_REST_RAD + (KICKER_POP_RAD - KICKER_REST_RAD) * Math.max(-0.25, pop);
+    e.springs.scale.y = 0.07 - Math.tan(e.plate.rotation.x) * (e.springs.position.z - e.plate.position.z);
+    e.hotplate.visible = (up.kicker_preheat || 0) >= 1;
+    e.blades.visible = (up.kicker_splitter || 0) >= 1;
   }
 
   _removeWarmDisc(e) {
@@ -438,12 +655,23 @@ export class Ch1MachineView {
       const e = this.entries.get(item.id) || this._createEntry(item);
       e.root.visible = Math.hypot(item.x - p.x, item.z - p.z) < VIEW_DIST_M;
       if (e.rope) e.rope.visible = e.rope2.visible = e.root.visible;
+      if (item.type === 'relay_valve') { // 배관은 길어서 말뚝이 멀어도 살핀다
+        e.pipeCheckSec = (e.pipeCheckSec || 0) - dt;
+        const linked = sim.machines.isRelayLinked(item, sim.state.upgrades);
+        if (e.pipeCheckSec <= 0 || linked !== Boolean(e.pipe)) {
+          e.pipeCheckSec = PIPE_RECHECK_SEC;
+          this._updatePipe(item, e, linked);
+        }
+      }
       if (!e.root.visible) continue;
       e.root.position.set(item.x, item.y, item.z);
       e.root.rotation.y = item.yaw;
       if (item.type === 'heat_stake') this._updateStake(item, e, dt, elapsedSec, spawnSteam);
       else if (item.type === 'hand_sled') this._updateSled(item, e, dt, spawnParticle);
-      else this._updatePinger(item, e, dt, onPingerTick);
+      else if (item.type === 'clockwork_pinger') this._updatePinger(item, e, dt, onPingerTick);
+      else if (item.type === 'scrap_sweeper') this._updateSweeper(item, e, dt, spawnParticle);
+      else if (item.type === 'spring_kicker') this._updateKicker(item, e);
+      else this._updateRelay(item, e, dt, elapsedSec, spawnSteam);
     }
     if (this.coalMat) this.coalMat.emissiveIntensity = 2 + 0.5 * Math.sin(elapsedSec * 3.1) + 0.3 * Math.sin(elapsedSec * 11.3);
     this.warmMat.emissiveIntensity = 0.04 + 0.025 * Math.sin(elapsedSec * 1.7);

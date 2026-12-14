@@ -1,5 +1,5 @@
 ﻿/**
- * SNOWBOUND HEARTH — 동결 고철 더미 (약 190개 절차적 배치 + 6종 동결 부품 + 음파 비콘)
+ * SNOWBOUND HEARTH — 동결 고철 더미 (약 210개 절차적 배치 + 6종 동결 부품 + 음파 비콘)
  *
  * - 3단계 상태 머신: SNOW_COVERED -> EXPOSED (주변 눈 75% 이상 해빙) -> EXCAVATED (자동 삽·곡괭이·드릴 타격으로 발굴)
  * - 캐내면 자원이 바로 들어오지 않고, 얼음에 싸인 덩어리(FrozenChunk)가 손에 들린다. 거점에서 녹여야 고철·부품이 된다.
@@ -11,13 +11,14 @@ import {
   FROZEN_TIERS,
   getPingerFractureHits,
   getPingerTierUpChance,
+  getSweeperDust,
   getScrapRequiredHits,
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
   getZoneAtPosition,
-} from '../data/balance.js?v=75';
-import { WORLD, getGroundElevation } from '../config.js?v=75';
-import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=75';
+} from '../data/balance.js?v=76';
+import { WORLD, getGroundElevation } from '../config.js?v=76';
+import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=76';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -271,6 +272,15 @@ export class ScrapMoundManager {
       y: m.y + 0.6,
       z: m.z,
     });
+
+    // 자석 수거기 곁에서 파내면 흙에 섞인 고철 가루가 함께 끌려 나온다
+    const sweeper = sim.machines.getSweeperAt(m.x, m.z, sim.state.upgrades);
+    if (sweeper) {
+      const dust = getSweeperDust(tier.tierIndex, tier.zone, toolLevel, sim.state.upgrades.sweeper_compress || 0);
+      sim.state.resources.scrap += dust;
+      sim.state.stats.totalScrap += dust;
+      sim.events.push({ type: 'scrap_dust', id: sweeper.id, scrap: dust, x: m.x, y: m.y + 0.4, z: m.z, tx: sweeper.x, ty: sweeper.y + 1, tz: sweeper.z });
+    }
 
     return { excavated: true, chunk, carried, mound: m };
   }

@@ -1,11 +1,12 @@
 ﻿/**
- * SNOWBOUND HEARTH — v75 30-Minute Meltwater, Frozen Scrap & Ch.1 Machine Balance Simulation
+ * SNOWBOUND HEARTH — v76 Ch.1 전체 성장 흐름 밸런스 시뮬레이션
  * 실행: node test/balance-sim.mjs
  *
- * - 융해수 휴대 탱크 -> 보일러 배출 -> 증기 동력, 동결 부품 운반 -> 1칸 해동로 -> 정제 고철 흐름 반영
- * - v75: Ch.2 코스 장치 대신 Ch.1 소형 기계 3종(열기 말뚝 · 화물 썰매 · 탐지 핀)을 만들어 쓴다
- * - 모든 성장, 해빙, 열저항, 소형 기계, 오버차지, 고철 보상, 업그레이드 비용 계산에
- *   src/data/balance.js의 원본 수식 함수만 직접 호출한다.
+ * 처음 눈을 굴릴 때부터 Ch.1 완주(정비 구역 8,000 m² + 소형 기계 6종 + 기계별 핵심 강화)까지를 1초 단위로 돌린다.
+ * - 융해수 탱크 -> 보일러/중계 말뚝 정산 -> 증기 동력, 흙무덤 -> 운반 -> 1칸 해동로 -> 고철
+ * - 1구역에서 캘 수 있는 흙무덤은 실제 배치 개수를 넘지 않는다.
+ * - 성장·해빙·비용·기계 수치는 src/data/balance.js의 원본 수식 함수만 호출한다.
+ * - 아래 대문자 상수는 게임 수치가 아니라 사람의 손놀림·동선에 대한 가정이다.
  */
 
 import {
@@ -26,7 +27,6 @@ import {
   getValleyTemperatureC,
   getZoneMeltProgress,
   FROZEN_TIERS,
-  getScrapReward,
   getPermanentMeltMultiplier,
   getWalkSpeed,
   getSprintMultiplier,
@@ -72,19 +72,29 @@ import {
   getPingerSpringSec,
   getPingerFractureHits,
   getPingerTierUpChance,
+  getThawScrap,
+  getSweeperRadius,
+  getSweeperDust,
+  getSweeperPulseThinDepth,
+  getKickerArcPoint,
+  getKickerImpactRadius,
+  getKickerPreheatRatio,
+  getKickerWaterRecovery,
+  getKickerSplitCount,
+  getKickerSplitRadius,
+  getMeteorImpactMeltDepth,
+  getRelayLinkRange,
+  getRelayPressureMult,
+  getRelayWarmLineSpeedMult,
   getScrapRequiredHits,
-} from '../src/data/balance.js?v=75';
+} from '../src/data/balance.js?v=76';
+import { SCRAP_LAYOUT } from '../src/entities/scrapMounds.js?v=76';
 
-// 지열 간헐천 5 + Thermal Roll-Bot 3 자연 해동 임계 해빙 면적
+// 지열 간헐천 5 + Thermal Roll-Bot 3 중 1·2구역 앞부분의 자연 해동 임계 해빙 면적
 const TREASURE_DISCOVERY_SCHEDULE = [
   { areaM2: 1_100, type: 'geothermal_geyser', zone: 1 },
   { areaM2: 2_400, type: 'roll_bot', zone: 1 },
   { areaM2: 32_000, type: 'geothermal_geyser', zone: 2 },
-  { areaM2: 56_000, type: 'roll_bot', zone: 2 },
-  { areaM2: 72_000, type: 'geothermal_geyser', zone: 2 },
-  { areaM2: 145_000, type: 'geothermal_geyser', zone: 3 },
-  { areaM2: 168_000, type: 'roll_bot', zone: 3 },
-  { areaM2: 215_000, type: 'geothermal_geyser', zone: 3 },
 ];
 
 const GROW_STEPS = 20;
@@ -102,6 +112,13 @@ const SHATTER_FRESH_SNOW_RATIO = 0.8; // 파편이 떨어진 곳 중 아직 눈�
 const EDGE_MELT_SHARE = 0.36;        // v72: 열전도가 최대로 닿을 때 손으로 녹인 면적 대비 추가 해빙 (실제 게임 로직을 봇으로 돌려 잰 값)
 const EDGE_MELT_EXPONENT = 3;
 const BARE_ROLL_MULT = 3.0;          // v73: 맨손 굴리기 해빙 폭 보정 (실제 게임 로직을 봇으로 돌려 잰 값: 초당 약 3 m²)
+const SEEK_RATIO = 1.6;              // 흙무덤을 골라 다니면 무작위로 녹일 때보다 이만큼 자주 만난다 (망치·탐지 핀 보너스는 따로)
+const PILE_LIMIT = 3;                // 해동로 옆에 이보다 많이 쌓이면 그때만 기다렸다가 이어 넣는다
+const NEAR_MOUNDS = 5;               // 거점 둘레에 보장된 흙무덤 수와 하나당 해빙 면적
+const NEAR_MOUND_AREA = 55;
+const WORK_RADIUS_M = 16;            // 한자리에서 일하는 범위 (수거기가 이만큼 덮으면 모든 발굴에 보너스)
+const PULSE_THIN_SHARE = 0.15;       // 손으로 녹인 자리 둘레에 남은 얇은 눈의 비율 (1 m 두께까지 털 때)
+const KICK_USE_RATIO = 0.6;          // 굴린 눈덩이를 발판으로 보내는 비율
 const DROP_OFF_SEC = 1.5;            // 거점에서 [E]로 배출·투입하는 시간
 
 /** v72: 손으로 녹인 면적 대비 잔설 열전도가 더 녹이는 비율 (두께 도달률 x 이웃 조건 완화율) */
@@ -123,14 +140,32 @@ function getFrontierM(simState) {
   return Math.sqrt(Math.max(0, simState.meltedAreaM2) / Math.PI) * FRONTIER_RATIO;
 }
 
-/** v75: 거점과 작업 구역 사이를 걷는 속도. 길목에 박은 말뚝의 지열 바닥 구간만큼 빨라진다 */
+/** 배관이 거점부터 작업 구역까지를 덮는 비율 */
+function getRelayCover(simState) {
+  const reachM = simState.machines.relay_valve * getRelayLinkRange(simState.upgrades.relay_range);
+  return Math.min(1, reachM / Math.max(1, getFrontierM(simState)));
+}
+
+/** 거점과 작업 구역 사이를 걷는 속도. 방열 배관이 깔린 구간과 길목 말뚝의 지열 바닥 구간만큼 빨라진다 */
 function getTravelSpeed(simState, walkSpd, fieldSpd) {
   const up = simState.upgrades;
-  if (up.heatStake_warmGround < 1) return fieldSpd;
-  const warmM = simState.machines.heat_stake * CORRIDOR_SHARE * 2 * getHeatStakeRadius(up.heatStake_radius);
-  const share = Math.min(1, warmM / Math.max(1, getFrontierM(simState)));
-  const warmSpd = walkSpd * getHeatStakeGroundSpeedMult(up.heatStake_warmGround);
-  return 1 / (share / Math.max(fieldSpd, warmSpd) + (1 - share) / fieldSpd);
+  const pipe = up.relay_warmLine >= 1 ? getRelayCover(simState) : 0;
+  const warmM = up.heatStake_warmGround >= 1 ? simState.machines.heat_stake * CORRIDOR_SHARE * 2 * getHeatStakeRadius(up.heatStake_radius) : 0;
+  const warm = Math.min(1 - pipe, warmM / Math.max(1, getFrontierM(simState)));
+  const pipeSpd = Math.max(fieldSpd, walkSpd * getRelayWarmLineSpeedMult(up.relay_warmLine));
+  const warmSpd = Math.max(fieldSpd, walkSpd * getHeatStakeGroundSpeedMult(up.heatStake_warmGround));
+  return 1 / (pipe / pipeSpd + warm / warmSpd + (1 - pipe - warm) / fieldSpd);
+}
+
+/** 투석 발판 한 번에 녹는 면적: 갈래마다 착탄 원 하나 */
+function getKickAreaM2(up, radius, heatRatio, snowDepth, meltResistance) {
+  const count = getKickerSplitCount(up.kicker_splitter);
+  const r = getKickerSplitRadius(radius, count);
+  let airSec = 0;
+  while (getKickerArcPoint(up.kicker_tension, airSec).height > r) airSec += 0.05;
+  const clear = Math.min(1, getMeteorImpactMeltDepth(r, airSec, 0, 1, 0) / (meltResistance * snowDepth));
+  const heat = Math.min(1, heatRatio + getKickerPreheatRatio(up.kicker_preheat));
+  return count * Math.PI * Math.pow(getKickerImpactRadius(r, airSec, up.kicker_tension), 2) * clear * SHATTER_FRESH_SNOW_RATIO * (0.8 + 0.2 * heat);
 }
 
 /** 한 번에 나를 수 있는 동결 부품 수 (손 + 썰매) */
@@ -279,13 +314,22 @@ export function computeInstantRates(simState, zoneId, skillFactor) {
   let haulSec = 0;
   let skidAreaPerSec = 0;
   if (machines.hand_sled > 0) {
-    const load = Math.min(getSledCapacity(up.sled_capacity), simState.carried.length);
+    const load = Math.max(0, simState.carried.length - getHandCarryLimit(up.handCarryLimit)); // 손에 드는 만큼은 썰매에 싣지 않는다
     haulSec = load > 0 ? (frontierM / travelSpd) * Math.max(0, 1 / getSledPullSpeedMult(load, up.sled_runners) - 1) : 0;
     const skid = getSledSkidTrail(up.sled_heatedSkids);
     if (skid.enabled) skidAreaPerSec = (skid.widthM * frontierM * Math.min(1, skid.meltDepth / (meltResistance * snowDepth))) / visitSec;
   }
-  const machineAreaPerSec = stakeAreaPerSec + skidAreaPerSec;
-  const machineLitersPerSec = litersOf(skidAreaPerSec, 0, false);
+  // 고철 수거기: 일하는 자리 둘레의 얇은 눈을 충격파로 턴다 (고철 쪽 효과는 발굴에서 계산)
+  const sweepCover = machines.scrap_sweeper > 0 ? Math.min(1, getSweeperRadius(up.sweeper_radius) / WORK_RADIUS_M) : 0;
+  const pulseAreaPerSec = manualAreaPerSec * PULSE_THIN_SHARE * sweepCover * Math.min(1, getSweeperPulseThinDepth(up.sweeper_pulse) / snowDepth);
+  // 투석 발판
+  const kickAreaPerSec = machines.spring_kicker > 0
+    ? (getKickAreaM2(up, cycle.endR, avgHeatRatio, snowDepth, meltResistance) * KICK_USE_RATIO * manualDuty) / visitSec
+    : 0;
+  const machineAreaPerSec = stakeAreaPerSec + skidAreaPerSec + pulseAreaPerSec + kickAreaPerSec;
+  const machineLitersPerSec =
+    litersOf(skidAreaPerSec + pulseAreaPerSec, 0, false) +
+    litersOf(kickAreaPerSec, 0, false) * getKickerWaterRecovery(up.kicker_preheat).yieldMult;
 
   return {
     fullCycleSec: fullCycle.sec,
@@ -295,21 +339,55 @@ export function computeInstantRates(simState, zoneId, skillFactor) {
     litersPerSec: manualLitersPerSec + machineLitersPerSec,
     visitSec,
     haulSec,
+    sweepCover,
     activeFillSec: getPortableTankCapacity(up.tankCapacity) / Math.max(1e-9, manualLitersPerSec / manualDuty), // 쉬지 않고 손을 놀릴 때
     manualAreaPerSec,
     autoAreaPerSec: stakeAreaPerSec,
   };
 }
 
-/** 탱크 용량과 거점 왕복 주기까지 따진 실제 증기 동력 수입 (초당) */
-export function getSteamIncomePerSec(simState, rates) {
-  const up = simState.upgrades;
-  const cycle = rates.visitSec + rates.haulSec + DROP_OFF_SEC;
-  const liters = Math.min(getPortableTankCapacity(up.tankCapacity), rates.litersPerSec * cycle);
-  return getBoilerConversion(liters, up.boilerEfficiency) / cycle;
+/** 한 번 오가는 동안 정산할 수 있는 물의 한도. 배관이 닿는 만큼은 들판에서 한 번 더 비운다 */
+function getTripCapacityL(simState) {
+  return getPortableTankCapacity(simState.upgrades.tankCapacity) * (1 + getRelayCover(simState));
 }
 
-export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMachines = true } = {}) {
+/** 한 번 오간 물의 증기 동력. 중계 말뚝으로 비운 몫에는 가압 보너스가 붙는다 */
+function settleTrip(simState, liters) {
+  const share = getRelayCover(simState);
+  return getBoilerConversion(liters, simState.upgrades.boilerEfficiency) * (1 + share * (getRelayPressureMult(simState.upgrades.relay_pressure) - 1));
+}
+
+/** 탱크 용량과 거점 왕복 주기까지 따진 실제 증기 동력 수입 (초당) */
+export function getSteamIncomePerSec(simState, rates) {
+  const cycle = rates.visitSec + rates.haulSec + DROP_OFF_SEC;
+  return settleTrip(simState, Math.min(getTripCapacityL(simState), rates.litersPerSec * cycle)) / cycle;
+}
+
+const MACHINE_IDS = CH1_MACHINES.map((m) => m.id);
+const newMachines = () => Object.fromEntries(MACHINE_IDS.map((id) => [id, 0]));
+
+/** Ch.1 완주에 필요한 기계별 핵심 강화 (각 1단계) */
+const CORE_UPGRADES = ['heatStake_warmGround', 'sled_capacity', 'pinger_fracture', 'sweeper_pulse', 'kicker_splitter', 'relay_warmLine'];
+
+/** 구역 안 흙무덤 수와, 하나를 만날 때까지 녹이는 면적 */
+function getMoundSupply(zoneId) {
+  const { innerRadiusM, radiusBound } = BALANCE.zones[zoneId - 1];
+  const count = SCRAP_LAYOUT.filter((m) => m.zone === zoneId).length;
+  return { count, areaPerMound: (Math.PI * (radiusBound ** 2 - innerRadiusM ** 2)) / count / SEEK_RATIO };
+}
+const MOUND_SUPPLY = { 1: getMoundSupply(1), 2: getMoundSupply(2) };
+
+/** 해동로에서 다 녹은 덩어리를 고철로 받는다 */
+function finishThaw(simState) {
+  const c = simState.furnaceChunk;
+  const gain = getThawScrap(c.tierIndex, c.zone, simState.upgrades.excavationTool, c.swept, simState.upgrades.sweeper_compress);
+  simState.scrap += gain;
+  simState.totalScrap += gain;
+  simState.thawed++;
+  simState.furnaceChunk = null;
+}
+
+export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 30, useMachines = true } = {}) {
   const simState = {
     zone: 1,
     meltedAreaM2: 0,
@@ -322,6 +400,7 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
     drains: 0,
     carried: [],        // 들고 있는 동결 부품
     waiting: [],        // 캤지만 손이 모자라 현장에 남겨 둔 부품
+    pile: [],           // 해동로 옆에 내려놓은 부품
     furnaceSec: 0,      // 해동로 남은 시간
     furnaceChunk: null,
     thawed: 0,
@@ -329,13 +408,17 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
     awaySec: 0,         // 왕복·하역으로 손이 멈춘 시간
     visits: [],
     excavatedCount: 0,
+    dug: { 1: 0, 2: 0 },
     scrapProgressArea: 0,
     unlockedGeysers: 0,
     unlockedRollBots: 0,
     nextTreasureIdx: 0,
     upgrades: Object.fromEntries(UPGRADE_DEFS.map((u) => [u.id, 0])),
-    machines: { heat_stake: 0, hand_sled: 0, clockwork_pinger: 0 },
+    machines: newMachines(),
     zone1DoneMin: null,
+    completeMin: null,  // Ch.1 완주
+    scrapAtZone1Done: 0,
+    buySecs: [],        // 강화·제작을 산 시각
   };
 
   const milestoneTimes = {};
@@ -346,23 +429,29 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
   const maxSec = maxMinutes * 60;
 
   const zone1CapM2 = Math.PI * Math.pow(BALANCE.zones[0].radiusBound, 2);
-  const zone2CapM2 = Math.PI * (Math.pow(BALANCE.zones[1].radiusBound, 2) - Math.pow(BALANCE.zones[0].radiusBound, 2));
 
   // 고철 우선 구매 순서 (플레이어가 자연스럽게 해금하는 순서)
   const scrapPriority = [
-    'unlockThermalHammer',
-    'unlockHeatStake',
-    'handCarryLimit',
-    'unlockHandSled',
-    'excavationTool',
-    'unlockPinger',
-    'heatStake_warmGround',
-    'sled_capacity',
-    'pinger_fracture',
-  ];
+    'unlockThermalHammer', 'unlockHeatStake', 'handCarryLimit', 'unlockHandSled', 'excavationTool',
+    'unlockPinger', 'unlockSweeper', 'unlockKicker', 'unlockRelay',
+    'heatStake_warmGround', 'sled_capacity', 'pinger_fracture', 'kicker_splitter', 'relay_warmLine', 'sweeper_compress',
+  ].map((id) => UPGRADE_DEFS.find((u) => u.id === id)).filter((u) => useMachines || u.station !== 'workshop');
+  const hasAllMachines = () => MACHINE_IDS.every((id) => simState.machines[id] > 0);
+  const coreDone = () => CORE_UPGRADES.every((id) => simState.upgrades[id] >= 1);
+  const onBuy = (id, sec) => {
+    simState.buySecs.push(sec);
+    unlockTimes[id] ??= sec;
+  };
 
   for (let sec = 1; sec <= maxSec; sec++) {
-    if (simState.zone1DoneMin === null && getZoneMeltProgress(1, simState.meltedAreaM2).done) simState.zone1DoneMin = sec / 60;
+    if (simState.zone1DoneMin === null && getZoneMeltProgress(1, simState.meltedAreaM2).done) {
+      simState.zone1DoneMin = sec / 60;
+      simState.scrapAtZone1Done = simState.totalScrap;
+    }
+    if (simState.completeMin === null && simState.zone1DoneMin !== null && hasAllMachines() && coreDone()) {
+      simState.completeMin = sec / 60;
+      simState.dugAtComplete = simState.dug[1];
+    }
     // 1) 구역 진출
     if (simState.zone === 1 && getZoneMeltProgress(1, simState.meltedAreaM2).done) {
       const r1 = computeInstantRates(simState, 1, skillFactor);
@@ -370,13 +459,6 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
       if (simState.meltedAreaM2 >= zone1CapM2 * 0.72 || r2.litersPerSec >= r1.litersPerSec * 1.12) {
         simState.zone = 2;
         zoneTimes[2] = sec / 60;
-      }
-    } else if (simState.zone === 2 && simState.meltedAreaM2 >= 60_000) {
-      const r2 = computeInstantRates(simState, 2, skillFactor);
-      const r3 = computeInstantRates(simState, 3, skillFactor);
-      if (simState.meltedAreaM2 >= (zone1CapM2 + zone2CapM2) * 0.72 || r3.litersPerSec >= r2.litersPerSec * 1.12) {
-        simState.zone = 3;
-        zoneTimes[3] = sec / 60;
       }
     }
 
@@ -387,7 +469,7 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
     else simState.sinceVisitSec += dt;
     const dArea = (away ? rates.autoAreaPerSec : rates.totalAreaPerSec) * dt;
     simState.meltedAreaM2 += dArea;
-    const tankCap = getPortableTankCapacity(simState.upgrades.tankCapacity);
+    const tankCap = getTripCapacityL(simState);
     const gainL = away ? 0 : rates.litersPerSec * dt;
     simState.overflowL += Math.max(0, simState.water + gainL - tankCap);
     simState.water = Math.min(tankCap, simState.water + gainL);
@@ -396,18 +478,13 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
     if (simState.furnaceChunk) {
       simState.furnaceSec -= dt;
       if (simState.furnaceSec <= 0) {
-        const c = simState.furnaceChunk;
-        const gain = getScrapReward(c.tierIndex, c.zone, simState.upgrades.excavationTool);
-        simState.scrap += gain;
-        simState.totalScrap += gain;
-        simState.thawed++;
-        simState.furnaceChunk = null;
+        finishThaw(simState);
       }
     }
 
-    // 거점 방문: 탱크 배출 + 부품 투입. 여러 개를 들고 왔으면 앞의 것이 녹을 때까지 기다린다
+    // 거점 방문: 탱크 배출 + 부품 투입. 여러 개를 들고 왔으면 해동로 옆에 내려놓고 들를 때마다 하나씩 넣는다
     if (!away && simState.sinceVisitSec >= rates.visitSec) {
-      const steam = getBoilerConversion(simState.water, simState.upgrades.boilerEfficiency);
+      const steam = settleTrip(simState, simState.water);
       simState.steamPower += steam;
       simState.totalSteam += steam;
       simState.drains++;
@@ -415,16 +492,13 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
       simState.water = 0;
       simState.sinceVisitSec = 0;
       let stay = DROP_OFF_SEC;
-      while (simState.carried.length > 0) {
+      simState.pile.push(...simState.carried.splice(0));
+      while (simState.pile.length > 0 && (!simState.furnaceChunk || simState.pile.length > PILE_LIMIT)) {
         if (simState.furnaceChunk) {
           stay += Math.max(0, simState.furnaceSec);
-          const c = simState.furnaceChunk;
-          const gain = getScrapReward(c.tierIndex, c.zone, simState.upgrades.excavationTool);
-          simState.scrap += gain;
-          simState.totalScrap += gain;
-          simState.thawed++;
+          finishThaw(simState);
         }
-        simState.furnaceChunk = simState.carried.shift();
+        simState.furnaceChunk = simState.pile.shift();
         simState.furnaceSec = getThawDurationSec(simState.furnaceChunk.tierIndex, simState.upgrades.furnaceSpeed, getThawTemperatureBonus(getValleyTemperatureC(simState.meltedAreaM2)));
       }
       simState.awaySec = rates.haulSec + stay;
@@ -435,24 +509,25 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
       ? Math.min(1, (getPingerRadius(simState.upgrades.pinger_radius) / 40) * (getPingerSpringSec(simState.upgrades.pinger_spring) / 60) * simState.machines.clockwork_pinger)
       : 0;
     const radarMult = 1.0 + ((simState.upgrades.unlockThermalHammer || 0) >= 1 ? 0.2 : 0) + PINGER_FIND_BONUS * pingCover;
-    const areaPerScrap =
-      simState.excavatedCount < 5
-        ? 55
-        : simState.zone === 1
-          ? 240
-          : simState.zone === 2
-            ? 950
-            : 2200;
-    simState.scrapProgressArea += dArea * radarMult * skillFactor;
-    if (simState.scrapProgressArea >= areaPerScrap && simState.excavatedCount < 190) {
+    const supply = MOUND_SUPPLY[simState.zone];
+    const areaPerScrap = simState.excavatedCount < NEAR_MOUNDS ? NEAR_MOUND_AREA : supply.areaPerMound;
+    simState.scrapProgressArea += dArea * radarMult;
+    if (simState.scrapProgressArea >= areaPerScrap && simState.dug[simState.zone] < supply.count) {
       simState.scrapProgressArea -= areaPerScrap;
       simState.excavatedCount++;
-      const tierIdx = simState.zone === 1 ? (simState.excavatedCount % 2) : simState.zone === 2 ? 2 + (simState.excavatedCount % 2) : 4 + (simState.excavatedCount % 2);
+      simState.dug[simState.zone]++;
+      const tierIdx = (simState.zone - 1) * 2 + (simState.excavatedCount % 2);
       const lucky = (simState.excavatedCount * 0.618) % 1 < pingCover * getPingerTierUpChance(simState.upgrades.pinger_fracture);
       const tier = FROZEN_TIERS[Math.min(FROZEN_TIERS.length - 1, tierIdx + (lucky ? 1 : 0))];
       const fracture = pingCover > 0 ? getPingerFractureHits(simState.upgrades.pinger_fracture) : 0;
       simState.awaySec += DIG_HIT_SEC * getScrapRequiredHits(FROZEN_TIERS[tierIdx].baseHits, simState.upgrades.excavationTool, fracture);
-      simState.waiting.push({ tierIndex: tier.tierIndex, zone: tier.zone });
+      const swept = (simState.excavatedCount * 0.382) % 1 < rates.sweepCover;
+      if (swept) {
+        const dust = getSweeperDust(tier.tierIndex, tier.zone, simState.upgrades.excavationTool, simState.upgrades.sweeper_compress);
+        simState.scrap += dust;
+        simState.totalScrap += dust;
+      }
+      simState.waiting.push({ tierIndex: tier.tierIndex, zone: tier.zone, swept });
     }
     // 손이 비는 대로 현장에 남겨 둔 것부터 든다
     while (!away && simState.waiting.length > 0 && simState.carried.length < getHaulLimit(simState)) {
@@ -479,36 +554,30 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
     // 6) 3초마다 작업대 구매(고철/증기 동력 분리) & 소형 기계 제작
     if (sec % 3 === 0) {
       // (a) 고철 업그레이드 / 해금 (우선순위 순)
-      for (const fId of scrapPriority) {
-        const def = UPGRADE_DEFS.find((d) => d.id === fId);
-        if (!def) continue;
-        const lvl = simState.upgrades[fId];
-        if (lvl >= def.maxLevel) continue;
-        if (getUpgradeCurrency(def, lvl) !== 'scrap') continue;
-        if (!isUpgradePrereqMet(def, simState.upgrades)) continue;
-        // 해금이 먼저다. 나머지 강화는 설계도 3종을 모두 얻은 뒤에 이어 간다
-        if (lvl >= 1 && simState.upgrades.unlockPinger === 0) continue;
-        const cost = getUpgradeCostById(fId, lvl);
+      for (const def of scrapPriority) {
+        const lvl = simState.upgrades[def.id];
+        if (lvl >= def.maxLevel || getUpgradeCurrency(def, lvl) !== 'scrap' || !isUpgradePrereqMet(def, simState.upgrades)) continue;
+        // 기계 6종과 핵심 강화를 먼저 갖추고, 두 번째 단계부터는 그 뒤에 이어 간다
+        if (lvl >= 1 && useMachines && !(hasAllMachines() && coreDone())) continue;
+        const cost = getUpgradeCostById(def.id, lvl);
         if (simState.scrap >= cost) {
           simState.scrap -= cost;
-          simState.upgrades[fId]++;
-          if (simState.upgrades[fId] === 1 && !unlockTimes[fId]) unlockTimes[fId] = sec;
-          break;
+          simState.upgrades[def.id]++;
+          onBuy(def.id, sec);
         }
-        // 우선순위가 높은 잠금 설비가 고철 부족이면 대기
-        if (lvl === 0) break;
+        break; // 모자라면 모일 때까지 기다린다
       }
 
-      // (b) 소형 기계 제작 (고철). 첫 대는 바로, 더 만드는 것은 설계도를 다 모은 뒤에
-      for (const { id, ready } of CH1_MACHINES) {
-        if (!ready || !useMachines || !isMachineUnlocked(id, simState.upgrades)) continue;
+      // (b) 소형 기계 제작 (고철). 첫 대는 바로, 중계 말뚝은 작업 구역에 닿을 만큼, 나머지 여벌은 완주 뒤에
+      for (const id of MACHINE_IDS) {
+        if (!useMachines || !isMachineUnlocked(id, simState.upgrades)) continue;
         const owned = simState.machines[id];
-        if (owned >= 2 && simState.upgrades.unlockPinger === 0) continue;
+        const wanted = owned === 0 || (id === 'relay_valve' && getRelayCover(simState) < 1) || (hasAllMachines() && coreDone());
         const cost = getMachineCraftCost(id, owned);
-        if (simState.scrap < cost) continue;
+        if (!wanted || owned >= BALANCE.machines[id].maxOwned || simState.scrap < cost) continue;
         simState.scrap -= cost;
         simState.machines[id]++;
-        if (owned === 0) unlockTimes[`craft_${id}`] = sec;
+        onBuy(`craft_${id}`, sec);
       }
 
       // (c) 증기 동력 업그레이드 중 ROI 최고 항목 구매
@@ -533,7 +602,7 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
         const areaGain = Math.max(0.01, nextRates.totalAreaPerSec - baseRates.totalAreaPerSec);
         const steamGain = Math.max(0, nextIncome - baseIncome);
         // 해빙 속도와 수입을 각각 지금 대비 비율로 본다
-        const score = ((areaGain / baseRates.totalAreaPerSec + (steamGain / Math.max(0.1, baseIncome)) * 0.7) / cost);
+        const score = useMachines && lvl === 0 && CORE_UPGRADES.includes(def.id) ? Infinity : ((areaGain / baseRates.totalAreaPerSec + (steamGain / Math.max(0.1, baseIncome)) * 0.7) / cost);
         if (score > bestScore) {
           bestScore = score;
           bestId = def.id;
@@ -544,9 +613,7 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
         const cost = getUpgradeCostById(bestId, simState.upgrades[bestId]);
         simState.steamPower -= cost;
         simState.upgrades[bestId]++;
-        if (simState.upgrades[bestId] === 1 && !unlockTimes[bestId]) {
-          unlockTimes[bestId] = sec;
-        }
+        onBuy(bestId, sec);
       }
     }
 
@@ -556,17 +623,13 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
         zone: simState.zone,
         melted: Math.round(simState.meltedAreaM2),
         areaPerSec: Number(rates.totalAreaPerSec.toFixed(1)),
-        tank: `${simState.visits.length ? Math.round(simState.visits.at(-1).liters) : 0}/${getPortableTankCapacity(simState.upgrades.tankCapacity)}`,
+        tank: `${simState.visits.length ? Math.round(simState.visits.at(-1).liters) : 0}/${Math.round(getTripCapacityL(simState))}`,
         steamPerSec: Number(getSteamIncomePerSec(simState, rates).toFixed(1)),
         mounds: simState.thawed,
         tempC: getValleyTemperatureC(simState.meltedAreaM2, simState.unlockedGeysers + simState.unlockedRollBots).toFixed(1),
         upgradesBought: Object.values(simState.upgrades).reduce((a, b) => a + b, 0),
         devices: Object.values(simState.machines).reduce((a, b) => a + b, 0),
       });
-    }
-
-    if (milestoneTimes.m_250k && sec >= Math.ceil(milestoneTimes.m_250k * 60) + 60) {
-      break;
     }
   }
 
@@ -576,14 +639,14 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45, useMa
 const isMain = import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('balance-sim.mjs');
 
 if (isMain) {
-  console.log('=== SNOWBOUND HEARTH — v75 Ch.1 Machine & Meltwater Balance Simulation ===\n');
+  console.log('=== SNOWBOUND HEARTH — v76 Ch.1 Full Growth Balance Simulation ===\n');
 
-  const avg = runBalanceSimulation({ skillFactor: 1.0, maxMinutes: 45 });
-  const casual = runBalanceSimulation({ skillFactor: 0.85, maxMinutes: 50 });
-  const active = runBalanceSimulation({ skillFactor: 1.15, maxMinutes: 45 });
-  const bare = runBalanceSimulation({ skillFactor: 1.0, maxMinutes: 45, useMachines: false });
+  const avg = runBalanceSimulation();
+  const casual = runBalanceSimulation({ skillFactor: 0.85 });
+  const active = runBalanceSimulation({ skillFactor: 1.15 });
+  const bare = runBalanceSimulation({ useMachines: false });
 
-  console.log('--- 평균 플레이어(1.00×) 3분 간격 진행 표 ---');
+  console.log('--- 평균 플레이어(1.00×) 3분 간격 진행 표 (탱크는 한 번 오가며 정산한 물 / 한도) ---');
   console.log('분(m) | 구역 | 누적 해빙(m²) | 해빙/s | 탱크(L) | 동력(⚡/s) | 해동 | 업그레이드 | 기계 | 기온');
   for (const row of avg.minuteLog) {
     console.log(
@@ -591,48 +654,59 @@ if (isMain) {
     );
   }
 
-  console.log('\n--- 5대 마일스톤 도달 시간 (평균 플레이어 1.00×) ---');
+  const fmtMin = (v) => (v == null ? '미도달' : `${v.toFixed(2)}분`);
+  const within = (v, lo, hi) => v != null && v >= lo && v <= hi;
+  const minOf = (run, id) => (run.unlockTimes[id] != null ? run.unlockTimes[id] / 60 : null);
+  const craftMins = (run) => MACHINE_IDS.map((id) => minOf(run, `craft_${id}`));
+  const goalMin = (run) => run.simState.zone1DoneMin;
+  const doneMin = (run) => run.simState.completeMin;
+  const rowAt = (run, min) => run.minuteLog.find((r) => r.min === min);
+  /** 완주 전까지 아무것도 사지 못한 가장 긴 시간 (초) */
+  const longestWaitSec = (run) => {
+    const t = [0, ...run.simState.buySecs.filter((sec) => sec <= doneMin(run) * 60)];
+    return Math.max(...t.slice(1).map((v, i) => v - t[i]));
+  };
+
+  console.log('\n--- 마일스톤 (평균 플레이어) ---');
   for (const m of BALANCE.milestones) {
     const t = avg.milestoneTimes[m.id];
-    console.log(`  ${m.areaM2.toLocaleString('en-US').padStart(7)} m² | ${t ? `${t.toFixed(2)}분` : '미도달'} | ${m.title}`);
+    if (t) console.log(`  ${m.areaM2.toLocaleString('en-US').padStart(7)} m² | ${fmtMin(t)} | ${m.title}`);
   }
-  console.log(`\n구역 진입 시점: Zone 1 (0.0m) -> Zone 2 (${avg.zoneTimes[2]?.toFixed(2) ?? 'N/A'}m) -> Zone 3 (${avg.zoneTimes[3]?.toFixed(2) ?? 'N/A'}m)`);
-  const fmtUnlock = (id) => (avg.unlockTimes[id] != null ? `${(avg.unlockTimes[id] / 60).toFixed(2)}분(${avg.unlockTimes[id]}s)` : '미해금');
-  console.log(
-    `해금 시점: 열기망치=${fmtUnlock('unlockThermalHammer')} | 첫 말뚝=${fmtUnlock('craft_heat_stake')} | 썰매=${fmtUnlock('craft_hand_sled')} | 탐지 핀=${fmtUnlock('craft_clockwork_pinger')}`
-  );
-  console.log(`잔설 정리 강화 첫 구매: 열전도=${fmtUnlock('edgeMeltConduction')} | 파편 유도=${fmtUnlock('shatterSeeking')} (최종 Lv ${avg.simState.upgrades.edgeMeltConduction} / ${avg.simState.upgrades.shatterSeeking})`);
-  const ch1 = (run) => run.simState.zone1DoneMin;
-  const fmtMin = (v) => (v == null ? '미도달' : `${v.toFixed(2)}분`);
-  console.log(`Ch.1 목표(1구역 ${getZoneMeltProgress(1, 0).goal.toLocaleString('en-US')} m²): 캐주얼(0.85×)=${fmtMin(ch1(casual))} | 평균(1.00×)=${fmtMin(ch1(avg))} | 숙련(1.15×)=${fmtMin(ch1(active))} | 기계 없이=${fmtMin(ch1(bare))}`);
-  console.log(`참고: 250,000 m²는 Ch.2 자동 장치가 있어야 닿는 거리 (평균 45분에 ${Math.round(avg.simState.meltedAreaM2).toLocaleString('en-US')} m²)`);
+  console.log('\n--- 첫 제작 시각 (캐주얼 / 평균 / 숙련) ---');
+  console.log(`  열기 망치 | ${[casual, avg, active].map((r) => fmtMin(minOf(r, 'unlockThermalHammer'))).join(' / ')}`);
+  CH1_MACHINES.forEach((m, i) => console.log(`  ${m.name} | ${[casual, avg, active].map((r) => fmtMin(craftMins(r)[i])).join(' / ')}`));
+  console.log(`  정비 구역 ${getZoneMeltProgress(1, 0).goal.toLocaleString('en-US')} m² | ${[casual, avg, active].map((r) => fmtMin(goalMin(r))).join(' / ')} (기계 없이 ${fmtMin(goalMin(bare))})`);
+  console.log(`  Ch.1 완주 | ${[casual, avg, active].map((r) => fmtMin(doneMin(r))).join(' / ')}`);
+  console.log(`1구역 흙무덤 ${MOUND_SUPPLY[1].count}개 가운데 완주까지 평균 ${avg.simState.dugAtComplete}개 발굴, 목표 달성까지 고철 ${avg.simState.scrapAtZone1Done} ⚙️`);
 
-  const toMin = (id) => (avg.unlockTimes[id] != null ? avg.unlockTimes[id] / 60 : null);
-  const hammerMin = toMin('unlockThermalHammer');
-  const stakeMin = toMin('craft_heat_stake');
-  const sledMin = toMin('craft_hand_sled');
-  const pingerMin = toMin('craft_clockwork_pinger');
-  const within = (v, lo, hi) => v != null && v >= lo && v <= hi;
-
-  // 첫 탱크(강화 없음)와 강화 1·2단계가 차는 시간: 쉬지 않고 굴리고 깰 때
-  const fillSec = (tankLvl) => computeInstantRates({
+  // 탱크 강화별 주기: 쉬지 않고 굴리고 깰 때 한 통이 차는 시간
+  const fills = [0, 1, 2, 3, 4, 5].map((tankCapacity) => computeInstantRates({
     meltedAreaM2: 200, unlockedGeysers: 0, unlockedRollBots: 0,
-    upgrades: { ...Object.fromEntries(UPGRADE_DEFS.map((u) => [u.id, 0])), tankCapacity: tankLvl },
+    upgrades: { ...Object.fromEntries(UPGRADE_DEFS.map((u) => [u.id, 0])), tankCapacity },
     carried: [],
-    machines: { heat_stake: 0, hand_sled: 0, clockwork_pinger: 0 },
-  }, 1, 1.0).activeFillSec;
-  const fills = [0, 1, 2].map(fillSec);
+    machines: newMachines(),
+  }, 1, 1.0).activeFillSec);
+  const fillSteps = fills.slice(1).map((v, i) => v / fills[i]);
+
+  const hammerMin = minOf(avg, 'unlockThermalHammer');
+  const crafts = craftMins(avg);
+  const craftGaps = crafts.slice(1).map((v, i) => v - crafts[i]);
+  const runs = [casual, avg, active];
 
   const checks = [
-    { ok: fills[0] >= 25 && fills[0] <= 35 && fills[1] > fills[0] && fills[2] > fills[1], msg: `휴대 탱크 차는 시간 25~35초, 강화마다 점진 증가 (Lv0 ${fills[0].toFixed(1)}초 -> Lv1 ${fills[1].toFixed(1)}초 -> Lv2 ${fills[2].toFixed(1)}초)` },
-    { ok: avg.simState.thawed >= 40 && avg.simState.drains >= 25, msg: `보일러 배출 ${avg.simState.drains}회 · 동결 부품 해동 ${avg.simState.thawed}개로 진행` },
-    { ok: hammerMin !== null && hammerMin >= 1.0 && hammerMin <= 3.5, msg: `열기 망치 해금 1.5~3.0분대 (${hammerMin?.toFixed(2)}분)` },
-    { ok: within(stakeMin, 3, 6), msg: `첫 열기 말뚝 제작 3~6분 (${fmtMin(stakeMin)})` },
-    { ok: within(sledMin, stakeMin, 10) && within(pingerMin, sledMin, 13), msg: `화물 썰매 → 탐지 핀 차례로 제작 (${fmtMin(sledMin)} → ${fmtMin(pingerMin)})` },
-    { ok: pingerMin < ch1(avg), msg: '기계 3종을 모두 갖춘 뒤에 Ch.1 목표에 닿음' },
-    { ok: within(ch1(avg), 11, 19) && within(ch1(casual), 11, 24) && ch1(active) < ch1(avg), msg: `Ch.1 목표 달성 11~19분 (평균 ${fmtMin(ch1(avg))}, 캐주얼 ${fmtMin(ch1(casual))})` },
-    { ok: ch1(avg) < ch1(bare), msg: `소형 기계를 쓰면 더 빠름 (없이 ${fmtMin(ch1(bare))})` },
-    { ok: avg.simState.meltedAreaM2 > 25_000 && Boolean(avg.zoneTimes[2]), msg: `Ch.1 뒤에도 2구역 해빙이 이어짐 (Z2=${avg.zoneTimes[2]?.toFixed(1)}m)` },
+    { ok: within(fills[0], 25, 35), msg: `초반 탱크: 강화 없이 ${fills[0].toFixed(1)}초면 100% (25~35초)` },
+    { ok: fillSteps.every((r) => r > 1.1 && r < 1.35), msg: `탱크 강화 Lv0→5: ${fills.map((v) => v.toFixed(0)).join(' → ')}초, 단계마다 최대 ×${Math.max(...fillSteps).toFixed(2)}` },
+    { ok: [casual, avg].every((r) => within(minOf(r, 'unlockThermalHammer'), 2, 4)) && minOf(active, 'unlockThermalHammer') < hammerMin, msg: `첫 열기 망치 2~4분 (캐주얼 ${fmtMin(minOf(casual, 'unlockThermalHammer'))}, 평균 ${fmtMin(hammerMin)}, 숙련자는 더 빨라 ${fmtMin(minOf(active, 'unlockThermalHammer'))})` },
+    { ok: avg.simState.waiting.length <= 6 && avg.simState.thawed >= avg.simState.excavatedCount - 10, msg: `발굴 → 운반 → 1칸 해동이 밀리지 않음 (발굴 ${avg.simState.excavatedCount} / 해동 ${avg.simState.thawed})` },
+    { ok: within(crafts[0], hammerMin, 6), msg: `첫 열기 말뚝 6분 안 (${fmtMin(crafts[0])})` },
+    { ok: craftGaps.every((g) => g > 0.3 && g < 3.5), msg: `기계 6종을 차례로 제작, 간격 ${craftGaps.map((g) => g.toFixed(1)).join(' / ')}분 (3.5분 안)` },
+    { ok: runs.every((r) => doneMin(r) !== null && r.unlockTimes.craft_relay_valve / 60 <= goalMin(r) + 1), msg: `정비 구역을 다 녹일 무렵 기계 6종을 갖춤 (6번째 ${fmtMin(crafts[5])}, 구역 ${fmtMin(goalMin(avg))})` },
+    { ok: within(doneMin(avg), 13, 22) && within(doneMin(casual), 13, 26), msg: `Ch.1 완주: 평균 ${fmtMin(doneMin(avg))}, 캐주얼 ${fmtMin(doneMin(casual))}` },
+    { ok: runs.every((r) => longestWaitSec(r) <= 100), msg: `완주 전 아무것도 못 사는 시간 최대 ${runs.map(longestWaitSec).join(' / ')}초 (100초 안)` },
+    { ok: runs.every((r) => r.simState.dugAtComplete <= MOUND_SUPPLY[1].count * 0.95), msg: `1구역 흙무덤을 다 캐지 않아도 완주 (${runs.map((r) => r.simState.dugAtComplete).join(' / ')} / ${MOUND_SUPPLY[1].count}개)` },
+    { ok: goalMin(avg) < goalMin(bare) + 1 && rowAt(avg, 18).melted > rowAt(bare, 18).melted * 1.2 && rowAt(avg, 18).steamPerSec > rowAt(bare, 18).steamPerSec * 1.5,
+      msg: `기계 투자가 완주 직후 돌아옴: 18분에 해빙 ${rowAt(avg, 18).melted.toLocaleString('en-US')} m² (기계 없이 ${rowAt(bare, 18).melted.toLocaleString('en-US')}), 동력 ${rowAt(avg, 18).steamPerSec} ⚡/s (기계 없이 ${rowAt(bare, 18).steamPerSec})` },
+    { ok: avg.simState.meltedAreaM2 > 15_000 && Boolean(avg.zoneTimes[2]), msg: `완주 뒤에도 2구역 해빙이 이어짐 (30분에 ${Math.round(avg.simState.meltedAreaM2).toLocaleString('en-US')} m²)` },
   ];
 
   console.log('\n=== BALANCE SIM ASSERTIONS ===');

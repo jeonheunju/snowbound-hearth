@@ -10,6 +10,7 @@ import {
   CH1_MACHINES,
   TOTAL_AREA_M2,
   getMachineDef,
+  getRelayLinkRange,
   getRemainingSnowAreaM2,
   getSnowballMaxActive,
   getZoneDef,
@@ -23,10 +24,10 @@ import {
   FROZEN_TIERS,
   PART_DEFS,
   BALANCE,
-} from '../data/balance.js?v=75';
-import { loadUiFrames } from './frameImage.js?v=75';
-import { ICON_SVG } from './icons.js?v=75';
-import { BLACKBOX_LOGS } from '../data/blackboxLogs.js?v=75';
+} from '../data/balance.js?v=76';
+import { loadUiFrames } from './frameImage.js?v=76';
+import { ICON_SVG } from './icons.js?v=76';
+import { BLACKBOX_LOGS } from '../data/blackboxLogs.js?v=76';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -35,10 +36,9 @@ const TIER_NAMES = Object.fromEntries(FROZEN_TIERS.map((t) => [t.id, t.name]));
 
 const LOCK_SVG = '<svg class="slot-lock-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="#e4bc72" stroke-width="1.6" stroke-linecap="round"/><rect x="3.5" y="6.8" width="9" height="6.8" rx="1.6" fill="#c79546" stroke="#231910" stroke-width="1.2"/><circle cx="8" cy="10.1" r="1.1" fill="#231910"/></svg>';
 
-const renderHotbar = () => CH1_MACHINES.map((m, i) => `<button type="button" class="hotbar-slot" data-slot="${i + 1}" title="${m.name} [${i + 1}]"><kbd class="slot-key">${i + 1}</kbd>${LOCK_SVG}<span class="slot-icon">${ICON_SVG[m.ready ? m.id : 'machine_planned']}</span><span class="slot-count"></span></button>`).join('');
+const renderHotbar = () => CH1_MACHINES.map((m, i) => `<button type="button" class="hotbar-slot" data-slot="${i + 1}" title="${m.name} [${i + 1}]"><kbd class="slot-key">${i + 1}</kbd>${LOCK_SVG}<span class="slot-icon">${ICON_SVG[m.id]}</span><span class="slot-count"></span></button>`).join('');
 
 const BUILD_LOCKED_TEXT = {
-  planned: () => '아직 설계 중인 기계입니다',
   locked: (name) => `거점 기계 공학대에서 ${name} 설계도 해금 필요`,
   not_crafted: (name) => `거점 기계 공학대에서 ${name} 제작 필요`,
   all_placed: (name) => `${name}: 모두 설치함 — 조준 후 [X]로 회수`,
@@ -239,7 +239,7 @@ export class TopHud {
     if (ev.type === 'water_popup') {
       this.spawnBottomPopup(`+${ev.liters.toFixed(1)} L`, 'is-water');
     } else if (ev.type === 'boiler_drained') {
-      this.spawnBottomPopup(`+${formatAmount(ev.steam)} ⚡ 보일러 정산`);
+      this.spawnBottomPopup(`+${formatAmount(ev.steam)} ⚡ ${ev.relayId === null ? '보일러 정산' : '배관 압송'}`);
     } else if (ev.type === 'tank_full') {
       this.showFeedback('탱크 가득 참 — 거점 보일러에 배출 [E]', 2600);
     } else if (ev.type === 'furnace_done') {
@@ -296,6 +296,12 @@ export class TopHud {
       this.showFeedback(`태엽을 감았습니다 — ${ev.springSec}초 동안 탐지`, 1500);
     } else if (ev.type === 'pinger_stopped') {
       this.showFeedback('탐지 핀의 태엽이 다 풀렸습니다', 1500);
+    } else if (ev.type === 'sweeper_clang') {
+      this.showFeedback(ev.reason === 'locked' ? '거점 기계 공학대에서 [자성 충격파] 강화 필요' : `충격파 충전 중 (${Math.ceil(ev.remainingSec)}초)`, 1200);
+    } else if (ev.type === 'sweeper_pulse') {
+      this.showFeedback(`자성 충격파! 눈 ${Math.round(ev.area)} m² 제거${ev.count > 0 ? ` · 덩어리 ${ev.count}개 회수` : ''}`, 1500);
+    } else if (ev.type === 'scrap_dust') {
+      this.spawnBottomPopup(`+${formatAmount(ev.scrap)} ⚙️ 고철 가루`);
     } else if (ev.type === 'retired_refund') {
       this.showMilestoneToast('쓰지 않게 된 장치와 강화를 환급했습니다', `⚡ +${formatAmount(ev.steamPower)} · ⚙️ +${formatAmount(ev.scrap)}`, 6500);
     } else if (ev.type === 'zone_unlocked') {
@@ -483,10 +489,9 @@ export class TopHud {
         const unlocked = isMachineUnlocked(m.id, upgrades);
         const owned = sim.machines.owned[m.id] || 0;
         const stock = unlocked ? sim.machines.getStock(m.id) : 0;
-        const text = !m.ready ? '예정' : !unlocked ? m.short : owned === 0 ? '제작 필요' : `${stock} / ${owned}`;
+        const text = !unlocked ? m.short : owned === 0 ? '제작 필요' : `${stock} / ${owned}`;
         const countEl = slotEl.lastElementChild;
         if (countEl.textContent !== text) countEl.textContent = text;
-        slotEl.classList.toggle('is-planned', !m.ready);
         slotEl.classList.toggle('is-locked', !unlocked);
         slotEl.classList.toggle('is-selected', activeSlot === i + 1);
         slotEl.classList.toggle('is-empty', unlocked && stock <= 0);
@@ -496,15 +501,17 @@ export class TopHud {
         if (bm.active && bm.selectedType) {
           const def = getMachineDef(bm.selectedType);
           const pv = bm.preview;
-          const status = pv.valid ? '설치 가능' : '설치 불가';
-          const html = `${def.name} (${bm.getYawDeg()}°) · ${status} · <kbd>Q/E</kbd> 15° 회전 · <kbd>좌클릭</kbd> 배치 · <kbd>우클릭/ESC</kbd> 취소`;
+          const linkOk = pv.link?.connected !== false;
+          let status = pv.valid ? '설치 가능' : '설치 불가';
+          if (pv.valid && pv.link) status = linkOk ? `배관 연결 가능 (${Math.round(pv.link.distM)} m)` : `배관이 닿지 않음 (${Math.round(pv.link.distM)} / ${getRelayLinkRange(upgrades.relay_range || 0)} m)`;
+          const html = `${def.name} (${bm.getYawDeg()}°) · ${status} · <kbd>Q/E/R</kbd> 15° 회전 · <kbd>좌클릭</kbd> 배치 · <kbd>우클릭/ESC</kbd> 취소`;
           if (html !== this._lastBuildStrip) {
             this._lastBuildStrip = html;
             this.elBuildStrip.innerHTML = html;
           }
           this.elBuildStrip.classList.add('is-visible');
-          this.elBuildStrip.classList.toggle('is-valid', pv.valid);
-          this.elBuildStrip.classList.toggle('is-invalid', !pv.valid);
+          this.elBuildStrip.classList.toggle('is-valid', pv.valid && linkOk);
+          this.elBuildStrip.classList.toggle('is-invalid', !pv.valid || !linkOk);
         } else {
           this.elBuildStrip.classList.remove('is-visible', 'is-valid', 'is-invalid');
         }

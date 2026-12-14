@@ -21,6 +21,10 @@ import {
   getMachineCraftCost,
   getSledCapacity,
   getSledPullSpeedMult,
+  getThawScrap,
+  getKickerImpactRadius,
+  getKickerWaterRecovery,
+  getRelayConversion,
   getRemainingSnowAreaM2,
   getMaxBallRadius,
   getSnowballMaxHeat,
@@ -50,7 +54,6 @@ import {
   getStationRangeM,
   getStationAimScore,
   getThawedPartCount,
-  getScrapReward,
   getValleyTemperatureC,
   getZoneMeltProgress,
   getZoneDef,
@@ -101,26 +104,26 @@ import {
   getEmberWaitingCap,
   getRollPushSpeedFactor,
   getRollStrain,
-} from './data/balance.js?v=75';
-import { OUTPOST, PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=75';
-import { findBlockingLandmark, isOnOutpostFloor, resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=75';
-import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS, getBlackboxLog, getCompassLabel, getNextBlackboxLog } from './data/blackboxLogs.js?v=75';
-import { SparseSnowField } from './snowField.js?v=75';
-import { PlayerController, createPlayerState } from './core/player.js?v=75';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=75';
+} from './data/balance.js?v=76';
+import { OUTPOST, PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=76';
+import { findBlockingLandmark, isOnOutpostFloor, resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=76';
+import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS, getBlackboxLog, getCompassLabel, getNextBlackboxLog } from './data/blackboxLogs.js?v=76';
+import { SparseSnowField } from './snowField.js?v=76';
+import { PlayerController, createPlayerState } from './core/player.js?v=76';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=76';
 import {
   SnowballPool,
   SnowballView,
   ShatterFragment,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=75';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=75';
-import { Ch1MachineManager } from './entities/ch1Machines.js?v=75';
-import { Ch1MachineView } from './entities/ch1MachineViews.js?v=75';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=75';
-import { ScrapMoundManager, ScrapMoundView, DroppedChunkView, MOUND_STATES } from './entities/scrapMounds.js?v=75';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=75';
+} from './entities/snowball.js?v=76';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=76';
+import { Ch1MachineManager } from './entities/ch1Machines.js?v=76';
+import { Ch1MachineView } from './entities/ch1MachineViews.js?v=76';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=76';
+import { ScrapMoundManager, ScrapMoundView, DroppedChunkView, MOUND_STATES } from './entities/scrapMounds.js?v=76';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=76';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 const SAVE_VERSION = 5; // v73: 융해수·증기 동력·고철 체계
@@ -137,6 +140,9 @@ function createIdleFurnace() {
   return { status: 'IDLE', chunk: null, remainingSec: 0, totalSec: 0 };
 }
 
+/** [E]로 만지는 소형 기계 */
+const E_MACHINES = new Set(['hand_sled', 'clockwork_pinger', 'relay_valve']);
+
 const PASSIVE_STATIONS = Object.freeze({
   survivor: '[E] 생존자 정비대 (주인공 강화)',
   workshop: '[E] 기계 공학대 (Ch.1 장비 제작·강화)',
@@ -150,6 +156,7 @@ function readSavedChunk(raw) {
   const tier = TIER_BY_ID.get(raw?.tierId);
   if (!tier) return null;
   const chunk = { id: String(raw.id ?? tier.id), tierId: tier.id, tierIndex: tier.tierIndex, zone: tier.zone };
+  if (raw.swept === true) chunk.swept = true;
   if (Number.isFinite(raw.x) && Number.isFinite(raw.z)) return { ...chunk, x: raw.x, z: raw.z };
   return chunk;
 }
@@ -158,7 +165,7 @@ const readSavedChunks = (list) => (Array.isArray(list) ? list.map(readSavedChunk
 
 export function createInitialState() {
   return {
-    version: '4.0.0-v75',
+    version: '4.0.0-v76',
     elapsedSec: 0,
     player: createPlayerState(),
     resources: {
@@ -316,18 +323,21 @@ export class GameSimulation {
   }
 
   /** 녹인 면적만큼 휴대 탱크에 융해수를 담는다. 넘친 물은 증기로 날아간다. 실제로 담긴 양(L)을 돌려준다 */
-  _collectMeltwater(areaM2, x, z, { y = null, hitCount = 0, isOver = false, burst = false } = {}) {
+  _collectMeltwater(areaM2, x, z, { y = null, hitCount = 0, isOver = false, burst = false, yieldMult = 1, boilerShare = 0 } = {}) {
     if (!(areaM2 > 0)) return 0;
     const zone = getZoneAtPosition(x, z, WORLD.hearthPos.x, WORLD.hearthPos.z);
     const overMult = getOverchargeWaterMultiplier(isOver, this.state.upgrades.overchargeChain || 0);
-    const gain = getMeltwaterGain(areaM2, getWaterYieldFactor(zone, hitCount, overMult));
+    const gain = getMeltwaterGain(areaM2, getWaterYieldFactor(zone, hitCount, overMult)) * yieldMult;
     const res = this.state.resources;
     const cap = this.getTankCapacity();
     const stored = Math.min(gain, Math.max(0, cap - res.portableWater));
     res.portableWater = gain > stored ? Math.max(cap, res.portableWater) : res.portableWater + stored;
     this.state.stats.totalWaterL += stored;
 
-    const spilled = gain - stored;
+    // 예열 착탄: 탱크에 못 담은 물의 일부는 증기째 보일러로 간다
+    const piped = (gain - stored) * boilerShare;
+    if (piped > 0) this._addSteam(getBoilerConversion(piped, this.state.upgrades.boilerEfficiency || 0));
+    const spilled = gain - stored - piped;
     if (spilled > 1e-9) {
       this.state.stats.totalOverflowL += spilled;
       const now = this.state.elapsedSec;
@@ -346,26 +356,49 @@ export class GameSimulation {
     return stored;
   }
 
+  _addSteam(steam) {
+    this.state.resources.steamPower += steam;
+    this.state.stats.totalSteamPower += steam;
+  }
+
+  /** 휴대 탱크를 비우고 동력으로 정산한다. relay가 있으면 그 중계 말뚝에서 압송한 것 */
+  _settleTank(relay = null) {
+    const res = this.state.resources;
+    const up = this.state.upgrades;
+    const liters = res.portableWater;
+    if (liters < BALANCE.boiler.minDrainL) return { drained: false, reason: 'empty' };
+    const steam = relay
+      ? getRelayConversion(liters, up.boilerEfficiency || 0, up.relay_pressure || 0)
+      : getBoilerConversion(liters, up.boilerEfficiency || 0);
+    res.portableWater = 0;
+    this._addSteam(steam);
+    this._resetTankNotice();
+    const { x, z } = relay || WORLD.hearthPos;
+    const y = relay ? relay.y + 0.9 : getGroundElevation(x, z) + 1.1;
+    this.events.push({ type: 'boiler_drained', liters, steam, relayId: relay?.id ?? null, x, y, z });
+    return { drained: true, liters, steam };
+  }
+
   /** 거점 보일러에 휴대 탱크를 비운다 */
   drainTankToBoiler() {
-    const res = this.state.resources;
     const p = this.state.player;
     if (!isNearHearth(p.x, p.z, BALANCE.boiler.rangeM)) return { drained: false, reason: 'too_far' };
-    if (res.portableWater < BALANCE.boiler.minDrainL) return { drained: false, reason: 'empty' };
-    const liters = res.portableWater;
-    const steam = getBoilerConversion(liters, this.state.upgrades.boilerEfficiency || 0);
-    res.portableWater = 0;
-    res.steamPower += steam;
-    this.state.stats.totalSteamPower += steam;
-    this._resetTankNotice();
-    const { x, z } = WORLD.hearthPos;
-    this.events.push({ type: 'boiler_drained', liters, steam, x, y: getGroundElevation(x, z) + 1.1, z });
-    return { drained: true, liters, steam };
+    return this._settleTank();
+  }
+
+  /** 중계 말뚝에서 탱크를 비운다. 배관이 끊겼으면 막힌다 */
+  drainTankAtRelay(relay) {
+    if (!this.machines.isRelayLinked(relay, this.state.upgrades)) {
+      this.events.push({ type: 'relay_blocked', id: relay.id, x: relay.x, y: relay.y, z: relay.z });
+      return { drained: false, reason: 'unlinked' };
+    }
+    return this._settleTank(relay);
   }
 
   /** 캐낸 얼음 덩어리를 손에 든다. 손이 꽉 찼으면 그 자리에 떨어뜨린다 */
   _takeFrozenChunk(mound) {
     const chunk = { id: mound.id, tierId: mound.tierId, tierIndex: mound.tierIndex, zone: mound.zone };
+    if (this.machines.getSweeperAt(mound.x, mound.z, this.state.upgrades)) chunk.swept = true;
     if (this.state.carriedFrozenChunks.length < this.getCarryLimit()) {
       this.state.carriedFrozenChunks.push(chunk);
       return { chunk, carried: true };
@@ -430,7 +463,7 @@ export class GameSimulation {
     if (f.remainingSec > 1e-9) return;
     const tier = TIER_BY_ID.get(f.chunk.tierId);
     const tool = this.state.upgrades.excavationTool || 0;
-    const scrap = getScrapReward(tier.tierIndex, tier.zone, tool);
+    const scrap = getThawScrap(tier.tierIndex, tier.zone, tool, f.chunk.swept, this.state.upgrades.sweeper_compress || 0);
     const partCount = getThawedPartCount(tool);
     const res = this.state.resources;
     res.scrap += scrap;
@@ -614,7 +647,7 @@ export class GameSimulation {
     return { crafted: true, owned: owned + 1, cost };
   }
 
-  // ── v75 화물 썰매 · 탐지 핀 조작 ──────────────────────────────────────────
+  // ── 소형 기계 조작 ──────────────────────────────────────────
 
   getSledInfo() {
     const sled = this.machines.getSled();
@@ -666,14 +699,15 @@ export class GameSimulation {
     return this.state.droppedChunks.findIndex((c) => Math.hypot(c.x - sled.x, c.z - sled.z) <= BALANCE.frozenChunk.pickupRangeM);
   }
 
-  /** [E]로 할 수 있는 기계 조작: { item, action } | null. action은 wind · grab · release · load · scoop · unload */
+  /** [E]로 할 수 있는 기계 조작: { item, action } | null. action은 wind · drain · blocked · grab · release · load · scoop · unload */
   _findMachineAction() {
     const pulled = this.machines.getPulledSled();
     const p = this.state.player;
     let item = null;
     let bestD = Infinity;
     for (const m of this.machines.items) {
-      if (m.type === 'heat_stake') continue;
+      if (!E_MACHINES.has(m.type)) continue;
+      if (m.type === 'relay_valve' && !this._canDrainTank()) continue;
       const d = this._distToMachine(m);
       const dot = ((m.x - p.x) * Math.sin(p.yaw) + (m.z - p.z) * Math.cos(p.yaw)) / (d || 1);
       if (d > this._machineReach(m) || d >= bestD || (dot < 0.4 && d > 1.1)) continue;
@@ -683,6 +717,7 @@ export class GameSimulation {
     const aimedBall = this.findTargetSnowball(BALANCE.snowball.grabRangeM, false)?.rayHit;
     if (item && !aimedBall) {
       if (item.type === 'clockwork_pinger') return { item, action: 'wind' };
+      if (item.type === 'relay_valve') return { item, action: this.machines.isRelayLinked(item, this.state.upgrades) ? 'drain' : 'blocked' };
       const hands = this.state.carriedFrozenChunks.length;
       const room = item.chunks.length < getSledCapacity(this.state.upgrades.sled_capacity || 0);
       if (room && hands > 0) return { item, action: 'load' };
@@ -696,6 +731,7 @@ export class GameSimulation {
   }
 
   _useMachine({ item, action }) {
+    if (action === 'drain' || action === 'blocked') return { action: 'drain_relay', ...this.drainTankAtRelay(item) };
     if (action === 'wind') {
       this.machines.windPinger(item, this.state.upgrades);
       this.events.push({ type: 'pinger_wound', id: item.id, springSec: item.springTotalSec, x: item.x, y: item.y, z: item.z });
@@ -728,6 +764,8 @@ export class GameSimulation {
 
   _getMachinePrompt({ item, action }) {
     if (action === 'wind') return item.springSec > 0 ? `[E] 태엽 다시 감기 (남은 시간 ${Math.ceil(item.springSec)}초) · [X] 회수` : '[E] 태엽 감기 · [X] 회수';
+    if (action === 'drain') return `[E] 배관으로 융해수 배출 (현재 ${this.state.resources.portableWater.toFixed(1)} L)`;
+    if (action === 'blocked') return '배관이 끊겨 배출할 수 없음 · 보일러나 이어진 말뚝에 더 가까이';
     const { count, capacity } = this.getSledInfo();
     const load = `(짐 ${count}/${capacity})`;
     if (action === 'load') return `[E] 썰매에 싣기 ${load}`;
@@ -735,6 +773,16 @@ export class GameSimulation {
     if (action === 'unload') return `[E] 덩어리 내리기 ${load} · [R] 손잡이 잡기`;
     if (action === 'release') return `[E] 손잡이 놓기 ${load}`;
     return `[E] 손잡이 잡고 끌기 ${load}${count === 0 ? ' · [X] 회수' : ''}`;
+  }
+
+  /** 조준한 기계에 덧붙이는 한마디 */
+  _getAimedMachineNote(item) {
+    const up = this.state.upgrades;
+    if (item.type === 'scrap_sweeper' && (up.sweeper_pulse || 0) >= 1) {
+      return item.cooldownSec > 0 ? ` · 충격파 충전 ${Math.ceil(item.cooldownSec)}초` : ' · [LMB] 때려서 자성 충격파';
+    }
+    if (item.type === 'relay_valve') return this.machines.isRelayLinked(item, up) ? ' · 배관 연결됨' : ' · 배관 끊김';
+    return '';
   }
 
   getFractureLevelAt(x, z) {
@@ -1254,6 +1302,16 @@ export class GameSimulation {
     }
 
     p.swingCooldown = BALANCE.hammer.swingCooldownSec;
+
+    // 2) 조준한 자석 수거기 때리기 (눈덩이를 조준했으면 눈덩이가 먼저)
+    if (!p.heldSnowballId && !this.findTargetSnowball(BALANCE.hammer.swingRangeM, false)?.rayHit) {
+      const { dx, dy, dz } = this.getLookDirection();
+      const aimed = this.machines.findTargeted(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz, BALANCE.hammer.swingRangeM);
+      if (aimed?.type === 'scrap_sweeper') {
+        this.events.push({ type: this.state.upgrades.unlockThermalHammer >= 1 ? 'hammer_swing_start' : 'hammer_push_start', hit: true, isRebound: false });
+        return { hit: true, action: 'strike_sweeper', ...this.machines.strikeSweeper(aimed, this) };
+      }
+    }
 
     let ball = null;
     let wasHeld = false;
@@ -1846,6 +1904,35 @@ export class GameSimulation {
     return deltaAreaM2;
   }
 
+  /** 투석 발판이 쏘아 올린 눈덩이의 착탄: 넓은 원형 해빙 충격파를 내고 남은 힘으로 구른다 */
+  _landKickedBall(ball) {
+    const up = this.state.upgrades;
+    const cores = this.treasures.getUnlockedCoreCount();
+    const isOver = ball.isOvercharged();
+    const overMult = getOverchargeMeltMultiplier(isOver, up.overchargeChain || 0);
+    const { x, z } = ball.position;
+    const impactRadius = getKickerImpactRadius(ball.radius, ball.airTime, up.kicker_tension || 0, overMult);
+    const area = this.snowGrid.meltCircle(x, z, impactRadius, getMeteorImpactMeltDepth(ball.radius, ball.airTime, ball.hitCount, 1, cores));
+    ball.totalMeltedM2 += area;
+    const waterGainL = this._collectMeltwater(area, x, z, {
+      y: ball.position.y, hitCount: ball.hitCount, isOver, burst: true, ...getKickerWaterRecovery(up.kicker_preheat || 0),
+    });
+    const keep = BALANCE.machines.spring_kicker.rollRetention;
+    const airTime = ball.airTime;
+    ball.velocity.set(ball.velocity.x * keep, 0, ball.velocity.z * keep);
+    ball.state = SNOWBALL_STATES.FREE_ROLLING;
+    ball.rampLaunched = false;
+    ball.kicked = false;
+    ball.airTime = 0;
+    ball.idleSec = 0;
+    ball.position.y = this.getSnowSurfaceY(x, z) + ball.radius * 0.88;
+    this.state.stats.totalMeteorImpacts += 1;
+    this.events.push({
+      type: 'meteor_impact', id: ball.id, kicked: true, x, y: ball.position.y, z,
+      impactRadius, airTime, deltaAreaM2: area, waterGainL, isOvercharged: isOver,
+    });
+  }
+
   _updateSnowballs(dt) {
     const p = this.state.player;
     const s = BALANCE.snowball;
@@ -2007,12 +2094,16 @@ export class GameSimulation {
         if (ball.position.y <= floorY) {
           ball.position.y = floorY;
           const rDef = BALANCE.contraptions.launch_ramp;
+          const wasKicked = ball.state === SNOWBALL_STATES.AIRBORNE && ball.rampLaunched && ball.kicked;
           const isMeteorLanding =
             ball.state === SNOWBALL_STATES.AIRBORNE &&
             ball.rampLaunched &&
+            !ball.kicked &&
             ball.airTime >= rDef.impactMinAirTimeSec;
 
-          if (isMeteorLanding) {
+          if (wasKicked) {
+            this._landKickedBall(ball);
+          } else if (isMeteorLanding) {
             // 점프 램프 착탄 효과: 체공 시간에 비례한 운석 착탄 해빙(Impact Crater) + 수평 속도 65% 유지하며 계속 구름
             const isOver = ball.isOvercharged();
             const airTimeSec = ball.airTime;
@@ -2240,7 +2331,7 @@ export class GameSimulation {
     const aimed = hit?.rayHit ? null : this.machines.findTargeted(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz);
     if (aimed) {
       const loaded = aimed.chunks?.length > 0;
-      p.targetInfo = { kind: 'machine', id: aimed.id, critReady: false, prompt: `${getMachineDef(aimed.type).name}${loaded ? ' · 짐을 내려야 회수할 수 있음' : ' · [X / RMB] 회수'}` };
+      p.targetInfo = { kind: 'machine', id: aimed.id, critReady: false, prompt: `${getMachineDef(aimed.type).name}${loaded ? ' · 짐을 내려야 회수할 수 있음' : `${this._getAimedMachineNote(aimed)} · [X / RMB] 회수`}` };
       return;
     }
     if (hit) {
@@ -2293,7 +2384,7 @@ export class GameSimulation {
     if (action === 'drain') return `[E] 융해수 배출 (현재 ${this.state.resources.portableWater.toFixed(1)} L)`;
     if (action === 'busy') return `해동 진행 중 (남은 시간 ${this.state.furnaceState.remainingSec.toFixed(1)}초)`;
     if (action === 'thaw') {
-      const tier = TIER_BY_ID.get(this.state.carriedFrozenChunks[0].tierId);
+      const tier = TIER_BY_ID.get((this.state.carriedFrozenChunks[0] || this._getSledAtFurnace().chunks[0]).tierId);
       return `[E] ${tier.name} 해동하기 (${this.getThawSeconds(tier.tierIndex).toFixed(1)}초)`;
     }
     const count = id === 'radio' ? ` (기록 ${this.state.blackboxLogs.length}/${BLACKBOX_LOGS.length})` : '';
@@ -2318,7 +2409,7 @@ export class GameSimulation {
     this.playerCtrl.update(clampedDt, inputOverride, this.snowGrid, this.events, up, (x, z, r, depth) => {
       const dArea = this.snowGrid.meltCircle(x, z, r, depth * getPermanentMeltMultiplier(unlockedCores));
       this._collectMeltwater(dArea, x, z);
-    }, pushFactor, this.machines.getWarmGroundAt(walkFromX, walkFromZ, up));
+    }, pushFactor, this.machines.getWarmGroundAt(walkFromX, walkFromZ, up, this.snowGrid));
     this._blockByMaxedBalls();
     this._walkDx = this.state.player.x - walkFromX;
     this._walkDz = this.state.player.z - walkFromZ;
@@ -2517,18 +2608,18 @@ export async function bootGame(canvas) {
     { sfx },
   ] = await Promise.all([
     import('three'),
-    import('./core/renderer.js?v=75'),
-    import('./snowChunks.js?v=75'),
-    import('./entities/environment.js?v=75'),
-    import('./entities/viewmodel.js?v=75'),
-    import('./entities/thawFoliage.js?v=75'),
-    import('./ui/topHud.js?v=75'),
-    import('./ui/playerStationUi.js?v=75'),
-    import('./ui/machineStationUi.js?v=75'),
-    import('./ui/menu.js?v=75'),
-    import('./ui/radioLog.js?v=75'),
-    import('./entities/baseStations.js?v=75'),
-    import('./audio/sfx.js?v=75'),
+    import('./core/renderer.js?v=76'),
+    import('./snowChunks.js?v=76'),
+    import('./entities/environment.js?v=76'),
+    import('./entities/viewmodel.js?v=76'),
+    import('./entities/thawFoliage.js?v=76'),
+    import('./ui/topHud.js?v=76'),
+    import('./ui/playerStationUi.js?v=76'),
+    import('./ui/machineStationUi.js?v=76'),
+    import('./ui/menu.js?v=76'),
+    import('./ui/radioLog.js?v=76'),
+    import('./entities/baseStations.js?v=76'),
+    import('./audio/sfx.js?v=76'),
   ]);
 
   const sim = new GameSimulation();
@@ -2567,7 +2658,7 @@ export async function bootGame(canvas) {
 
   // v75: 거점 강화소 2곳. 작업대 앞에서 [E]로만 열린다
   const onPurchased = () => {
-    sfx.playUpgradeBuy();
+    sfx.playBuildAssemble();
     const unlocked = (sim.state.upgrades.unlockThermalHammer || 0) >= 1;
     hammerView.setHammerUnlocked(unlocked);
     menu.setHammerUnlocked(unlocked);
@@ -2709,7 +2800,7 @@ export async function bootGame(canvas) {
     onReleaseHold: () => sim.releaseHeldSnowball(true),
     onHammerSwing: () => sim.performHammerSwing(),
     onHammerSlam: () => sim.performHammerSlam(),
-    onHandle: () => sim.performHandle(),
+    onHandle: () => (sim.buildMode.active ? sim.buildMode.rotateStep(1, sim) : sim.performHandle()),
     onRemoteOverdrive: () => sim.performRemoteOverdrive(),
   });
 
@@ -2870,19 +2961,28 @@ export async function bootGame(canvas) {
         );
       }
     } else if (ev.type === 'boiler_drained') {
-      sfx.playBoilerVent(ev.liters);
+      sfx.playTankDeposit(ev.liters);
       menu.completeOnboarding('drain');
       hearthView.vent();
+      const atRelay = ev.relayId !== null;
+      const src = atRelay ? ev : OUTPOST.hopper; // 중계 말뚝에서 비우면 그 자리에서 터지고 배관을 따라 흐른다
+      if (atRelay) {
+        sim.playerCtrl.addTrauma(0.16);
+        snowballView.spawnBlastRing(ev.x, ev.y - 0.7, ev.z, 2.2, true);
+        for (const pt of machineView.startRelayFlow(ev.relayId)) {
+          spawnParticle({ x: pt.x, y: pt.y + 0.1, z: pt.z, vy: 0.9 + Math.random() * 0.8, gravity: 0.4, scale: 0.4, maxLife: 0.5 + Math.random() * 0.4, color: 0xeaf9ff });
+        }
+      }
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2;
-        spawnSteam(OUTPOST.hopper.x + Math.cos(a) * 0.4, ev.y + 0.1, OUTPOST.hopper.z + Math.sin(a) * 0.4, 0.6);
+        spawnSteam(src.x + Math.cos(a) * 0.4, ev.y + 0.1, src.z + Math.sin(a) * 0.4, 0.6);
       }
       const n = scaledCount(22);
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2;
         const spd = 0.6 + Math.random() * 1.8;
         spawnParticle({
-          x: OUTPOST.hopper.x + Math.cos(a) * 0.3, y: ev.y, z: OUTPOST.hopper.z + Math.sin(a) * 0.3,
+          x: src.x + Math.cos(a) * 0.3, y: ev.y, z: src.z + Math.sin(a) * 0.3,
           vx: Math.cos(a) * spd, vy: 2.6 + Math.random() * 2.6, vz: Math.sin(a) * spd,
           gravity: 0.6, scale: 0.6 + Math.random() * 0.5, maxLife: 0.8,
           color: i % 4 === 0 ? PALETTE.goldEmber : 0xeaf9ff,
@@ -2894,7 +2994,7 @@ export async function bootGame(canvas) {
     } else if (ev.type === 'furnace_busy') {
       sfx.playFurnaceBusy();
     } else if (ev.type === 'furnace_done') {
-      if (Math.hypot(ev.x - sim.state.player.x, ev.z - sim.state.player.z) < BALANCE.frozenChunk.bellRangeM) sfx.playThawBell();
+      if (Math.hypot(ev.x - sim.state.player.x, ev.z - sim.state.player.z) < BALANCE.frozenChunk.bellRangeM) sfx.playFurnaceComplete();
       outpostView.deliver(ev.tierId);
       spawnWorldFloat(ev.x, ev.y + 0.5, ev.z, `+${formatAmount(ev.scrap)} ⚙️`, 'is-treasure');
       const n = scaledCount(24);
@@ -2912,7 +3012,7 @@ export async function bootGame(canvas) {
       stationUis[ev.station].open();
       menu.completeOnboarding('shop');
     } else if (ev.type === 'machine_crafted') {
-      sfx.playAssembly();
+      sfx.playBuildAssemble();
       machineView.startAssembly(ev.machineType);
     } else if (ev.type === 'machine_placed') {
       sfx.playContraptionPlace();
@@ -2926,12 +3026,63 @@ export async function bootGame(canvas) {
     } else if (ev.type === 'sled_grabbed' || ev.type === 'sled_released' || ev.type === 'sled_snagged') {
       sfx.playRope();
     } else if (ev.type === 'pinger_wound') {
-      sfx.playPingerWind();
+      sfx.playClockworkWind();
     } else if (ev.type === 'pinger_stopped') {
       sfx.playPingerStop();
     } else if (ev.type === 'pinger_pulse') {
       if (Math.hypot(ev.x - sim.state.player.x, ev.z - sim.state.player.z) < ev.radius) sfx.playSonarPing(ev.count);
       machineView.spawnWave(ev.x, ev.y, ev.z, ev.radius);
+    } else if (ev.type === 'relay_blocked') {
+      sfx.playFurnaceBusy();
+    } else if (ev.type === 'sweeper_clang') {
+      sfx.playMetalClang();
+      machineView.shakeSweeper(ev.id);
+    } else if (ev.type === 'sweeper_pulse') {
+      sfx.playMagnetPulse();
+      machineView.shakeSweeper(ev.id);
+      machineView.spawnWave(ev.x, ev.y, ev.z, ev.radius, 0xff8a2a);
+      machineView.spawnWave(ev.x, ev.y + 0.25, ev.z, ev.radius * 0.8, 0x4ac8ff);
+      sim.playerCtrl.addTrauma(0.34);
+      sim.playerCtrl.addKick(-0.03, 0, 3.2);
+      const n = scaledCount(44);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const spd = ev.radius * (0.7 + Math.random() * 0.7);
+        spawnParticle({
+          x: ev.x + Math.cos(a) * 0.5, y: ev.y + 0.5 + Math.random() * 0.8, z: ev.z + Math.sin(a) * 0.5,
+          vx: Math.cos(a) * spd, vy: 1 + Math.random() * 2, vz: Math.sin(a) * spd,
+          gravity: -4, scale: 0.3 + Math.random() * 0.3, maxLife: 0.75,
+          color: i % 2 ? 0x7ad8ff : 0xffa24a,
+        });
+      }
+    } else if (ev.type === 'scrap_dust') {
+      sfx.playScrapDust();
+      spawnWorldFloat(ev.tx, ev.ty + 0.7, ev.tz, `+${formatAmount(ev.scrap)} ⚙️`, 'is-treasure');
+      const n = scaledCount(16);
+      for (let i = 0; i < n; i++) {
+        const life = 0.4 + Math.random() * 0.35; // 흙무덤에서 수거기까지 날아가는 시간
+        spawnParticle({
+          x: ev.x + (Math.random() - 0.5) * 0.6, y: ev.y, z: ev.z + (Math.random() - 0.5) * 0.6,
+          vx: (ev.tx - ev.x) / life, vy: (ev.ty - ev.y) / life + 4 * life, vz: (ev.tz - ev.z) / life,
+          gravity: -8, scale: 0.24, maxLife: life, color: i % 3 ? 0xb9c2cc : 0xffc35a,
+        });
+      }
+    } else if (ev.type === 'kicker_launched') {
+      const distP = Math.hypot(ev.x - sim.state.player.x, ev.z - sim.state.player.z);
+      if (distP < 30) sfx.playSpringKick(ev.splitCount);
+      if (distP < 10) sim.playerCtrl.addTrauma(0.06 + 0.26 * (1 - distP / 10));
+      if (ev.splitCount > 1) spawnWorldFloat(ev.x, ev.y + 1.2, ev.z, `×${ev.splitCount}`, 'is-split');
+      const n = scaledCount(20);
+      for (let i = 0; i < n; i++) {
+        const a = ev.yaw + (Math.random() - 0.5) * 1.5;
+        const spd = 2 + Math.random() * 5;
+        spawnParticle({
+          x: ev.x, y: ev.y, z: ev.z,
+          vx: Math.sin(a) * spd, vy: 2.5 + Math.random() * 4, vz: Math.cos(a) * spd,
+          gravity: -9, scale: 0.36 + Math.random() * 0.3, maxLife: 0.55,
+          color: i % 3 === 0 ? PALETTE.goldEmber : PALETTE.snowSun,
+        });
+      }
     } else if (ev.type === 'chunk_picked') {
       sfx.playChunkPickup();
       spawnWorldFloat(ev.x, ev.y + 0.4, ev.z, `🧊 ${ev.tierName}`);
@@ -3252,7 +3403,7 @@ export async function bootGame(canvas) {
     snowballView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
     contraptionView.update(Math.max(0, worldDt), sim.state.elapsedSec, sim.state.upgrades);
     machineView.update(Math.max(0, worldDt), sim.state.elapsedSec, {
-      spawnParticle, spawnSteam, holdAssembly: Boolean(getOpenStation()), onPingerTick: (distM) => sfx.playPingerTick(distM),
+      spawnParticle, spawnSteam, holdAssembly: Boolean(getOpenStation()), onPingerTick: (distM) => sfx.playClockworkTick(distM),
     });
     treasureView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
     scrapView.update(Math.max(0, worldDt), sim.state.elapsedSec);

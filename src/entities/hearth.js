@@ -6,10 +6,10 @@
  * - vent(): 배출할 때 굴뚝에서 하얀 증기 기둥이 솟고 압력계 바늘이 튄다.
  */
 
-import { BALANCE, getBoilerGaugeRatio } from '../data/balance.js?v=75';
-import { OUTPOST, PALETTE, WORLD, getGroundElevation } from '../config.js?v=75';
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=75';
-import { PartBatch } from '../art/partBatch.js?v=75';
+import { BALANCE, getBoilerGaugeRatio } from '../data/balance.js?v=76';
+import { OUTPOST, PALETTE, WORLD, getGroundElevation } from '../config.js?v=76';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=76';
+import { PartBatch } from '../art/partBatch.js?v=76';
 
 export function isNearHearth(x, z, range = BALANCE.hearth.summonRangeM) {
   return Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) <= range;

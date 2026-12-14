@@ -22,10 +22,10 @@ import {
   getScorchRadius,
   getScorchStrength,
   getWakeNearFade,
-} from '../data/balance.js?v=75';
-import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=75';
-import { PLAYER } from '../config.js?v=75';
-import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=75';
+} from '../data/balance.js?v=76';
+import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=76';
+import { PLAYER } from '../config.js?v=76';
+import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=76';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',
@@ -190,6 +190,7 @@ export class ThermalSnowball {
     // Phase 2: 점프 램프 체공/착탄, 코스 장치 쿨다운, 재점화 화로, 리바운드 오버차지
     this.airTime = 0;
     this.rampLaunched = false;
+    this.kicked = false; // 투석 발판이 쏘아 올렸다 (rampLaunched와 함께 켜진다)
     this.overchargeTimer = 0;
     this.gateCooldown = 0;
     this.rampCooldown = 0;
@@ -227,6 +228,7 @@ export class ThermalSnowball {
     this.totalMeltedM2 = 0;
     this.airTime = Number(opts.airTime) || 0;
     this.rampLaunched = Boolean(opts.rampLaunched);
+    this.kicked = Boolean(opts.kicked);
     this.overchargeTimer = Math.max(0, Number(opts.overchargeTimer) || 0);
     this.gateCooldown = Math.max(0, Number(opts.gateCooldown) || 0);
     this.rampCooldown = Math.max(0, Number(opts.rampCooldown) || 0);

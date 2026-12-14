@@ -12,9 +12,9 @@ import {
   getMachineDef,
   getUpgradeCostById,
   isMachineUnlocked,
-} from '../data/balance.js?v=75';
-import { ICON_SVG } from './icons.js?v=75';
-import { StationPanel, canBuyUpgrade, renderUpgradeCard } from './stationPanel.js?v=75';
+} from '../data/balance.js?v=76';
+import { ICON_SVG } from './icons.js?v=76';
+import { StationPanel, canBuyUpgrade, renderUpgradeCard } from './stationPanel.js?v=76';
 
 export class MachineStationUI extends StationPanel {
   constructor(sim, onPurchased = null) {
@@ -29,9 +29,6 @@ export class MachineStationUI extends StationPanel {
   renderTabs() {
     const { state, machines } = this.sim;
     return CH1_MACHINES.map((m, i) => {
-      if (!m.ready) {
-        return `<button type="button" class="machine-item is-planned" disabled><i>${ICON_SVG.machine_planned}</i><span><b>${m.name}</b><small>다음 설계 준비 중</small></span></button>`;
-      }
       const unlocked = isMachineUnlocked(m.id, state.upgrades);
       const ready = this._canCraft(m.id) || UPGRADE_DEFS.some((u) => (u.machine === m.id || u.id === m.unlockKey) && canBuyUpgrade(u, state));
       const sub = unlocked ? `보유 ${machines.owned[m.id]} / ${getMachineDef(m.id).maxOwned}` : '🔒 설계도 필요';

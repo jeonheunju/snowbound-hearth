@@ -1,14 +1,27 @@
 /**
  * SNOWBOUND HEARTH — Ch.1 소형 기계 배치 모드 (조작 + 홀로그램)
  *
- * - [1~6] 슬롯 선택, [Q/E] 15도 회전, [좌클릭] 배치, [우클릭/ESC] 취소
+ * - [1~6] 슬롯 선택, [Q/E/R] 15도 회전, [좌클릭] 배치, [우클릭/ESC] 취소
  * - 설치한 기계는 조준하고 [X] 또는 [우클릭]으로 가방에 되돌린다. 설치·회수는 무료다
  * - 썰매는 한 대뿐이라, 이미 눈밭에 있으면 [2]로 불러와 자리를 옮긴다 (짐이 실려 있으면 직접 끌어야 한다)
  */
 
-import { BALANCE, CH1_MACHINES, getHeatStakeRadius, getMachineDef, getPingerRadius, isMachineUnlocked } from '../data/balance.js?v=75';
-import { PLAYER } from '../config.js?v=75';
-import { buildMachineModel } from '../entities/ch1MachineViews.js?v=75';
+import {
+  BALANCE,
+  CH1_MACHINES,
+  getHeatStakeRadius,
+  getKickerArcPoint,
+  getKickerFanAnglesRad,
+  getKickerImpactRadius,
+  getKickerSplitCount,
+  getMachineDef,
+  getPingerRadius,
+  getRelayLinkRange,
+  getSweeperRadius,
+  isMachineUnlocked,
+} from '../data/balance.js?v=76';
+import { PLAYER } from '../config.js?v=76';
+import { buildMachineModel } from '../entities/ch1MachineViews.js?v=76';
 
 const STEP_RAD = (BALANCE.machines.rotateStepDeg * Math.PI) / 180;
 
@@ -17,7 +30,7 @@ export class BuildModeController {
     this.active = false;
     this.selectedType = null;
     this.rotationSteps = 0;
-    this.preview = { x: 0, y: 0, z: 0, yaw: 0, valid: false, reason: 'inactive' };
+    this.preview = { x: 0, y: 0, z: 0, yaw: 0, valid: false, reason: 'inactive', link: null }; // link: 증기 말뚝이 이어질 연결점
   }
 
   getSelectedSlot() {
@@ -51,7 +64,6 @@ export class BuildModeController {
       sim.events.push({ type: 'build_locked', machineType: type, reason });
       return false;
     };
-    if (!info.ready) return refuse('planned');
     if (!isMachineUnlocked(type, sim.state.upgrades)) return refuse('locked');
     if (sim.machines.owned[type] <= 0) return refuse('not_crafted');
     if (sim.machines.getStock(type) <= 0) {
@@ -69,7 +81,7 @@ export class BuildModeController {
     return true;
   }
 
-  /** [Q] -15도, [E] +15도 */
+  /** [Q] -15도, [E]·[R] +15도 */
   rotateStep(deltaSteps, sim = null) {
     if (!this.active) return false;
     this.rotationSteps += Math.sign(deltaSteps) || 1;
@@ -104,6 +116,7 @@ export class BuildModeController {
     const check = sim.machines.validatePlacement(this.selectedType, pv.x, pv.z, this._getMovable(this.selectedType, sim)?.id);
     pv.valid = check.valid;
     pv.reason = check.reason;
+    pv.link = this.selectedType === 'relay_valve' ? sim.machines.findRelayNode(pv.x, pv.z, sim.state.upgrades) : null;
     return pv;
   }
 
@@ -147,7 +160,12 @@ export class BuildModeController {
 const RANGE_OF = {
   heat_stake: (up) => getHeatStakeRadius(up.heatStake_radius || 0),
   clockwork_pinger: (up) => getPingerRadius(up.pinger_radius || 0),
+  scrap_sweeper: (up) => getSweeperRadius(up.sweeper_radius || 0),
+  relay_valve: (up) => getRelayLinkRange(up.relay_range || 0),
 };
+
+const GUIDE_SEGMENTS = 72;  // 포물선 점선과 배관 선이 나눠 쓰는 토막 수
+const ARC_STEP_SEC = 0.06;
 
 export class BuildModeView {
   constructor(THREE, scene, sim) {
@@ -161,8 +179,7 @@ export class BuildModeView {
     this.ghostMat = new THREE.MeshBasicMaterial({ color: 0x38f28a, transparent: true, opacity: 0.42, depthWrite: false });
     this.guideMat = new THREE.MeshBasicMaterial({ color: 0x38f28a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, depthTest: false });
     this.models = new Map();
-    for (const { id, ready } of CH1_MACHINES) {
-      if (!ready) continue;
+    for (const { id } of CH1_MACHINES) {
       const model = buildMachineModel(THREE, id).root;
       model.traverse((o) => {
         if (!o.isMesh) return;
@@ -185,12 +202,89 @@ export class BuildModeView {
     this.arrow.renderOrder = 6;
     this.root.add(this.rangeRing, this.arrow);
 
+    // 투석 포물선 점선 · 증기 배관 선 (월드 좌표 토막) 과 착탄 예상 원
+    const seg = new THREE.CylinderGeometry(0.06, 0.06, 1, 6);
+    seg.rotateX(Math.PI * 0.5);
+    this.arcColor = new THREE.Color(0xffc04a);
+    this.lineMat = new THREE.MeshBasicMaterial({ color: 0x38f28a, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, depthTest: false });
+    this.line = new THREE.InstancedMesh(seg, this.lineMat, GUIDE_SEGMENTS);
+    this.line.frustumCulled = false;
+    this.line.renderOrder = 6;
+    this.line.visible = false;
+    this.impactRing = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48), this.lineMat);
+    this.impactRing.rotation.x = -Math.PI * 0.5;
+    this.impactRing.renderOrder = 6;
+    this.impactRing.visible = false;
+    scene.add(this.line, this.impactRing);
+    this._dummy = new THREE.Object3D();
+    this._from = new THREE.Vector3();
+    this._to = new THREE.Vector3();
+
     // 회수 조준 링
     this.recallMat = new THREE.MeshBasicMaterial({ color: 0xffb45a, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false });
     this.recallRing = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 36), this.recallMat);
     this.recallRing.rotation.x = -Math.PI * 0.5;
     this.recallRing.visible = false;
     scene.add(this.recallRing);
+  }
+
+  _addSegment([ax, ay, az], [bx, by, bz], fill = 1) {
+    if (this.line.count >= GUIDE_SEGMENTS) return;
+    this._from.set(ax, ay, az);
+    this._to.set(bx, by, bz);
+    const d = this._dummy;
+    d.position.copy(this._from).lerp(this._to, 0.5);
+    d.lookAt(this._to);
+    d.scale.set(1, 1, this._from.distanceTo(this._to) * fill);
+    d.updateMatrix();
+    this.line.setMatrixAt(this.line.count++, d.matrix);
+  }
+
+  /** 발사 방향의 포물선 점선과 착탄 원. 갈라지면 갈래들의 착탄점도 잇는다 */
+  _drawArc(pv, up) {
+    const tension = up.kicker_tension || 0;
+    const at = (t, yaw, lift = 0) => {
+      const { dist, height } = getKickerArcPoint(tension, t);
+      return [pv.x + Math.sin(yaw) * dist, pv.y + height + lift, pv.z + Math.cos(yaw) * dist];
+    };
+    let prev = at(0, pv.yaw);
+    let t = 0;
+    do {
+      t += ARC_STEP_SEC;
+      const p = at(t, pv.yaw);
+      this._addSegment(prev, p, 0.55);
+      prev = p;
+    } while (t < 4 && prev[1] > this.sim.getSnowSurfaceY(prev[0], prev[2]));
+    this.impactRing.visible = true;
+    this.impactRing.position.set(prev[0], prev[1] + 0.2, prev[2]);
+    this.impactRing.scale.setScalar(getKickerImpactRadius(BALANCE.snowball.refRadiusM, t, tension));
+    const lands = getKickerFanAnglesRad(getKickerSplitCount(up.kicker_splitter || 0)).map((a) => at(t, pv.yaw + a, 0.2));
+    for (let i = 1; i < lands.length; i++) this._addSegment(lands[i - 1], lands[i], 0.9);
+  }
+
+  /** 이어질 연결점까지의 배관 선. 닿지 않으면 토막토막 끊어 그린다 */
+  _drawPipe(pv) {
+    const n = Math.min(GUIDE_SEGMENTS, Math.max(2, Math.ceil(pv.link.distM)));
+    const at = (t) => {
+      const x = pv.x + (pv.link.x - pv.x) * t;
+      const z = pv.z + (pv.link.z - pv.z) * t;
+      return [x, this.sim.getSnowSurfaceY(x, z) + 0.18, z];
+    };
+    for (let i = 0; i < n; i++) this._addSegment(at(i / n), at((i + 1) / n), pv.link.connected ? 1 : 0.5);
+  }
+
+  _updateGuideLine(pv, type) {
+    this.line.count = 0;
+    this.impactRing.visible = false;
+    if (type === 'spring_kicker') {
+      this._drawArc(pv, this.sim.state.upgrades);
+      this.lineMat.color.copy(pv.valid ? this.arcColor : this.invalidColor);
+    } else if (type === 'relay_valve' && pv.link) {
+      this._drawPipe(pv);
+      this.lineMat.color.copy(pv.link.connected ? this.validColor : this.invalidColor);
+    }
+    this.line.visible = this.line.count > 0;
+    this.line.instanceMatrix.needsUpdate = this.line.visible;
   }
 
   update(elapsedSec) {
@@ -211,6 +305,7 @@ export class BuildModeView {
       if (range > 0) this.rangeRing.scale.setScalar(range);
       this.arrow.visible = bm.selectedType === 'hand_sled';
     }
+    this._updateGuideLine(bm.preview, bm.active ? bm.selectedType : null);
 
     const t = sim.state.player.targetInfo;
     const item = t?.kind === 'machine' ? sim.machines.getById(t.id) : null;

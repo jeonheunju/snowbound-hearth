@@ -10,7 +10,7 @@
  * - 업그레이드/보물 해동/마일스톤 따뜻한 화음 팡파르
  */
 
-import { BALANCE, getRollSoundMix } from '../data/balance.js?v=75';
+import { BALANCE, getRollSoundMix } from '../data/balance.js?v=76';
 
 const PENTATONIC_HZ = [
   523.25, // C5
@@ -374,23 +374,28 @@ export class ProceduralSfxEngine {
     this._noise(0.1, 0.18, 740, 180, 1.0);
   }
 
-  /** v75: 태엽 감기 — 톱니가 걸리는 딸깍 여덟 번과 조여드는 스프링 */
-  playPingerWind() {
+  /** 태엽 감기: 라쳇이 점점 빨라지며 드르륵 감기다가 멈춤쇠가 찰칵 걸린다 */
+  playClockworkWind() {
     this.init();
-    for (let i = 0; i < 8; i++) {
-      this._tone('square', 1500 + i * 70, 620, 0.022, 0.1, i * 0.135);
-      this._noise(0.03, 0.15, 3400, 1500, 3, i * 0.135);
+    let t = 0;
+    for (let i = 0; i < 11; i++) {
+      this._tone('square', 1450 + i * 55, 600, 0.02, 0.09, t);
+      this._noise(0.026, 0.14, 3400, 1500, 3, t);
+      t += 0.1 - i * 0.004;
     }
-    this._tone('triangle', 170, 330, 1.05, 0.07);
+    this._tone('triangle', 170, 340, t, 0.07);
+    this._tone('square', 900, 320, 0.05, 0.16, t + 0.05);
+    this._noise(0.045, 0.22, 5200, 1900, 2.2, t + 0.05);
   }
 
-  /** 도는 동안 나는 톱니 소리 (멀면 들리지 않는다) */
-  playPingerTick(distM = 0) {
+  /** 도는 동안 나는 톱니 소리와 은은한 안테나 공명 (멀면 들리지 않는다) */
+  playClockworkTick(distM = 0) {
     const near = 1 - distM / 12;
     if (near <= 0) return;
     this.init();
     this._tone('square', 1250, 800, 0.016, 0.05 * near);
     this._noise(0.018, 0.06 * near, 4200, 2600, 3);
+    this._tone('sine', 587.33, 580, 0.42, 0.028 * near);
   }
 
   playPingerStop() {
@@ -399,15 +404,56 @@ export class ProceduralSfxEngine {
     this._noise(0.05, 0.12, 1800, 700, 2, 0.28);
   }
 
-  /** 조립: 망치질 세 번 뒤 증기가 빠지고 맑은 완성음 */
-  playAssembly() {
+  /** 제작·강화 완료: 황동 렌치 세 번 두드리고 증기 피스톤이 두 번 밀어 넣는다 */
+  playBuildAssemble() {
     this.init();
     for (let i = 0; i < 3; i++) {
-      this._tone('triangle', 620 - i * 40, 240, 0.08, 0.2, i * 0.16);
-      this._noise(0.05, 0.2, 2900, 1100, 2.4, i * 0.16);
+      this._tone('triangle', 1180 - i * 90, 760 - i * 60, 0.13, 0.17, i * 0.14);
+      this._tone('sine', 2640 - i * 120, 2500 - i * 120, 0.2, 0.05, i * 0.14);
+      this._noise(0.03, 0.17, 4200, 1800, 2.4, i * 0.14);
     }
-    this._noise(0.4, 0.12, 5200, 1800, 0.8, 0.5);
-    [659.25, 987.77, 1318.51].forEach((hz, i) => this._tone('triangle', hz, hz, 0.42, 0.16, 0.78 + i * 0.08));
+    for (const t of [0.5, 0.74]) {
+      this._tone('sine', 130, 58, 0.13, 0.26, t);
+      this._noise(0.17, 0.14, 4600, 1300, 0.9, t + 0.03);
+    }
+    this._tone('triangle', 987.77, 987.77, 0.4, 0.11, 0.98);
+  }
+
+  /** 투석 발판: 굵은 코일이 텅 튕기고, 갈라지면 날카로운 파열음이 갈래 수만큼 이어진다 */
+  playSpringKick(splitCount = 1) {
+    this.init();
+    this._tone('triangle', 260, 74, 0.2, 0.34);
+    this._tone('sine', 128, 48, 0.34, 0.32);
+    for (let i = 0; i < 4; i++) this._tone('triangle', i % 2 ? 330 : 420, i % 2 ? 400 : 300, 0.09, 0.1 / (i + 1), 0.07 + i * 0.08); // 출렁이는 여운
+    this._noise(0.07, 0.24, 1900, 420, 1.2);
+    for (let i = 0; splitCount > 1 && i < splitCount; i++) {
+      this._noise(0.05, 0.2, 7600, 3200, 1.8, 0.03 + i * 0.045);
+      this._tone('sawtooth', 2300 + i * 260, 900, 0.06, 0.07, 0.03 + i * 0.045);
+    }
+  }
+
+  /** 자성 충격파: 때린 쇳소리 위로 코일이 부웅 솟았다 터진다 */
+  playMagnetPulse() {
+    this.init();
+    this._tone('triangle', 520, 210, 0.16, 0.26);
+    this._tone('sawtooth', 70, 330, 0.28, 0.12);
+    this._tone('sine', 900, 120, 0.5, 0.2, 0.12);
+    this._noise(0.5, 0.18, 5200, 500, 0.9, 0.12);
+  }
+
+  /** 충격파 없이 쇠만 울렸다 */
+  playMetalClang() {
+    this.init();
+    this._tone('triangle', 560, 520, 0.22, 0.15);
+    this._tone('sine', 1470, 1440, 0.16, 0.07);
+    this._noise(0.03, 0.14, 3600, 1600, 2);
+  }
+
+  /** 끌려온 고철 가루가 바구니에 쏟아진다 */
+  playScrapDust() {
+    this.init();
+    for (let i = 0; i < 5; i++) this._tone('square', 2100 + Math.random() * 1500, 1500, 0.02, 0.035, 0.28 + i * 0.045);
+    this._noise(0.2, 0.07, 6800, 4200, 1.6, 0.26);
   }
 
   playSledLoad() {
@@ -464,14 +510,7 @@ export class ProceduralSfxEngine {
     this._tone('sine', 400, 620, 0.12, 0.18);
   }
 
-  /** 업그레이드 / 보물 해동 / 마일스톤 따뜻한 화음 팡파르 */
-  playUpgradeBuy() {
-    this.init();
-    this._tone('triangle', 523.25, 523.25, 0.18, 0.2, 0.0);
-    this._tone('triangle', 659.25, 659.25, 0.2, 0.2, 0.055);
-    this._tone('sine', 783.99, 1046.5, 0.24, 0.18, 0.11);
-  }
-
+  /** 보물 해동 / 마일스톤 따뜻한 화음 팡파르 */
   playTreasureUnlock(type = 'ancient_core') {
     this.init();
     if (type === 'roll_bot') {
@@ -561,20 +600,27 @@ export class ProceduralSfxEngine {
     this._tone('triangle', 540, 520, 0.12, 0.14, 0.18);
   }
 
-  /** v73: 치이익 — 보일러로 물이 쏟아져 들어가며 증기가 터진다 */
-  playBoilerVent(liters = 0) {
+  /** 탱크 배출: 고압 수증기가 푸쉬이익 빠지고 (많을수록 길다) 압력 밸브가 철컥 잠긴다 */
+  playTankDeposit(liters = 0) {
     this.init();
     const amt = Math.min(1, liters / 60);
-    this._noise(0.75 + amt * 0.35, 0.22 + amt * 0.08, 6200, 1400, 1.1);
-    this._tone('sine', 96, 62, 0.4, 0.24);
-    this._tone('sine', 1046.5, 1174.66, 0.14, 0.14, 0.16);
-    this._tone('sine', 1567.98, 1760, 0.2, 0.12, 0.26);
+    const dur = 0.6 + amt * 0.5;
+    this._noise(0.09, 0.2, 1500, 5200, 1.1);
+    this._noise(dur, 0.23 + amt * 0.08, 6600, 1500, 1.0, 0.05);
+    this._tone('sine', 96, 58, 0.42, 0.24);
+    this._tone('square', 420, 190, 0.05, 0.13, dur);
+    this._tone('triangle', 980, 900, 0.14, 0.12, dur + 0.02);
+    this._noise(0.04, 0.2, 3200, 1100, 2.2, dur);
   }
 
+  /** 해동로 투입: 묵직한 얼음 덩어리가 쿵 떨어지고 달궈진 바닥에서 치익 녹기 시작한다 */
   playFurnaceLoad() {
     this.init();
-    this._tone('triangle', 210, 92, 0.14, 0.26);
-    this._noise(0.45, 0.14, 4200, 1600, 1.4, 0.06);
+    this._tone('sine', 120, 44, 0.24, 0.34);
+    this._tone('triangle', 240, 92, 0.12, 0.22);
+    this._noise(0.07, 0.24, 1300, 380, 1.1);
+    this._noise(0.03, 0.12, 5600, 3400, 2, 0.05);
+    this._noise(0.5, 0.13, 4200, 1600, 1.4, 0.12);
   }
 
   /** 해동로가 차 있을 때: 짧은 철문 닫힘 */
@@ -586,7 +632,7 @@ export class ProceduralSfxEngine {
   }
 
   /** 해동 완료: 맑은 황동 종 한 번 (배음이 다른 속도로 잦아든다) */
-  playThawBell() {
+  playFurnaceComplete() {
     this.init();
     for (const [ratio, dur, vol] of [[1, 1.9, 0.24], [2.01, 1.3, 0.13], [2.76, 0.9, 0.1], [5.4, 0.4, 0.07]]) {
       this._tone('sine', 1174.66 * ratio, 1174.66 * ratio, dur, vol);
@@ -594,13 +640,13 @@ export class ProceduralSfxEngine {
     this._noise(0.03, 0.12, 7200, 5000, 1.2);
   }
 
-  /** 무전: 치직거리는 잡음 몇 번과 짧은 송신음 */
+  /** 블랙박스 재생 시작: 0.3초 동안 주파수가 맞춰지는 잡음 */
   playRadioStatic() {
     this.init();
-    for (const [delay, dur, vol] of [[0, 0.09, 0.15], [0.13, 0.2, 0.11], [0.4, 0.06, 0.13], [0.52, 0.34, 0.07]]) {
+    for (const [delay, dur, vol] of [[0, 0.07, 0.15], [0.09, 0.21, 0.11]]) {
       this._noise(dur, vol, 2700 + Math.random() * 900, 1700, 0.8, delay);
     }
-    this._tone('square', 880, 880, 0.05, 0.035, 0.34);
+    this._tone('sine', 1900, 700, 0.16, 0.03, 0.05);
   }
 
   playChunkPickup() {

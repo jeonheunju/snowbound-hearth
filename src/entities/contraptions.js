@@ -36,15 +36,15 @@ import {
   getTerrainSurfaceOffset,
   clampEmissiveIntensity,
   clampLightPool,
-} from '../data/balance.js?v=75';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=75';
-import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=75';
-import { SNOWBALL_STATES } from './snowball.js?v=75';
+} from '../data/balance.js?v=76';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=76';
+import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=76';
+import { SNOWBALL_STATES } from './snowball.js?v=76';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=75';
+} from '../art/steampunkMaterials.js?v=76';
 
 /** 재점화 화로 바닥 흡입 링 스케일 배율 (Lv 1: 7m -> 1.0×, Lv 5: 14m -> 2.0×) */
 export function getCollectorRingScale(unlockCollectorLevel = 1) {
@@ -528,6 +528,7 @@ export class ContraptionManager {
           ball.velocity.set(fwdX * launchHoriz, launchVy, fwdZ * launchHoriz);
           ball.state = SNOWBALL_STATES.AIRBORNE;
           ball.rampLaunched = true;
+          ball.kicked = false;
           ball.airTime = 0;
           ball.rampCooldown = rDef.retriggerCooldownSec;
           ball.idleSec = 0;

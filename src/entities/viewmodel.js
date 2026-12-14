@@ -8,8 +8,8 @@
  * 4) 자동 발굴 도구 전환: EXPOSED 동결 고철 더미 타격 시 Lv0 삽 -> Lv1~2 곡괭이 -> Lv3~5 회전 증기 드릴 자동 장착 후 1.1초 뒤 복귀
  */
 
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=75';
-import { BALANCE, clampEmissiveIntensity, getRollCycleRate, getRollHandSpread, getRollContact, getRollStroke, getRollStrokeScale, getSmallBallClearance, getStrainTremor } from '../data/balance.js?v=75';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=76';
+import { BALANCE, clampEmissiveIntensity, getRollCycleRate, getRollHandSpread, getRollContact, getRollStroke, getRollStrokeScale, getSmallBallClearance, getStrainTremor } from '../data/balance.js?v=76';
 
 const TRAIL_SEGMENTS = 14;
 const LONG_SLEEVE = 0.8; // 팔을 뻗어도 소매 끝 단면이 보이지 않는 길이

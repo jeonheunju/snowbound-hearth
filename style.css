@@ -1106,14 +1106,6 @@ body.has-radio-log .bottom-gain-popup-layer {
   opacity: 0.66;
 }
 
-.hotbar-slot.is-planned {
-  border-style: dashed;
-}
-
-.hotbar-slot.is-planned .slot-lock-icon {
-  display: none;
-}
-
 .slot-key {
   position: absolute;
   top: 2px;
@@ -1339,12 +1331,6 @@ body.has-radio-log .bottom-gain-popup-layer {
 .machine-item.is-active {
   border-color: #ffc55c;
   background: linear-gradient(180deg, #3c2f20, #241c13);
-}
-
-.machine-item.is-planned {
-  border-style: dashed;
-  opacity: 0.5;
-  cursor: default;
 }
 
 .machine-item.has-ready::after {

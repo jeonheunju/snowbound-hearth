@@ -106,30 +106,30 @@ import {
   getPlayerFloorOffset,
   getScorchRadius,
   getScorchStrength,
-} from '../src/data/balance.js?v=75';
-import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=75';
-import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=75';
-import { OUTPOST, PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=75';
-import { getLandmarkColliders, findBlockingLandmark, isOnOutpostFloor } from '../src/data/worldColliders.js?v=75';
-import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS } from '../src/data/blackboxLogs.js?v=75';
-import { SparseSnowField } from '../src/snowField.js?v=75';
+} from '../src/data/balance.js?v=76';
+import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=76';
+import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=76';
+import { OUTPOST, PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=76';
+import { getLandmarkColliders, findBlockingLandmark, isOnOutpostFloor } from '../src/data/worldColliders.js?v=76';
+import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS } from '../src/data/blackboxLogs.js?v=76';
+import { SparseSnowField } from '../src/snowField.js?v=76';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=75';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=75';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=75';
-import { SCRAP_LAYOUT, MOUND_STATES } from '../src/entities/scrapMounds.js?v=75';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=75';
+} from '../src/entities/snowball.js?v=76';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=76';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=76';
+import { SCRAP_LAYOUT, MOUND_STATES } from '../src/entities/scrapMounds.js?v=76';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=76';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=75';
-import { GameSimulation } from '../src/game.js?v=75';
+} from '../src/ui/menu.js?v=76';
+import { GameSimulation } from '../src/game.js?v=76';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -166,10 +166,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=75 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=75 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=76 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=76 Consistency');
 {
-  assert(VERSION === '75', `config VERSION === '75' (actual=${VERSION})`);
+  assert(VERSION === '76', `config VERSION === '76' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -227,7 +227,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=7
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=75 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=76 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -279,8 +279,8 @@ section('2. Original Formulas (Phase 1 + 2 + 3)');
   assert(getRemainingSnowAreaM2(2965) === 9_997_035, 'getRemainingSnowAreaM2 차감 수식 정확');
   const at = (station) => UPGRADE_DEFS.filter((u) => u.station === station);
   assert(
-    UPGRADE_TABS.length === 3 && at('survivor').length === 17 && at('workshop').length === 12 && at('survivor').every((u) => UPGRADE_TABS.some((t) => t.id === u.tab)),
-    `생존자 정비대 3탭 17종 · 기계 공학대 설계도 3종과 전용 강화 9종 (survivor=${at('survivor').length}, workshop=${at('workshop').length})`
+    UPGRADE_TABS.length === 3 && at('survivor').length === 17 && at('workshop').length === 24 && at('survivor').every((u) => UPGRADE_TABS.some((t) => t.id === u.tab)),
+    `생존자 정비대 3탭 17종 · 기계 공학대 설계도 6종과 전용 강화 18종 (survivor=${at('survivor').length}, workshop=${at('workshop').length})`
   );
   const maxOf = (id) => UPGRADE_DEFS.find((u) => u.id === id).maxLevel;
   assert(
@@ -545,7 +545,7 @@ section('8. Phase 4 Juice, Audio, Onboarding, Settings & 30+ Ball Stress Test');
     engine.playMeteorImpact(2.8);
     engine.playSplitGate(3);
     engine.playCounterTick(1.2);
-    engine.playUpgradeBuy();
+    engine.playBuildAssemble();
     engine.playTreasureUnlock('roll_bot');
     engine.playMilestone();
     engine.updateRollingLoop(10, 1.2, 0.8, true, 12);
@@ -1170,16 +1170,26 @@ section('13. v59 Hybrid Currency, Prereq Lock & SFX Verification');
   sfxTest.playSonarPing(3);
   sfxTest.playWaterGain(40);
   sfxTest.playTankFull();
-  sfxTest.playBoilerVent(45);
+  sfxTest.playTankDeposit(45);
   sfxTest.playFurnaceLoad();
+  sfxTest.playFurnaceComplete();
+  sfxTest.playClockworkWind();
+  sfxTest.playClockworkTick(2);
+  sfxTest.playSpringKick(1);
+  sfxTest.playSpringKick(4);
+  sfxTest.playRadioStatic();
+  sfxTest.playBuildAssemble();
+  sfxTest.playMagnetPulse();
+  sfxTest.playMetalClang();
+  sfxTest.playScrapDust();
   sfxTest.playChunkPickup();
-  assert(true, '절차적 WebAudio SFX (불똥/발굴/탐지/물/보일러/해동) 무오류 실행');
+  assert(true, '절차적 WebAudio SFX (불똥/발굴/탐지/탱크/해동/태엽/발판/무전/조립/자력) 무오류 실행');
 }
 
 // ── 14. v65 화이트아웃 상한·카메라 하한·작은 폭발 하한·고철 종류 ──────────────
 section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Scrap Tiers');
 {
-  const bal = await import('../src/data/balance.js?v=75');
+  const bal = await import('../src/data/balance.js?v=76');
   const r = BALANCE.render;
 
   assert(bal.clampEmissiveIntensity(9.8) === r.emissiveMax && bal.clampEmissiveIntensity(1.9) === 1.9, '발광 세기 상한 클램프');
@@ -1537,7 +1547,7 @@ section('v70. Roll Weight, Sizzling Rim & Small Ball View');
 // ── v71: 강화소 구매 버튼은 누르는 동안 새로 만들어지지 않는다 ───────────────
 section('v71. Station Panel Click');
 {
-  const { PlayerStationUI } = await import('../src/ui/playerStationUi.js?v=75');
+  const { PlayerStationUI } = await import('../src/ui/playerStationUi.js?v=76');
   const makeEl = () => {
     const on = {};
     let html = '';
@@ -1584,7 +1594,7 @@ section('v71. Station Panel Click');
 // ── v72: 잔설 열전도 · 파편 잔설 유도 · 해빙 지면 ────────────────────────────
 section('v72. Edge Melt Conduction & Shatter Seeking');
 {
-  const b = await import('../src/data/balance.js?v=75');
+  const b = await import('../src/data/balance.js?v=76');
   const lv = [1, 2, 3, 4, 5];
   const rising = (fn) => lv.every((l) => l === 1 || fn(l) > fn(l - 1));
   assert(
@@ -1988,8 +1998,8 @@ section('21. v74 Outpost 01 Colliders, Single-Slot Furnace, Material Rack & Blac
 // ── 22. v75 거점 2분할 강화소 · Ch.1 소형 기계 1~3번 ─────────────────────────
 section('22. v75 Two Stations, Heat Stake, Hand Sled & Clockwork Pinger');
 {
-  const b = await import('../src/data/balance.js?v=75');
-  const { findBlockingLandmark } = await import('../src/data/worldColliders.js?v=75');
+  const b = await import('../src/data/balance.js?v=76');
+  const { findBlockingLandmark } = await import('../src/data/worldColliders.js?v=76');
   const run = (s, sec, input = {}) => { for (let i = 0; i < Math.round(sec * 60); i++) s.update(1 / 60, input); };
   const standAt = (s, id) => {
     s.state.player.x = OUTPOST[id].x;
@@ -2038,7 +2048,11 @@ section('22. v75 Two Stations, Heat Stake, Hand Sled & Clockwork Pinger');
     crafts.filter((c) => c.crafted).length === 6 && crafts[6].reason === 'maxed' && approx(s0 - st.state.resources.scrap, paid) && st.machines.getStock('heat_stake') === 6,
     `열기 말뚝 6대까지 제작, 값은 원본 수식 (합계 ${paid} ⚙️)`
   );
-  assert(b.CH1_MACHINES.length === 6 && st.craftMachine('machine_4').reason === 'unavailable' && !st.buildMode.selectSlot(4, st), '핫바 6칸, 4~6번은 예정 자리');
+  assert(
+    b.CH1_MACHINES.map((m) => m.id).join() === 'heat_stake,hand_sled,clockwork_pinger,scrap_sweeper,spring_kicker,relay_valve' &&
+    st.craftMachine('scrap_sweeper').reason === 'locked' && !st.buildMode.selectSlot(4, st) && st.craftMachine('machine_4').reason === 'unavailable',
+    '핫바 6칸이 모두 실제 기계, 설계도 전에는 잠김'
+  );
   st.update(1 / 60, {});
   assert(st.state.blackboxLogs.includes('log_05_first_machine'), '첫 기계를 만들면 블랙박스 5편 해금');
 
@@ -2180,6 +2194,231 @@ section('22. v75 Two Stations, Heat Stake, Hand Sled & Clockwork Pinger');
   let swings = 0;
   while (mound.state === MOUND_STATES.EXPOSED && swings < 9) { pg.scrapMounds.hitMound(mound.id, pg); swings++; }
   assert(swings === hits3 && pg.state.carriedFrozenChunks[0].tierIndex >= mound.tierIndex, `실제로 ${swings}번 만에 발굴`);
+}
+
+// ── 23. v76 Ch.1 소형 기계 4~6번 ───────────────────────────────────────────
+section('23. v76 Scrap Sweeper, Spring Kicker & Relay Valve');
+{
+  const b = await import('../src/data/balance.js?v=76');
+  const { SNOWBALL_STATES } = await import('../src/entities/snowball.js?v=76');
+  const run = (s, sec, input = {}) => { for (let i = 0; i < Math.round(sec * 60); i++) s.update(1 / 60, input); };
+  const quiet = (up = {}) => {
+    const s = Object.assign(new GameSimulation(), { _updateEmbers() {} });
+    Object.assign(s.state.upgrades, up);
+    return s;
+  };
+  const put = (s, type, x, z, yaw = 0) => {
+    s.machines.owned[type] += 1;
+    return s.machines.place(type, x, z, yaw, s.getSnowSurfaceY(x, z));
+  };
+  const chunk = (id, extra = {}) => ({ id, tierId: 'frozen_bolts', tierIndex: 0, zone: 1, ...extra });
+
+  // (0) 원본 수식 · 구매
+  const lv = (n, f) => Array.from({ length: n + 1 }, (_, i) => Number(f(i).toFixed(4))).join();
+  assert(
+    lv(5, b.getSweeperRadius) === '8,11.5,15,18.5,22,25.5' && lv(5, b.getSweeperCompressMult) === '1,1.16,1.32,1.48,1.64,1.8' &&
+    lv(5, b.getRelayLinkRange) === '18,24,30,36,42,48' && lv(5, b.getRelayPressureMult) === '1,1.08,1.16,1.24,1.32,1.4' &&
+    lv(4, b.getRelayWarmLineSpeedMult) === '1,1.12,1.24,1.36,1.48' && b.BALANCE.machines.relay_valve.warmHalfWidthM === 1.6,
+    '수거기 반경·압축, 배관 거리·가압·통로 속도가 지정한 수식대로'
+  );
+  assert(
+    approx(b.getKickerLaunchSpeed(5), b.getKickerLaunchSpeed(0) * 1.8) && lv(5, b.getKickerPreheatRatio) === '0,0.2,0.3,0.4,0.5,0.6' &&
+    lv(3, b.getKickerSplitCount) === '1,2,3,4' && b.getKickerImpactRadius(0.45, 1, 5) > b.getKickerImpactRadius(0.45, 1, 0),
+    '발판 초속 1 + 0.16 lv, 예열 20~60%, 갈래 1~4, 장력 강화로 착탄 반경 확장'
+  );
+  const shop = new GameSimulation();
+  Object.assign(shop.state.resources, { steamPower: 1e6, scrap: 1e6 });
+  Object.assign(shop.state.player, { x: OUTPOST.workshop.x, z: OUTPOST.workshop.z + OUTPOST.workshop.d * 0.5 + 1 });
+  const bought = b.CH1_MACHINES.slice(3).map((m) => {
+    const early = b.UPGRADE_DEFS.filter((u) => u.machine === m.id).map((u) => shop.purchaseAtStation('workshop', u.id).reason);
+    const plan = shop.purchaseAtStation('workshop', m.unlockKey).purchased;
+    const ups = b.UPGRADE_DEFS.filter((u) => u.machine === m.id).every((u) => Array.from({ length: u.maxLevel }, () => shop.purchaseAtStation('workshop', u.id).purchased).every(Boolean));
+    return early.length === 3 && early.every((r) => r === 'prereq_not_met') && plan && ups && shop.craftMachine(m.id).crafted && shop.buildMode.selectSlot(b.CH1_MACHINES.indexOf(m) + 1, shop);
+  });
+  assert(bought.every(Boolean), '4~6번: 설계도 → 강화 3갈래 끝까지 → 제작 → 핫바 [4]~[6] 선택');
+  const { formatUpgradeStatDelta } = await import('../src/ui/stationPanel.js?v=76');
+  const { ICON_SVG } = await import('../src/ui/icons.js?v=76');
+  const shopRows = b.UPGRADE_DEFS.filter((u) => u.station === 'workshop');
+  assert(
+    shopRows.every((u) => ICON_SVG[u.icon]) && shopRows.filter((u) => u.machine).every((u) => [0, 1, u.maxLevel].every((l) => /\d|해금/.test(formatUpgradeStatDelta(u.id, l)) && !/NaN|undefined/.test(formatUpgradeStatDelta(u.id, l)))),
+    '강화 카드마다 아이콘과 현재 → 다음 수치'
+  );
+
+  // (1) 자석 고철 수거기
+  const sw = quiet({ sweeper_compress: 5 });
+  const sweeper = put(sw, 'scrap_sweeper', 30, 30);
+  sw.state.droppedChunks = [chunk('near', { x: 36, z: 30 }), chunk('near2', { x: 30, z: 36.5 }), chunk('far', { x: 45, z: 30 })];
+  run(sw, 5);
+  const distTo = (c) => Math.hypot(c.x - sweeper.x, c.z - sweeper.z);
+  const [c1, c2, c3] = sw.state.droppedChunks;
+  assert(distTo(c1) < 1.3 && distTo(c2) < 1.3 && Math.hypot(c1.x - c2.x, c1.z - c2.z) > 0.5 && c3.x === 45 && !c3.swept, '반경 8 m 안의 덩어리만 쟁반 둘레로 끌려와 서로 겹치지 않게 놓임');
+  sw.state.upgrades.sweeper_radius = 3;
+  run(sw, 8);
+  assert(distTo(c3) < 1.3, '코일을 증폭하면 더 먼 덩어리도 끌려옴');
+  const thaw = (swept) => {
+    const s = quiet({ sweeper_compress: 5 });
+    s.state.furnaceState = { status: 'THAWING', chunk: chunk('t', swept ? { swept } : {}), remainingSec: 0.01, totalSec: 1 };
+    run(s, 0.1);
+    return s.state.resources.scrap;
+  };
+  assert(thaw(true) === Math.round(b.getScrapReward(0, 1, 0) * 1.8) && thaw(false) === b.getScrapReward(0, 1, 0), `수거기를 거친 덩어리의 해동 보상 ${thaw(false)} → ${thaw(true)} ⚙️ (압축 Lv5)`);
+
+  const digDust = (withSweeper, compress = 0) => {
+    const s = quiet({ sweeper_compress: compress });
+    const m = s.scrapMounds.mounds.find((q) => q.zone === 1);
+    if (withSweeper) put(s, 'scrap_sweeper', m.x + 4, m.z);
+    m.state = MOUND_STATES.EXPOSED;
+    while (m.state === MOUND_STATES.EXPOSED) s.scrapMounds.hitMound(m.id, s);
+    return { scrap: s.state.resources.scrap, swept: s.state.carriedFrozenChunks[0].swept === true, want: b.getSweeperDust(m.tierIndex, 1, 0, compress) };
+  };
+  const [dust0, dust1, dust5] = [digDust(false), digDust(true), digDust(true, 5)];
+  assert(dust0.scrap === 0 && !dust0.swept && dust1.scrap === dust1.want && dust1.scrap > 0 && dust1.swept && dust5.scrap === dust5.want && dust5.scrap > dust1.scrap, `곁에서 파내면 고철 가루 +${dust1.scrap}, 압축 Lv5면 +${dust5.scrap} ⚙️`);
+
+  const pu = quiet();
+  const target = put(pu, 'scrap_sweeper', 30, 30);
+  Object.assign(pu.state.player, { x: 30, z: 27.8, yaw: 0, pitch: -0.3 });
+  run(pu, 0.1);
+  for (let x = 24; x <= 36; x++) for (let z = 32; z <= 36; z++) pu.snowGrid.setDepthAt(x, z, 0.3);
+  const thinArea0 = pu.snowGrid.meltedAreaM2;
+  const thick = pu.snowGrid.getDepthAtWorld(30, 25);
+  const locked = pu.performHammerSwing();
+  assert(locked.action === 'strike_sweeper' && !locked.pulsed && locked.reason === 'locked' && pu.snowGrid.meltedAreaM2 === thinArea0, '충격파를 배우기 전에는 때려도 쇳소리만');
+  pu.state.upgrades.sweeper_pulse = 1;
+  pu.state.droppedChunks = [chunk('p', { x: 36, z: 32 })];
+  run(pu, 0.6);
+  pu.consumeEvents();
+  const pulsed = pu.performHammerSwing();
+  assert(pulsed.pulsed && pulsed.area > 12 && pu.snowGrid.getDepthAtWorld(30, 34) === 0 && pu.snowGrid.getDepthAtWorld(30, 25) === thick && pu.state.resources.portableWater > 0,
+    `주먹으로 때리면 자성 충격파: 얇은 눈만 털어냄 (+${pulsed.area.toFixed(0)} m²)`);
+  run(pu, 0.4);
+  assert(Math.hypot(pu.state.droppedChunks[0].x - 30, pu.state.droppedChunks[0].z - 30) < 1.3, '충격파가 떨어진 덩어리를 순식간에 낚아챔');
+  run(pu, 0.4);
+  assert(pu.performHammerSwing().reason === 'cooldown' && target.cooldownSec > 6, '재충전 8초 전에는 다시 나가지 않음');
+  run(pu, 7.5);
+  pu.state.upgrades.unlockThermalHammer = 1;
+  assert(pu.performHammerSwing().pulsed === true, '8초 뒤 열기 망치로도 발동');
+
+  // (2) 스프링 투석 발판
+  const shoot = (up, { radius = 0.45, heat = 10, waterFull = false } = {}) => {
+    const s = quiet(up);
+    put(s, 'spring_kicker', 30, 30, Math.PI / 2);
+    Object.assign(s.state.player, { x: 30, z: 20 });
+    if (waterFull) s.state.resources.portableWater = s.getTankCapacity();
+    s.snowballPool.acquire({ x: 30, y: s.getSnowSurfaceY(30, 27) + radius, z: 27, vx: 0, vz: 7, radius, heat, maxHeat: 100 }, 0);
+    const out = { launched: null, impacts: [], s };
+    for (let i = 0; i < 60 * 6 && (!out.launched || out.impacts.length < out.launched.splitCount); i++) {
+      s.update(1 / 60, {});
+      for (const e of s.consumeEvents()) {
+        if (e.type === 'kicker_launched') {
+          out.launched ??= e;
+          out.flying ??= s.snowballPool.activeList.map((q) => ({ r: q.radius, heat: q.heat, vx: q.velocity.x, vz: q.velocity.z, state: q.state }));
+        }
+        if (e.type === 'meteor_impact' && e.kicked) out.impacts.push(e);
+      }
+    }
+    return out;
+  };
+  const k0 = shoot({});
+  const k5 = shoot({ kicker_tension: 5 });
+  const rangeOf = (k) => k.impacts[0].x - 30;
+  assert(k0.launched?.splitCount === 1 && k0.impacts.length === 1 && rangeOf(k0) > 8 && Math.abs(k0.impacts[0].z - 30) < 0.5 && k0.impacts[0].deltaAreaM2 > 5,
+    `굴려 올린 눈덩이를 화살표 쪽으로 ${rangeOf(k0).toFixed(1)} m 날려 ${k0.impacts[0].deltaAreaM2.toFixed(0)} m² 해빙`);
+  assert(rangeOf(k5) > rangeOf(k0) * 2 && k5.impacts[0].impactRadius > k0.impacts[0].impactRadius * 1.4, `장력 Lv5: ${rangeOf(k5).toFixed(1)} m, 착탄 반경 ${k0.impacts[0].impactRadius.toFixed(1)} → ${k5.impacts[0].impactRadius.toFixed(1)} m`);
+  let arcT = 0;
+  while (b.getKickerArcPoint(0, arcT).height > 0.4) arcT += 0.01;
+  assert(Math.abs(b.getKickerArcPoint(0, arcT).dist - rangeOf(k0)) < 1, `미리보기 포물선의 착탄점이 실제와 일치 (${b.getKickerArcPoint(0, arcT).dist.toFixed(1)} m)`);
+  const splits = [1, 2, 3].map((l) => shoot({ kicker_splitter: l }, { radius: 0.8 }));
+  assert(
+    splits.every((k, i) => k.launched.splitCount === i + 2 && k.flying.length === i + 2 && k.impacts.length === i + 2 && k.flying.every((q) => q.state === SNOWBALL_STATES.AIRBORNE && q.r < 0.8) &&
+      new Set(k.flying.map((q) => Math.atan2(q.vx, q.vz).toFixed(3))).size === i + 2),
+    `분열 갈퀴: 실제로 날아가 떨어진 조각 ${splits.map((k) => k.impacts.length).join(' / ')}개`
+  );
+  const areaSum = (k) => k.impacts.reduce((n, e) => n + e.deltaAreaM2, 0);
+  assert(areaSum(splits[2]) > areaSum(shoot({}, { radius: 0.8 })), '갈라서 떨어뜨리면 더 넓게 녹음');
+  const [cold, hot] = [shoot({}), shoot({ kicker_preheat: 5 })];
+  assert(hot.flying[0].heat - cold.flying[0].heat > 55 && hot.impacts[0].waterGainL > cold.impacts[0].waterGainL, '예열 발사판: 열기 +60%, 융해수도 더 담음');
+  const [fullCold, fullHot] = [shoot({}, { waterFull: true }), shoot({ kicker_preheat: 5 }, { waterFull: true })];
+  assert(fullCold.s.state.resources.steamPower === 0 && fullHot.s.state.resources.steamPower > 0, `탱크가 가득 차도 예열 착탄의 물 일부는 보일러로 (+${fullHot.s.state.resources.steamPower} ⚡)`);
+  const hk = quiet();
+  put(hk, 'spring_kicker', 30, 30);
+  Object.assign(hk.state.player, { x: 30, z: 26.5, yaw: 0, pitch: -0.3 });
+  hk.snowballPool.acquire({ x: 30, y: hk.getSnowSurfaceY(30, 27.6) + 0.4, z: 27.6, radius: 0.4, heat: 50, maxHeat: 100 }, 0);
+  run(hk, 0.1);
+  const grabbed = hk.tryGrabSnowball('hold');
+  run(hk, 3, { forward: true });
+  assert(grabbed && hk.state.player.heldSnowballId === null && hk.consumeEvents().some((e) => e.type === 'kicker_launched'), '손으로 밀고 올라가면 손에서 빠져 튕겨 나감');
+
+  // (3) 중계 증기 말뚝
+  const rv = quiet();
+  const r1 = put(rv, 'relay_valve', 17, 0);
+  const r2 = put(rv, 'relay_valve', 33, 0);
+  const r3 = put(rv, 'relay_valve', 60, 0);
+  const on = (m) => rv.machines.isRelayLinked(m, rv.state.upgrades);
+  assert(on(r1) && r1.link.id === 0 && on(r2) && r2.link.id === r1.id && !on(r3), '보일러 18 m 안 → 이어진 말뚝에서 다시 18 m 안까지만 연결');
+  const node = rv.machines.findRelayNode(50, 0, rv.state.upgrades);
+  assert(node.connected && node.x === 33 && !rv.machines.findRelayNode(52, 0, rv.state.upgrades).connected, '설치 전 미리보기도 같은 거리로 판정');
+  const rp = rv.state.player;
+  const stand = (m) => { Object.assign(rp, { x: m.x, z: m.z - 1.4, yaw: 0, pitch: -0.3 }); rv.state.resources.portableWater = 40; run(rv, 0.05); };
+  stand(r3);
+  const cut = rv.performInteract();
+  assert(cut.action === 'drain_relay' && !cut.drained && cut.reason === 'unlinked' && rv.state.resources.portableWater === 40 && rv.state.resources.steamPower === 0 && rv.consumeEvents().some((e) => e.type === 'relay_blocked'), '끊긴 말뚝에서는 배출이 막히고 물도 그대로');
+  stand(r2);
+  assert(rp.targetInfo.prompt.includes('배관으로 융해수 배출'), '이어진 말뚝에 다가가면 배출 안내');
+  const sent = rv.performInteract();
+  assert(sent.drained && sent.steam === b.getBoilerConversion(40, 0) && rv.state.resources.portableWater === 0 && rv.state.resources.steamPower === sent.steam, `들판에서 바로 정산 (40 L → ${sent.steam} ⚡)`);
+  rv.state.upgrades.relay_pressure = 5;
+  stand(r2);
+  assert(rv.performInteract().steam === b.getRelayConversion(40, 0, 5) && b.getRelayConversion(40, 0, 5) === Math.round(b.getBoilerConversion(40, 0) * 1.4), '고압 흡입 밸브 Lv5면 동력 +40%');
+  rv.state.upgrades.relay_range = 2;
+  assert(on(r3) && r3.link.id === r2.id, '연결 거리를 늘리면 끊겼던 말뚝이 이어짐');
+  rv.machines.recall(r1.id);
+  assert(!on(r2) && !on(r3), '가운데 말뚝을 뽑으면 그 뒤가 모두 끊김');
+  put(rv, 'relay_valve', 17, 0);
+  assert(on(r2) && on(r3), '다시 꽂으면 되살아남');
+
+  const line = (level, laps = 0) => {
+    const s = quiet({ relay_warmLine: level, relay_range: 5 });
+    put(s, 'relay_valve', 44, 0);
+    Object.assign(s.state.player, { x: 30, z: 20 });
+    run(s, 30);
+    const thawed = s.snowGrid.getDepthAtWorld(32, 0);
+    const beside = s.snowGrid.getDepthAtWorld(32, 4);
+    Object.assign(s.state.player, { x: 24, z: 0, yaw: Math.PI / 2, pitch: 0, vx: 0, vz: 0 });
+    let top = 0;
+    for (let i = 0; i < 60; i++) { s.update(1 / 60, { forward: true }); top = Math.max(top, Math.hypot(s.state.player.vx, s.state.player.vz)); }
+    return { thawed, beside, top, water: s.state.resources.portableWater };
+  };
+  const [w0, w1, w4] = [line(0), line(1), line(4)];
+  assert(w0.thawed > 0.5 && w1.thawed <= 0.12 && w1.beside > 0.5 && w1.water === 0, '방열 통로: 배관 옆 1.6 m만 녹고 탱크에는 담기지 않음');
+  assert(
+    w0.top < b.getWalkSpeed(0) && approx(w1.top, b.getWalkSpeed(0) * 1.12, 0.02) && approx(w4.top, b.getWalkSpeed(0) * 1.48, 0.02),
+    `배관 위 이동속도: 눈밭 ${w0.top.toFixed(2)} → Lv1 ${w1.top.toFixed(2)} → Lv4 ${w4.top.toFixed(2)} m/s`
+  );
+
+  // (4) 저장 · 썰매에서 바로 넣는 해동 안내
+  const store = new Map();
+  const before = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  const sv = quiet();
+  put(sv, 'relay_valve', 17, 0);
+  put(sv, 'scrap_sweeper', 30, 30, 1);
+  put(sv, 'spring_kicker', 36, 30, 2);
+  sv.state.carriedFrozenChunks = [chunk('s', { swept: true })];
+  sv.saveToStorage();
+  const ld = new GameSimulation();
+  ld.loadFromStorage();
+  globalThis.localStorage = before;
+  assert(
+    ld.machines.items.map((m) => m.type).join() === 'relay_valve,scrap_sweeper,spring_kicker' && ld.machines.items[2].yaw === 2 && ld.state.carriedFrozenChunks[0].swept === true &&
+    ld.machines.isRelayLinked(ld.machines.items[0], ld.state.upgrades),
+    '저장했다 불러와도 기계 방향, 배관 연결, 압축 표시가 남음'
+  );
+  const fs2 = quiet();
+  const fz = OUTPOST.furnace.z + OUTPOST.furnace.d * 0.5;
+  put(fs2, 'hand_sled', OUTPOST.furnace.x, fz + 3.4, Math.PI).chunks = [chunk('a')];
+  Object.assign(fs2.state.player, { x: OUTPOST.furnace.x, z: fz + 1, yaw: Math.PI, pitch: -0.1 });
+  run(fs2, 0.05);
+  assert(fs2.state.player.targetInfo?.prompt.includes('해동하기'), '빈손이어도 해동로 옆 썰매의 짐으로 해동 안내가 뜸');
 }
 
 console.log(`\n========================================`);

@@ -7,6 +7,7 @@
  */
 
 import {
+  BALANCE,
   getRollTopSpeedFactor,
   UPGRADE_MAP,
   getHammerLaunchSpeed,
@@ -45,12 +46,24 @@ import {
   getPingerPulseSec,
   getPingerFractureHits,
   getPingerTierUpChance,
+  getSweeperRadius,
+  getSweeperCompressMult,
+  getSweeperPulseThinDepth,
+  getKickerLaunchSpeed,
+  getKickerImpactRadius,
+  getKickerPreheatRatio,
+  getKickerWaterRecovery,
+  getKickerSplitCount,
+  getRelayLinkRange,
+  getRelayPressureMult,
+  getRelayWarmRate,
+  getRelayWarmLineSpeedMult,
   formatAmount,
   getUpgradeCostById,
   getUpgradeCurrency,
   isUpgradePrereqMet,
-} from '../data/balance.js?v=75';
-import { ICON_SVG } from './icons.js?v=75';
+} from '../data/balance.js?v=76';
+import { ICON_SVG } from './icons.js?v=76';
 
 // v66: 밀기 힘 강화 표기 — 강화 0단계 밀기 힘 / 강화 0단계 최대치 공을 미는 속도를 기준으로 비교
 const topRollSpeedPct = (lvl) => Math.round(getRollTopSpeedFactor(lvl) * 100);
@@ -170,6 +183,41 @@ export function formatUpgradeStatDelta(id, lvl, maxLvl = UPGRADE_MAP[id].maxLeve
             pair(`발굴 타수 -${getPingerFractureHits(lvl)}`, `-${getPingerFractureHits(next)}`),
             pair(`상위 부품 ${pct(getPingerTierUpChance(lvl))}%`, `${pct(getPingerTierUpChance(next))}%`),
           ].join('<br>');
+    case 'sweeper_radius':
+      return pair(`자력 반경 ${getSweeperRadius(lvl)}m`, `${getSweeperRadius(next)}m`);
+    case 'sweeper_compress':
+      return pair(`고철 보상 +${pct(getSweeperCompressMult(lvl) - 1)}%`, `+${pct(getSweeperCompressMult(next) - 1)}%`);
+    case 'sweeper_pulse': {
+      const thin = (l) => `${pct(getSweeperPulseThinDepth(l))}cm`;
+      return lvl === 0 ? `해금 → 때리면 ${thin(1)} 이하 눈을 털어냄` : pair(`털어내는 눈 ${thin(lvl)}`, thin(next));
+    }
+    case 'kicker_tension': {
+      const impact = (l) => getKickerImpactRadius(BALANCE.snowball.refRadiusM, 1, l).toFixed(1);
+      return [
+        pair(`사출 ${getKickerLaunchSpeed(lvl).toFixed(1)}m/s`, `${getKickerLaunchSpeed(next).toFixed(1)}m/s`),
+        pair(`착탄 반경 ${impact(lvl)}m`, `${impact(next)}m`),
+      ].join('<br>');
+    }
+    case 'kicker_preheat': {
+      const share = (l) => `${pct(getKickerWaterRecovery(l).boilerShare)}%`;
+      return [
+        pair(`열기 +${pct(getKickerPreheatRatio(lvl))}%`, `+${pct(getKickerPreheatRatio(next))}%`),
+        pair(`넘친 물 회수 ${share(lvl)}`, share(next)),
+      ].join('<br>');
+    }
+    case 'kicker_splitter':
+      return pair(`${getKickerSplitCount(lvl)}갈래`, `${getKickerSplitCount(next)}갈래`);
+    case 'relay_range':
+      return pair(`연결 거리 ${getRelayLinkRange(lvl)}m`, `${getRelayLinkRange(next)}m`);
+    case 'relay_pressure':
+      return pair(`배출 동력 +${pct(getRelayPressureMult(lvl) - 1)}%`, `+${pct(getRelayPressureMult(next) - 1)}%`);
+    case 'relay_warmLine': {
+      const speed = (l) => `+${pct(getRelayWarmLineSpeedMult(l) - 1)}%`;
+      const rate = (l) => `${cm(getRelayWarmRate(l))}cm/s`;
+      return lvl === 0
+        ? `해금 → 배관 옆 눈이 녹고 이동속도 ${speed(1)}`
+        : [pair(`이동속도 ${speed(lvl)}`, speed(next)), pair(`해빙 ${rate(lvl)}`, rate(next))].join('<br>');
+    }
     default:
       return '';
   }

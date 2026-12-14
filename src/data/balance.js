@@ -1,7 +1,7 @@
 /**
- * SNOWBOUND HEARTH — Single Source of Truth Balance & Original Formulas (Phase 1 + 2 + 3)
- * 모든 비용, 성장, 축열, 해빙, 열저항, 3구역 배율, 코스 장치, 오버차지, 16종 업그레이드,
- * 매립 보물 및 마일스톤은 반드시 원본 수식 함수로 계산한다.
+ * SNOWBOUND HEARTH — Single Source of Truth Balance & Original Formulas
+ * 모든 비용, 성장, 축열, 해빙, 열저항, 3구역 배율, 오버차지, 주인공 강화, Ch.1 소형 기계 6종과
+ * 그 전용 강화, 매립 보물 및 마일스톤은 반드시 원본 수식 함수로 계산한다.
  */
 
 export const BALANCE = Object.freeze({
@@ -690,7 +690,7 @@ export const BALANCE = Object.freeze({
     radarHeatBonusM: 6.0,
     radarMaxBeacons: 6,
     radarBeaconDurationSec: 3.8,
-    spawnCountZ1: 35,
+    spawnCountZ1: 54,
     spawnCountZ2: 65,
     spawnCountZ3: 90,
   },
@@ -803,6 +803,66 @@ export const BALANCE = Object.freeze({
       fractureMaxHits: 2,
       fractureTierUpPerLevel: 0.12, // 한 단계 좋은 부품이 나올 확률
     },
+
+    scrap_sweeper: {
+      footprintM: 0.75,
+      craftCost: 26,
+      maxOwned: 2,
+      baseRadiusM: 8,
+      radiusPerLevelM: 3.5,
+      compressPerLevel: 0.16,
+      dustRatio: 0.2,          // 발굴 1번에 딸려 오는 고철 가루 (해동 보상 대비)
+      pullSpeedMps: 2.6,       // 떨어진 덩어리를 끌어오는 속도
+      pulsePullSpeedMps: 26,   // 충격파가 덩어리를 낚아채는 속도
+      pulsePullSec: 1.2,
+      trayRadiusM: 1.15,       // 덩어리를 늘어놓는 둘레
+      traySlots: 8,
+      pulseCooldownSec: 8,
+      pulseThinBaseM: 0.35,    // 충격파가 털어내는 눈 두께 한도
+      pulseThinPerLevelM: 0.12,
+    },
+
+    spring_kicker: {
+      footprintM: 1.0,
+      craftCost: 30,
+      maxOwned: 2,
+      launchBaseSpeed: 15,
+      tensionPerLevel: 0.16,
+      launchPitchDeg: 42,
+      launchHeightM: 0.75,     // 튕겨 오르는 순간 발판 위 높이
+      triggerRadiusM: 0.95,    // 눈덩이 중심이 여기 들어오면 튕긴다 (+ 반지름의 일부)
+      triggerBallRatio: 0.35,
+      triggerHeightM: 1.3,
+      retriggerSec: 0.6,
+      kickSec: 0.55,           // 발판이 튀어 올랐다 돌아오는 시간
+      impactMinRadiusM: 3.4,
+      impactBaseMult: 4.4,
+      impactAirMult: 0.55,
+      impactPowerPerLevel: 0.1,
+      rollRetention: 0.5,      // 착탄 뒤 남는 속도
+      preheatBase: 0.2,
+      preheatPerLevel: 0.1,
+      waterBonusPerLevel: 0.08,
+      boilerSharePerLevel: 0.12, // 탱크가 넘칠 때 보일러로 바로 보내는 비율
+      splitFanStepDeg: 14,
+      splitVolumeKeep: 1.35,   // 쪼갠 조각들의 부피 합 / 원래 부피 (달궈진 날이 눈을 부풀린다)
+    },
+
+    relay_valve: {
+      footprintM: 0.5,
+      craftCost: 22,
+      maxOwned: 6,
+      baseLinkRangeM: 18,
+      linkRangePerLevelM: 6,
+      pressurePerLevel: 0.08,
+      warmHalfWidthM: 1.6,     // 배관 양옆으로 녹는 폭
+      warmRateMps: 0.07,
+      warmRatePerLevel: 0.25,
+      warmPulseSec: 1.0,
+      warmStepM: 1.5,          // 배관을 따라 녹이는 간격
+      warmMaxDepthM: 0.12,     // 눈이 이보다 얇아진 자리부터 빨라진다
+      warmSpeedPerLevel: 0.12,
+    },
   },
 
   // v73: 계곡 기온 (해빙 면적 제곱근 + 복구한 지열 설비 수)
@@ -857,14 +917,14 @@ export const UPGRADE_TABS = Object.freeze([
   { id: 'gear', label: '장비 & 이동' },
 ]);
 
-/** Ch.1 소형 기계 6종 (핫바 [1]~[6] 순서). ready가 아니면 자리만 보인다 */
+/** Ch.1 소형 기계 6종 (핫바 [1]~[6] 순서) */
 export const CH1_MACHINES = Object.freeze([
-  { id: 'heat_stake', name: '열기 말뚝', short: '말뚝', unlockKey: 'unlockHeatStake', desc: '눈밭에 꽂아 두면 둘레의 눈을 천천히 녹인다', ready: true },
-  { id: 'hand_sled', name: '간이 화물 썰매', short: '썰매', unlockKey: 'unlockHandSled', desc: '동결 부품을 여러 개 싣고 끌어서 나른다', ready: true },
-  { id: 'clockwork_pinger', name: '태엽식 탐지 핀', short: '탐지 핀', unlockKey: 'unlockPinger', desc: '태엽을 감아 두면 눈 속 흙무덤을 빛기둥으로 짚어 준다', ready: true },
-  { id: 'machine_4', name: '4번 기계', short: '예정', ready: false },
-  { id: 'machine_5', name: '5번 기계', short: '예정', ready: false },
-  { id: 'machine_6', name: '6번 기계', short: '예정', ready: false },
+  { id: 'heat_stake', name: '열기 말뚝', short: '말뚝', unlockKey: 'unlockHeatStake', desc: '눈밭에 꽂아 두면 둘레의 눈을 천천히 녹인다' },
+  { id: 'hand_sled', name: '간이 화물 썰매', short: '썰매', unlockKey: 'unlockHandSled', desc: '동결 부품을 여러 개 싣고 끌어서 나른다' },
+  { id: 'clockwork_pinger', name: '태엽식 탐지 핀', short: '탐지 핀', unlockKey: 'unlockPinger', desc: '태엽을 감아 두면 눈 속 흙무덤을 빛기둥으로 짚어 준다' },
+  { id: 'scrap_sweeper', name: '자석 고철 수거기', short: '수거기', unlockKey: 'unlockSweeper', desc: '떨어진 동결 덩어리를 끌어모으고, 곁에서 발굴하면 고철 가루를 더 건져 올린다' },
+  { id: 'spring_kicker', name: '스프링 투석 발판', short: '투석 발판', unlockKey: 'unlockKicker', desc: '눈덩이를 올리면 화살표 쪽으로 멀리 튕겨 내 눈을 터뜨린다' },
+  { id: 'relay_valve', name: '중계 증기 말뚝', short: '증기 말뚝', unlockKey: 'unlockRelay', desc: '보일러와 배관으로 이어 두면 들판에서 [E]로 탱크를 비울 수 있다' },
 ]);
 
 /**
@@ -895,10 +955,13 @@ export const UPGRADE_DEFS = Object.freeze([
   { id: 'sprintBoots', station: 'survivor', tab: 'gear', name: '설원 질주 부츠', icon: 'boots', currency: 'steamPower', maxLevel: 6, baseCost: 25, growthRate: 2.05 },
   { id: 'skiDash', station: 'survivor', tab: 'gear', name: '열기 스키 대시', icon: 'ski_dash', currency: 'steamPower', maxLevel: 4, baseCost: 55, growthRate: 2.39 },
 
-  // [기계 공학대] 설계도 3종
-  { id: 'unlockHeatStake', station: 'workshop', name: '열기 말뚝 설계도', icon: 'heat_stake', currency: 'scrap', maxLevel: 1, baseCost: 30, growthRate: 1.0 },
-  { id: 'unlockHandSled', station: 'workshop', name: '화물 썰매 설계도', icon: 'hand_sled', currency: 'scrap', maxLevel: 1, baseCost: 45, growthRate: 1.0 },
-  { id: 'unlockPinger', station: 'workshop', name: '탐지 핀 설계도', icon: 'clockwork_pinger', currency: 'scrap', maxLevel: 1, baseCost: 60, growthRate: 1.0 },
+  // [기계 공학대] 설계도 6종
+  { id: 'unlockHeatStake', station: 'workshop', name: '열기 말뚝 설계도', icon: 'heat_stake', currency: 'scrap', maxLevel: 1, baseCost: 22, growthRate: 1.0 },
+  { id: 'unlockHandSled', station: 'workshop', name: '화물 썰매 설계도', icon: 'hand_sled', currency: 'scrap', maxLevel: 1, baseCost: 30, growthRate: 1.0 },
+  { id: 'unlockPinger', station: 'workshop', name: '탐지 핀 설계도', icon: 'clockwork_pinger', currency: 'scrap', maxLevel: 1, baseCost: 38, growthRate: 1.0 },
+  { id: 'unlockSweeper', station: 'workshop', name: '고철 수거기 설계도', icon: 'scrap_sweeper', currency: 'scrap', maxLevel: 1, baseCost: 44, growthRate: 1.0 },
+  { id: 'unlockKicker', station: 'workshop', name: '투석 발판 설계도', icon: 'spring_kicker', currency: 'scrap', maxLevel: 1, baseCost: 48, growthRate: 1.0 },
+  { id: 'unlockRelay', station: 'workshop', name: '증기 말뚝 설계도', icon: 'relay_valve', currency: 'scrap', maxLevel: 1, baseCost: 52, growthRate: 1.0 },
 
   // [기계 공학대] 기계별 전용 강화 3갈래씩
   { id: 'heatStake_radius', station: 'workshop', machine: 'heat_stake', name: '열복사 범위 증가', icon: 'stake_radius', currency: 'steamPower', requires: 'unlockHeatStake', maxLevel: 5, baseCost: 24, growthRate: 1.85 },
@@ -910,6 +973,15 @@ export const UPGRADE_DEFS = Object.freeze([
   { id: 'pinger_radius', station: 'workshop', machine: 'clockwork_pinger', name: '공명 안테나 연장', icon: 'pinger_radius', currency: 'steamPower', requires: 'unlockPinger', maxLevel: 5, baseCost: 24, growthRate: 1.85 },
   { id: 'pinger_spring', station: 'workshop', machine: 'clockwork_pinger', name: '강화 태엽 스프링', icon: 'pinger_spring', currency: 'steamPower', requires: 'unlockPinger', maxLevel: 5, baseCost: 22, growthRate: 1.8 },
   { id: 'pinger_fracture', station: 'workshop', machine: 'clockwork_pinger', name: '지층 균열 파동', icon: 'pinger_fracture', currency: 'scrap', requires: 'unlockPinger', maxLevel: 3, baseCost: 45, growthRate: 2.1 },
+  { id: 'sweeper_radius', station: 'workshop', machine: 'scrap_sweeper', name: '전자석 코일 증폭', icon: 'sweeper_radius', currency: 'steamPower', requires: 'unlockSweeper', maxLevel: 5, baseCost: 26, growthRate: 1.85 },
+  { id: 'sweeper_compress', station: 'workshop', machine: 'scrap_sweeper', name: '고철 압축 파쇄 통', icon: 'sweeper_compress', currency: 'scrap', requires: 'unlockSweeper', maxLevel: 5, baseCost: 30, growthRate: 1.75 },
+  { id: 'sweeper_pulse', station: 'workshop', machine: 'scrap_sweeper', name: '자성 충격파', icon: 'sweeper_pulse', currency: 'steamPower', requires: 'unlockSweeper', maxLevel: 4, baseCost: 42, growthRate: 2.0 },
+  { id: 'kicker_tension', station: 'workshop', machine: 'spring_kicker', name: '고장력 강철 코일', icon: 'kicker_tension', currency: 'steamPower', requires: 'unlockKicker', maxLevel: 5, baseCost: 28, growthRate: 1.85 },
+  { id: 'kicker_preheat', station: 'workshop', machine: 'spring_kicker', name: '예열 발사판', icon: 'kicker_preheat', currency: 'steamPower', requires: 'unlockKicker', maxLevel: 5, baseCost: 26, growthRate: 1.85 },
+  { id: 'kicker_splitter', station: 'workshop', machine: 'spring_kicker', name: '다중 분열 갈퀴', icon: 'kicker_splitter', currency: 'scrap', requires: 'unlockKicker', maxLevel: 3, baseCost: 45, growthRate: 2.1 },
+  { id: 'relay_range', station: 'workshop', machine: 'relay_valve', name: '배관 연결 사거리', icon: 'relay_range', currency: 'steamPower', requires: 'unlockRelay', maxLevel: 5, baseCost: 26, growthRate: 1.85 },
+  { id: 'relay_pressure', station: 'workshop', machine: 'relay_valve', name: '고압 흡입 밸브', icon: 'relay_pressure', currency: 'steamPower', requires: 'unlockRelay', maxLevel: 5, baseCost: 30, growthRate: 1.9 },
+  { id: 'relay_warmLine', station: 'workshop', machine: 'relay_valve', name: '배관 방열 통로', icon: 'relay_warm', currency: 'scrap', requires: 'unlockRelay', maxLevel: 4, baseCost: 35, growthRate: 1.8 },
 
   // [Ch.2 이후] 큰 코스 장치와 원격 기술. 지금은 숨겨 두고 살 수 없다
   { id: 'magnetPull', chapter: 2, name: '자기장 끌어당김', icon: 'magnet', currency: 'steamPower', maxLevel: 5, baseCost: 45, growthRate: 2.17 },
@@ -1899,12 +1971,12 @@ export function getShatterSquash(timerSec) {
 
 export function getMachineDef(type) {
   const info = MACHINE_BY_ID.get(type);
-  return info?.ready ? { ...info, ...BALANCE.machines[type] } : null;
+  return info ? { ...info, ...BALANCE.machines[type] } : null;
 }
 
 export function isMachineUnlocked(type, upgrades = {}) {
   const info = MACHINE_BY_ID.get(type);
-  return Boolean(info?.ready) && (upgrades[info.unlockKey] || 0) >= 1;
+  return Boolean(info) && (upgrades[info.unlockKey] || 0) >= 1;
 }
 
 /** 기계 1대 제작비 (고철): round(craftCost * craftCostGrowth ^ 보유 수). 한도에 닿으면 Infinity */
@@ -1990,6 +2062,123 @@ export function getPingerFractureHits(level = 0) {
 /** 균열이 간 흙무덤에서 한 단계 좋은 부품이 나올 확률 */
 export function getPingerTierUpChance(level = 0) {
   return BALANCE.machines.clockwork_pinger.fractureTierUpPerLevel * Math.max(0, level);
+}
+
+/** 고철 수거기 자력 반경 (m): 8 + 3.5 * lv */
+export function getSweeperRadius(level = 0) {
+  const s = BALANCE.machines.scrap_sweeper;
+  return s.baseRadiusM + s.radiusPerLevelM * Math.max(0, level);
+}
+
+/** 고철 압축 배율: 1 + 0.16 * lv */
+export function getSweeperCompressMult(level = 0) {
+  return 1 + BALANCE.machines.scrap_sweeper.compressPerLevel * Math.max(0, level);
+}
+
+/** 자력 범위에서 흙무덤을 파냈을 때 딸려 오는 고철 가루: max(1, round(해동 보상 * 0.2 * 압축 배율)) */
+export function getSweeperDust(tierIndex = 0, zoneIndex = 1, toolLevel = 0, compressLevel = 0) {
+  return Math.max(1, Math.round(getScrapReward(tierIndex, zoneIndex, toolLevel) * BALANCE.machines.scrap_sweeper.dustRatio * getSweeperCompressMult(compressLevel)));
+}
+
+/** 해동 보상. 수거기를 거친 덩어리는 압축 배율이 붙는다 */
+export function getThawScrap(tierIndex = 0, zoneIndex = 1, toolLevel = 0, isSwept = false, compressLevel = 0) {
+  return Math.round(getScrapReward(tierIndex, zoneIndex, toolLevel) * (isSwept ? getSweeperCompressMult(compressLevel) : 1));
+}
+
+/** 자성 충격파가 한 번에 털어내는 눈 두께 한도 (m): 0.35 + 0.12 * (lv - 1). 해금 전에는 0 */
+export function getSweeperPulseThinDepth(level = 0) {
+  const s = BALANCE.machines.scrap_sweeper;
+  return level <= 0 ? 0 : s.pulseThinBaseM + s.pulseThinPerLevelM * (level - 1);
+}
+
+/** 투석 발판 사출 초속 (m/s): baseSpeed * (1 + 0.16 * lv) */
+export function getKickerLaunchSpeed(tensionLevel = 0) {
+  const s = BALANCE.machines.spring_kicker;
+  return s.launchBaseSpeed * (1 + s.tensionPerLevel * Math.max(0, tensionLevel));
+}
+
+/** 사출 초속을 수평·수직으로 나눈 값 */
+export function getKickerLaunchVelocity(tensionLevel = 0) {
+  const speed = getKickerLaunchSpeed(tensionLevel);
+  const pitch = (BALANCE.machines.spring_kicker.launchPitchDeg * Math.PI) / 180;
+  return { horiz: speed * Math.cos(pitch), vy: speed * Math.sin(pitch) };
+}
+
+/** 발판에서 t초 뒤의 앞쪽 거리와 높이. 눈덩이 비행과 같은 중력·공기 저항을 쓴다 (미리보기 포물선) */
+export function getKickerArcPoint(tensionLevel = 0, t = 0) {
+  const b = BALANCE.snowball;
+  const { horiz, vy } = getKickerLaunchVelocity(tensionLevel);
+  return {
+    dist: (horiz / b.airDrag) * (1 - Math.exp(-b.airDrag * t)),
+    height: BALANCE.machines.spring_kicker.launchHeightM + vy * t - 0.5 * b.gravity * t * t,
+  };
+}
+
+/** 투석 착탄 해빙 반경 (m): max(2.8, r * (3.4 + 0.55 * 체공)) * (1 + 0.10 * lv) * 오버차지 배율 */
+export function getKickerImpactRadius(radius, airTimeSec = 0, tensionLevel = 0, overchargeMult = 1) {
+  const s = BALANCE.machines.spring_kicker;
+  return (
+    Math.max(s.impactMinRadiusM, Math.max(0, radius) * (s.impactBaseMult + s.impactAirMult * Math.max(0, airTimeSec))) *
+    (1 + s.impactPowerPerLevel * Math.max(0, tensionLevel)) *
+    overchargeMult
+  );
+}
+
+/** 예열 발사판이 채워 주는 코어 열기 비율: 0.2 + 0.1 * (lv - 1) */
+export function getKickerPreheatRatio(level = 0) {
+  const s = BALANCE.machines.spring_kicker;
+  return level <= 0 ? 0 : s.preheatBase + s.preheatPerLevel * (level - 1);
+}
+
+/** 예열 착탄의 융해수 회수: 담는 배율과, 탱크가 넘칠 때 보일러로 바로 가는 비율 */
+export function getKickerWaterRecovery(level = 0) {
+  const s = BALANCE.machines.spring_kicker;
+  const lv = Math.max(0, level);
+  return { yieldMult: 1 + s.waterBonusPerLevel * lv, boilerShare: Math.min(1, s.boilerSharePerLevel * lv) };
+}
+
+/** 튕겨 나가는 눈덩이 수: 해금 전 1, 그 뒤 lv + 1 */
+export function getKickerSplitCount(level = 0) {
+  return 1 + Math.max(0, Math.floor(level));
+}
+
+/** 갈라진 조각의 반지름: r * cbrt(1.35 / n) */
+export function getKickerSplitRadius(radius, count = 1) {
+  if (count <= 1) return radius;
+  return Math.max(R_MIN, radius * Math.cbrt(BALANCE.machines.spring_kicker.splitVolumeKeep / count));
+}
+
+/** 부채꼴 사출 각도 (가운데가 0, 라디안) */
+export function getKickerFanAnglesRad(count = 1) {
+  const step = (BALANCE.machines.spring_kicker.splitFanStepDeg * Math.PI) / 180;
+  return Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * step);
+}
+
+/** 중계 말뚝 배관 연결 거리 (m): 18 + 6 * lv */
+export function getRelayLinkRange(level = 0) {
+  const s = BALANCE.machines.relay_valve;
+  return s.baseLinkRangeM + s.linkRangePerLevelM * Math.max(0, level);
+}
+
+/** 중계 배출의 가압 보너스: 1 + 0.08 * lv */
+export function getRelayPressureMult(level = 0) {
+  return 1 + BALANCE.machines.relay_valve.pressurePerLevel * Math.max(0, level);
+}
+
+/** 중계 말뚝으로 비운 물의 증기 동력: round(보일러 정산 * 가압 보너스) */
+export function getRelayConversion(liters, boilerEffLevel = 0, pressureLevel = 0) {
+  return Math.round(getBoilerConversion(liters, boilerEffLevel) * getRelayPressureMult(pressureLevel));
+}
+
+/** 방열 통로가 초당 녹이는 눈 두께 (m/s): 0.07 * (1 + 0.25 * (lv - 1)) */
+export function getRelayWarmRate(level = 0) {
+  const s = BALANCE.machines.relay_valve;
+  return level <= 0 ? 0 : s.warmRateMps * (1 + s.warmRatePerLevel * (level - 1));
+}
+
+/** 배관을 따라 걸을 때 이동속도 배율: 1 + 0.12 * lv */
+export function getRelayWarmLineSpeedMult(level = 0) {
+  return 1 + BALANCE.machines.relay_valve.warmSpeedPerLevel * Math.max(0, level);
 }
 
 // ── 코스 장치 4종 해금 & 원본 수식 ────────────────────────────────────────

@@ -6,9 +6,9 @@
  * - InstancedMesh 3드로우콜로 50FPS+ 유지
  */
 
-import { getInitialSnowDepthAt, getTerrainSurfaceOffset } from '../data/balance.js?v=75';
-import { getGroundElevation } from '../config.js?v=75';
-import { isOnOutpostFloor } from '../data/worldColliders.js?v=75';
+import { getInitialSnowDepthAt, getTerrainSurfaceOffset } from '../data/balance.js?v=76';
+import { getGroundElevation } from '../config.js?v=76';
+import { isOnOutpostFloor } from '../data/worldColliders.js?v=76';
 
 function hash2D(ix, iz, salt = 0) {
   let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(salt, 1442695041);

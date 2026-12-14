@@ -12,8 +12,8 @@ import {
   getInitialSnowDepthAt,
   getMeltResistanceAt,
   getWorldSize,
-} from './data/balance.js?v=75';
-import { WORLD } from './config.js?v=75';
+} from './data/balance.js?v=76';
+import { WORLD } from './config.js?v=76';
 
 const MELT_EPS = 1e-7;
 const BARE_INIT = 0.001;
@@ -281,6 +281,22 @@ export class SparseSnowField {
       }
     }
     return Math.max(0, this.meltedAreaM2 - beforeArea);
+  }
+
+  /** 반경 안에서 두께가 maxDepthM 이하로 얇아진 눈만 한 번에 걷어낸다. 새로 녹은 면적(m²)을 돌려준다 */
+  clearThinSnow(worldX, worldZ, radius, maxDepthM) {
+    const before = this.meltedAreaM2;
+    const { n, cellSize } = this;
+    for (const chunk of this.collectThawingChunks(worldX, worldZ, radius)) {
+      for (let li = 0; li < n * n; li++) {
+        const depth = chunk.depth[li];
+        if (depth <= 0 || depth > maxDepthM) continue;
+        const ix = chunk.cx * n + (li % n);
+        const iz = chunk.cz * n + Math.floor(li / n);
+        if (Math.hypot(ix * cellSize - worldX, iz * cellSize - worldZ) <= radius) this._setCell(chunk, li, ix, iz, 0);
+      }
+    }
+    return Math.max(0, this.meltedAreaM2 - before);
   }
 
   /** 이웃 8칸 중 녹은(meltedDepthM 미만) 칸의 비율 */

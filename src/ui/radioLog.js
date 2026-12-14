@@ -3,8 +3,8 @@
  * 조작을 막지 않으며, 여러 기록이 겹치면 차례로 보여 준다. 시간은 게임 루프가 흘려보낸다 (일시정지 중에는 멈춘다).
  */
 
-import { BALANCE } from '../data/balance.js?v=75';
-import { BLACKBOX_LOGS, getBlackboxLog } from '../data/blackboxLogs.js?v=75';
+import { BALANCE } from '../data/balance.js?v=76';
+import { BLACKBOX_LOGS, getBlackboxLog } from '../data/blackboxLogs.js?v=76';
 
 export class RadioLogUI {
   /** onSpeak(sec): 자막이 새로 뜰 때 (치직거리는 소리와 램프) */
