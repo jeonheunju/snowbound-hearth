@@ -94,29 +94,29 @@ import {
   getPlayerFloorOffset,
   getScorchRadius,
   getScorchStrength,
-} from '../src/data/balance.js?v=71';
-import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=71';
-import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=71';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=71';
-import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=71';
-import { SparseSnowField } from '../src/snowField.js?v=71';
+} from '../src/data/balance.js?v=72';
+import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=72';
+import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=72';
+import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=72';
+import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=72';
+import { SparseSnowField } from '../src/snowField.js?v=72';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=71';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=71';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=71';
-import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=71';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=71';
+} from '../src/entities/snowball.js?v=72';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=72';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=72';
+import { FOSSIL_LAYOUT, MOUND_STATES } from '../src/entities/fossilMounds.js?v=72';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=72';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=71';
-import { GameSimulation } from '../src/game.js?v=71';
+} from '../src/ui/menu.js?v=72';
+import { GameSimulation } from '../src/game.js?v=72';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -153,10 +153,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=71 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=71 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=72 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=72 Consistency');
 {
-  assert(VERSION === '71', `config VERSION === '71' (actual=${VERSION})`);
+  assert(VERSION === '72', `config VERSION === '72' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -209,7 +209,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=7
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=71 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=72 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -259,7 +259,7 @@ section('2. Original Formulas (Phase 1 + 2 + 3)');
 {
   assert(TOTAL_AREA_M2 === 10_000_000 && approx(R_MIN, 0.24), 'TOTAL_AREA_M2=10,000,000 & R_MIN=0.24m');
   assert(getRemainingSnowAreaM2(2965) === 9_997_035, 'getRemainingSnowAreaM2 차감 수식 정확');
-  assert(UPGRADE_TABS.length === 4 && UPGRADE_DEFS.length === 19, `강화소 4탭 · 19종 업그레이드 정의 (tabs=${UPGRADE_TABS.length}, defs=${UPGRADE_DEFS.length})`);
+  assert(UPGRADE_TABS.length === 4 && UPGRADE_DEFS.length === 21, `강화소 4탭 · 21종 업그레이드 정의 (tabs=${UPGRADE_TABS.length}, defs=${UPGRADE_DEFS.length})`);
 
   // 모든 16종 업그레이드 비용이 getUpgradeCost(baseCost, growthRate, level) 원본 수식과 일치
   let allCostsMatch = true;
@@ -1172,7 +1172,7 @@ section('13. v59 Hybrid Currency, Prereq Lock, Fossil Codex & 6-SFX Verification
 // ── 14. v65 화이트아웃 상한·카메라 하한·작은 폭발 하한·화석 도감 ──────────────
 section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Codex Safety');
 {
-  const bal = await import('../src/data/balance.js?v=71');
+  const bal = await import('../src/data/balance.js?v=72');
   const r = BALANCE.render;
 
   assert(bal.clampEmissiveIntensity(9.8) === r.emissiveMax && bal.clampEmissiveIntensity(1.9) === 1.9, '발광 세기 상한 클램프');
@@ -1534,7 +1534,7 @@ section('v70. Roll Weight, Sizzling Rim & Small Ball View');
 // ── v71: 강화소 구매 버튼은 누르는 동안 새로 만들어지지 않는다 ───────────────
 section('v71. Upgrade Shop Click');
 {
-  const { UpgradeShopUI } = await import('../src/ui/upgradeShop.js?v=71');
+  const { UpgradeShopUI } = await import('../src/ui/upgradeShop.js?v=72');
   const makeEl = () => {
     const on = {};
     let html = '';
@@ -1574,6 +1574,127 @@ section('v71. Upgrade Shop Click');
     globalThis.document = saved.document;
     globalThis.window = saved.window;
   }
+}
+
+// ── v72: 잔설 열전도 · 파편 잔설 유도 · 해빙 지면 ────────────────────────────
+section('v72. Edge Melt Conduction & Shatter Seeking');
+{
+  const b = await import('../src/data/balance.js?v=72');
+  const lv = [1, 2, 3, 4, 5];
+  const rising = (fn) => lv.every((l) => l === 1 || fn(l) > fn(l - 1));
+  assert(
+    !(1 >= b.getEdgeMeltNeighborRatio(0)) && approx(b.getEdgeMeltNeighborRatio(1), 0.75) && approx(b.getEdgeMeltNeighborRatio(5), 0.5) &&
+    approx(b.getEdgeMeltMaxDepth(1), 0.45) && approx(b.getEdgeMeltMaxDepth(5), 1.35) && b.getEdgeMeltRate(0) === 0 && rising(b.getEdgeMeltRate),
+    '열전도 수식: 이웃 6/8 -> 4/8, 두께 0.45 -> 1.35m, 속도는 레벨마다 증가'
+  );
+  assert(
+    b.getShatterSeekRatio(0) === 0 && approx(b.getShatterSeekRatio(1), 0.35) && approx(b.getShatterSeekRatio(5), 0.85) && rising(b.getShatterSeekRatio) &&
+    approx(b.getShatterSeekScanRadius(2, 10), 12.4) && approx(b.getShatterSeekMeltBonus(5), 1.4) &&
+    b.getShatterSeekSampleCount(1) === 24 && b.getShatterSeekSampleCount(5) === 36,
+    '파편 유도 수식: 35% -> 85%, 탐색 반경, 해빙 보너스, 표본 24 -> 36'
+  );
+
+  // (1) 고립 잔설: 미구매면 그대로, 구매하면 저절로 녹고 레벨이 오를수록 빠르다
+  const makeIsland = (level) => {
+    const s = new GameSimulation();
+    s.state.player.x = 30; s.state.player.z = 30;
+    s.state.upgrades.edgeMeltConduction = level;
+    s.snowGrid.clearRadius(30, 36, 6);
+    s.snowGrid.setDepthAt(30, 36, 0.4);
+    s._syncSnowStats();
+    return s;
+  };
+  const secToMelt = (level) => {
+    const s = makeIsland(level);
+    const area0 = s.state.world.meltedAreaM2;
+    const cash0 = s.state.resources.cash;
+    let sec = 0;
+    while (s.snowGrid.depthAt(30, 36) > 0 && sec < 12) { s._updateEdgeMelt(1 / 60); sec += 1 / 60; }
+    s._syncSnowStats();
+    return { sec, depth: s.snowGrid.depthAt(30, 36), area: s.state.world.meltedAreaM2 - area0, cash: s.state.resources.cash - cash0, events: s.consumeEvents() };
+  };
+  const off = secToMelt(0);
+  const on = lv.map(secToMelt);
+  assert(approx(off.depth, 0.4) && off.area === 0 && off.cash === 0, '열전도 미구매: 고립 잔설이 그대로 남음');
+  assert(
+    on.every((r) => r.depth === 0 && r.area > 0.2 && r.cash > 0) && on.every((r, i) => i === 0 || r.sec < on[i - 1].sec),
+    `열전도 구매: 고립 잔설이 녹아 m²·현금 증가, 레벨마다 빨라짐 (${on.map((r) => r.sec.toFixed(1)).join(' > ')}초)`
+  );
+
+  // (2) 넓은 눈밭의 직선 경계는 최고 레벨에서도 저절로 번져 녹지 않는다
+  const line = new GameSimulation();
+  line.state.player.x = 30; line.state.player.z = 34;
+  line.state.upgrades.edgeMeltConduction = 5;
+  for (let x = -20; x <= 80; x++) for (let z = 24; z < 34; z++) line.snowGrid.setDepthAt(x, z, 0);
+  const lineArea = line.snowGrid.meltedAreaM2;
+  let maxCells = 0;
+  const conduct = line.snowGrid.conductChunk.bind(line.snowGrid);
+  let frameCells = 0;
+  line.snowGrid.conductChunk = (c, from, count, ...rest) => { frameCells += count; return conduct(c, from, count, ...rest); };
+  for (let f = 0; f < 1200; f++) { frameCells = 0; line._updateEdgeMelt(1 / 60); maxCells = Math.max(maxCells, frameCells); }
+  assert(approx(line.snowGrid.meltedAreaM2, lineArea), 'Lv5에서도 눈밭의 직선 경계는 20초 동안 그대로');
+  assert(maxCells > 0 && maxCells <= BALANCE.edgeMelt.cellsPerFrame, `프레임당 검사 셀 수 상한 준수 (${maxCells} / ${BALANCE.edgeMelt.cellsPerFrame})`);
+
+  // (3) 열전도로 화석 둘레 눈이 녹아도 흙무덤이 드러난다
+  const fe = new GameSimulation();
+  const mound = fe.fossils.mounds[0];
+  fe.state.player.x = mound.x; fe.state.player.z = mound.z - 5;
+  fe.state.upgrades.edgeMeltConduction = 5;
+  const mix0 = Math.round(mound.x);
+  const miz0 = Math.round(mound.z);
+  for (let z = miz0 - 5; z <= miz0 + 5; z++) {
+    for (let x = mix0 - 5; x <= mix0 + 5; x++) fe.snowGrid.setDepthAt(x, z, (x + z) % 2 === 0 ? fe.snowGrid.initialAt(x, z) * 0.7 : 0);
+  }
+  const hidden = fe.snowGrid.getLocalThawRatio(mound.x, mound.z, BALANCE.fossils.sampleRadiusM) < BALANCE.fossils.exposeMeltRatio;
+  for (let f = 0; f < 600 && mound.state !== MOUND_STATES.EXPOSED; f++) fe.update(1 / 60, {});
+  assert(hidden && mound.state === MOUND_STATES.EXPOSED, '열전도 해빙으로 화석 흙무덤 EXPOSED 전환');
+
+  // (4) 파편 유도: 겨눈 파편이 실제 잔설로 날아가 녹인다
+  const shatterAt = (level) => {
+    const s = new GameSimulation();
+    s.state.player.x = 30; s.state.player.z = 26;
+    s.state.upgrades.shatterSeeking = level;
+    s.snowGrid.clearRadius(30, 30, 14);
+    const spots = [[36, 30], [30, 37], [24, 33], [25, 24], [34, 25]];
+    for (const [x, z] of spots) s.snowGrid.setDepthAt(x, z, 0.5);
+    const ball = s.snowballPool.acquire({ x: 30, y: s.getSnowSurfaceY(30, 30) + 1, z: 30, radius: getMaxBallRadius(0), heat: 100, state: SNOWBALL_STATES.FREE_ROLLING }, 0);
+    s._refreshMaxed(ball);
+    s._shatterSnowball(ball, 0, 1);
+    const total = s.shatterFragments.length;
+    const seekers = s.shatterFragments.filter((f) => f.seekTarget);
+    const aimed = seekers.every((f) => {
+      const onSnow = s.snowGrid.getDepthAtWorld(f.seekTarget.x, f.seekTarget.z) > BALANCE.shatterSeek.minDepthM;
+      const dx = f.seekTarget.x - f.position.x;
+      const dz = f.seekTarget.z - f.position.z;
+      return onSnow && (dx * f.velocity.x + dz * f.velocity.z) / (Math.hypot(dx, dz) * Math.hypot(f.velocity.x, f.velocity.z)) > 0.999;
+    });
+    let hits = 0;
+    const landed = new Set();
+    for (let f = 0; f < 240; f++) {
+      s._updateShatterFragments(1 / 60);
+      for (const k of seekers) {
+        if (k.landings < 1 || landed.has(k)) continue;
+        landed.add(k);
+        if (Math.hypot(k.position.x - k.seekTarget.x, k.position.z - k.seekTarget.z) < k.meltRadius) hits++;
+      }
+    }
+    return { total, seekers: seekers.length, aimed, hits, left: spots.filter(([x, z]) => s.snowGrid.depthAt(x, z) > 0.03).length };
+  };
+  const s0 = shatterAt(0);
+  const s5 = shatterAt(5);
+  assert(s0.seekers === 0, '파편 유도 미구매: 기존 360° 산개 유지');
+  assert(
+    s5.seekers === Math.min(s5.total, Math.round(s5.total * b.getShatterSeekRatio(5))) && s5.aimed && s5.seekers < s5.total,
+    `Lv5: 파편 ${s5.seekers}/${s5.total}개가 실제 잔설을 겨눔, 나머지는 산개`
+  );
+  assert(s5.hits === s5.seekers && s5.left === 0, `유도 파편이 해빙 반경 안에 착탄해 잔설 5곳을 모두 정리 (명중 ${s5.hits}/${s5.seekers}, 남은 곳 ${s5.left})`);
+
+  // (5) 얇은 눈섬에는 눈둑이 없고, 흙 전환 구간은 이전(폭 0.16)보다 넓다
+  assert(
+    getTerrainSurfaceOffset(0.12, 0.2).rimLip === 0 && getTerrainSurfaceOffset(0.7, 1.0).rimLip > 0 && BALANCE.snowVisual.rimLipMaxM < 0.055 &&
+    ['slush', 'wetSoil', 'thawed'].every((k) => { const z = b.getThawBlendBand(k); return z.to - z.from > 0.2 && z.from > 0 && z.to < 1; }),
+    '얇은 잔설 눈둑 제거 & 눈-흙 전환 구간 확대'
+  );
 }
 
 console.log(`\n========================================`);

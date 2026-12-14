@@ -22,10 +22,10 @@ import {
   getScorchRadius,
   getScorchStrength,
   getWakeNearFade,
-} from '../data/balance.js?v=71';
-import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=71';
-import { PLAYER } from '../config.js?v=71';
-import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=71';
+} from '../data/balance.js?v=72';
+import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=72';
+import { PLAYER } from '../config.js?v=72';
+import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=72';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',
@@ -294,7 +294,7 @@ export class ThermalSnowball {
 
 /** v66: 최대치 눈덩이를 깨뜨렸을 때 흩어지는 뜨거운 눈+용암 파편 */
 export class ShatterFragment {
-  constructor({ x, y, z, vx, vy, vz, radius, meltRadius, meltDepth, hitCount = 0, isOver = false, volley = null, seed = 0 }) {
+  constructor({ x, y, z, vx, vy, vz, radius, meltRadius, meltDepth, hitCount = 0, isOver = false, volley = null, seed = 0, seekTarget = null }) {
     this.position = new Vec3(x, y, z);
     this.velocity = new Vec3(vx, vy, vz);
     this.radius = radius;
@@ -304,6 +304,7 @@ export class ShatterFragment {
     this.isOver = isOver;
     this.volley = volley;
     this.seed = seed;
+    this.seekTarget = seekTarget; // v72: 겨눈 잔설 좌표 {x, z} (유도 파편만)
     this.age = 0;
     this.landings = 0;
     this.residueTimer = 0;
@@ -876,6 +877,13 @@ export class SnowballView {
       });
     }
 
+    const size = w.wispSizeBaseM + point.radius * w.wispSizePerRadius;
+    this.spawnWisp(x, y, z, size, w.wispOpacity * (0.45 + 0.55 * fade));
+  }
+
+  /** 가늘게 피어오르는 김 한 가닥. 수증기 풀에 빈 칸이 있을 때만 쓴다 */
+  spawnWisp(x, y, z, size, peakOpacity) {
+    const w = BALANCE.thermalWake;
     const n = this.steamBillboards.length;
     const cursor = this._steamBillboardCursor;
     let wisps = 0;
@@ -891,7 +899,6 @@ export class SnowballView {
     }
     if (free < 0 || wisps >= w.maxWisps) return;
     this._steamBillboardCursor = free;
-    const size = w.wispSizeBaseM + point.radius * w.wispSizePerRadius;
     const sb = this.spawnSteamBillboard(x, y + 0.08 + size * 0.5, z, size); // 아랫부분이 땅에 잘리지 않게
     if (free !== cursor) this._steamBillboardCursor = cursor;
     sb.isWisp = true;
@@ -902,7 +909,7 @@ export class SnowballView {
     sb.vy = 0.45 + Math.random() * 0.4;
     sb.stretch = 1.45;
     sb.mat.rotation = (Math.random() - 0.5) * 0.4;
-    sb.peakOpacity = w.wispOpacity * (0.45 + 0.55 * fade);
+    sb.peakOpacity = peakOpacity;
     sb.mat.opacity = 0;
   }
 
@@ -995,6 +1002,17 @@ export class SnowballView {
       d.updateMatrix();
       this.fragLava.setMatrixAt(i, d.matrix);
 
+      // v72: 잔설을 찾아가는 파편은 가는 황금빛 불티 꼬리를 남긴다
+      if (f.seekTarget && f.landings === 0 && spawnParticle && Math.random() < 0.8) {
+        spawnParticle({
+          x: f.position.x, y: f.position.y, z: f.position.z,
+          vx: f.velocity.x * 0.05, vy: 0.2, vz: f.velocity.z * 0.05,
+          gravity: -0.8,
+          scale: 0.2 + Math.random() * 0.1,
+          maxLife: 0.5,
+          color: f.seed < 0.5 ? 0xffc04a : 0xff9a24,
+        });
+      }
       if (flying && spawnParticle && Math.random() < 0.4) {
         const ember = Math.random() < 0.62;
         spawnParticle({

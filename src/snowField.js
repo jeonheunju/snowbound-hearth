@@ -12,8 +12,8 @@ import {
   getInitialSnowDepthAt,
   getMeltResistanceAt,
   getWorldSize,
-} from './data/balance.js?v=71';
-import { WORLD } from './config.js?v=71';
+} from './data/balance.js?v=72';
+import { WORLD } from './config.js?v=72';
 
 const MELT_EPS = 1e-7;
 const BARE_INIT = 0.001;
@@ -271,6 +271,64 @@ export class SparseSnowField {
       }
     }
     return Math.max(0, this.meltedAreaM2 - beforeArea);
+  }
+
+  /** 이웃 8칸 중 녹은(meltedDepthM 미만) 칸의 비율 */
+  getMeltedNeighborRatio(ix, iz, meltedDepthM = BALANCE.edgeMelt.meltedDepthM) {
+    let melted = 0;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if ((dx !== 0 || dz !== 0) && this.depthAt(ix + dx, iz + dz) < meltedDepthM) melted++;
+      }
+    }
+    return melted / 8;
+  }
+
+  /** v72: 반경 안에서 일부만 녹은 청크 목록. 손대지 않은 청크(메모리 없음)와 다 녹은 청크는 건너뛴다 */
+  collectThawingChunks(worldX, worldZ, rangeM) {
+    const { chunkSize } = this;
+    const out = [];
+    const c0x = Math.max(this.chunkMin, Math.floor((worldX - rangeM) / chunkSize));
+    const c1x = Math.min(this.chunkMax, Math.floor((worldX + rangeM) / chunkSize));
+    const c0z = Math.max(this.chunkMin, Math.floor((worldZ - rangeM) / chunkSize));
+    const c1z = Math.min(this.chunkMax, Math.floor((worldZ + rangeM) / chunkSize));
+    for (let cz = c0z; cz <= c1z; cz++) {
+      for (let cx = c0x; cx <= c1x; cx++) {
+        const chunk = this.chunks.get(this.key(cx, cz));
+        if (!chunk || chunk.alive === 0) continue;
+        const nearX = Math.max(cx * chunkSize, Math.min(worldX, (cx + 1) * chunkSize));
+        const nearZ = Math.max(cz * chunkSize, Math.min(worldZ, (cz + 1) * chunkSize));
+        if (Math.hypot(nearX - worldX, nearZ - worldZ) <= rangeM) out.push(chunk);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * v72: 청크의 셀 [from, from + count)에서 주변이 녹은 얇은 눈을 meltM만큼 녹인다.
+   * onMelt(x, z, areaM2, gone)를 녹은 셀마다 부르고 신규 해빙 면적을 반환한다.
+   */
+  conductChunk(chunk, from, count, { worldX, worldZ, rangeM, neighborRatio, maxDepthM, meltM }, onMelt = null) {
+    const { n, cellSize } = this;
+    const to = Math.min(n * n, from + count);
+    const range2 = rangeM * rangeM;
+    const start = this.meltedAreaM2;
+    for (let li = from; li < to; li++) {
+      const cur = chunk.depth[li];
+      if (cur <= 0 || cur > maxDepthM) continue;
+      const ix = chunk.cx * n + (li % n);
+      const iz = chunk.cz * n + Math.floor(li / n);
+      if (!this._inWorld(ix, iz)) continue;
+      const x = ix * cellSize;
+      const z = iz * cellSize;
+      if ((x - worldX) * (x - worldX) + (z - worldZ) * (z - worldZ) > range2) continue;
+      if (this.getMeltedNeighborRatio(ix, iz) < neighborRatio) continue;
+      const before = this.meltedAreaM2;
+      const next = cur - meltM > MELT_EPS ? cur - meltM : 0;
+      this._setCell(chunk, li, ix, iz, next);
+      onMelt?.(x, z, this.meltedAreaM2 - before, next === 0);
+    }
+    return Math.max(0, this.meltedAreaM2 - start);
   }
 
   /** 특정 지점 주변 반경(sampleRadiusM)의 실제 해빙 비율 (0..1) — 매립 보물 70% 봉인 해제 판정용 */

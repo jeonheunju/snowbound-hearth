@@ -6,15 +6,22 @@
  * - MeshStandardMaterial.onBeforeCompile 기반 4단계 자연스러운 재질 전환:
  *   1) 0.00~0.25 깊은 설원: 절차적 눈 요철 노멀 + 시야각 스파클 하이라이트 + 청량한 푸른 그림자(#E8F2FA)
  *   2) 0.25~0.50 녹는 가장자리 림: 파인 음영 AO + 젖은 얼음/슬러시 경계(#A7BACB, roughness 0.25)
- *   3) 0.50~0.80 축축한 흙 & 자갈: 페인티드 어두운 젖은 흙(#4E3B2B) + 자갈 노이즈 + 물기 반사(roughness 0.35)
- *   4) 0.80~1.00 해동된 대지: 따뜻한 갈색 흙(#6B5038) + 자연스럽게 블렌딩되는 초록 이끼 패치(#5C7A3D)
+ *   3) 0.50~0.80 축축한 흙 & 자갈: 촉촉한 알프스 갈색 흙 + 마른 풀 + 자갈 노이즈
+ *   4) 0.80~1.00 해동된 대지: 따뜻한 갈색 흙 + 자연스럽게 블렌딩되는 초록 이끼 패치
+ *   전환 구간과 흙 색은 BALANCE.thawShader (v72)
  */
 
 import * as THREE from 'three';
-import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset } from './data/balance.js?v=71';
-import { getGroundElevation } from './config.js?v=71';
+import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset, getThawBlendBand } from './data/balance.js?v=72';
+import { getGroundElevation } from './config.js?v=72';
 
 const glsl = (v) => Number(v).toFixed(4);
+const glslVec3 = (c) => `vec3(${c.map(glsl).join(', ')})`;
+/** 단계 전환 가중치: smoothstep(from, to, mOrg) */
+const glslBand = (stage) => {
+  const { from, to } = getThawBlendBand(stage);
+  return `smoothstep(${glsl(from)}, ${glsl(to)}, mOrg)`;
+};
 
 const NEAR = 0;
 const MID = 1;
@@ -145,7 +152,7 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         float pebbleMask = (1.0 - smoothstep(0.08, 0.22, peb.x + (nMicro - 0.5) * 0.08)) * step(0.56, peb.y);
 
         // 4단계 경계에도 미세한 회화적 노이즈를 섞어 직선/동심원 기계적 느낌 제거
-        float mOrg = clamp(m + (nFine - 0.5) * 0.075 * smoothstep(0.04, 0.2, m) * (1.0 - smoothstep(0.86, 0.99, m)), 0.0, 1.0);
+        float mOrg = clamp(m + ((nFine - 0.5) * 0.6 + (nMicro - 0.5) * 0.4) * ${glsl(BALANCE.thawShader.edgeNoise)} * smoothstep(0.04, 0.2, m) * (1.0 - smoothstep(0.86, 0.99, m)), 0.0, 1.0);
 
         // 1) 깊은 설원 (0.00 ~ 0.25): HDR Bloom 임계값(1.15) 적용으로 화사한 겨울 오후 설원 + 청량한 블루 그림자 정상화
         vec3 snowLight = vec3(0.64, 0.70, 0.78);
@@ -171,15 +178,17 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         // 2) 녹아내리는 가장자리 림 (0.25 ~ 0.50): c2b325c 젖은 눈 테두리 + 패인 음영 AO
         vec3 colSlush = mix(vec3(0.24, 0.33, 0.44), vec3(0.38, 0.47, 0.58), nFine);
         float rimBand = smoothstep(0.18, 0.38, mOrg) * (1.0 - smoothstep(0.42, 0.60, mOrg));
-        float rimAO = 1.0 - 0.30 * rimBand;
+        float rimAO = 1.0 - ${glsl(BALANCE.thawShader.rimAO)} * rimBand;
 
         // 3) 축축한 흙 & 자갈 (0.50 ~ 0.80): 촉촉한 갈색 흙 + 불규칙한 미세 자갈 질감
-        vec3 colWetSoil = mix(vec3(0.085, 0.056, 0.036), vec3(0.165, 0.112, 0.068), nFine * 0.55 + nDrift * 0.30 + nMicro * 0.15);
+        vec3 colWetSoil = mix(${glslVec3(BALANCE.thawShader.wetDark)}, ${glslVec3(BALANCE.thawShader.wetLight)}, nFine * 0.55 + nDrift * 0.30 + nMicro * 0.15);
         vec3 colPebble = mix(vec3(0.18, 0.17, 0.15), vec3(0.32, 0.30, 0.27), peb.y);
+        float dryGrass = smoothstep(0.40, 0.72, nMoss * 0.7 + nFine * 0.3);
+        colWetSoil = mix(colWetSoil, ${glslVec3(BALANCE.thawShader.dryGrass)} * (0.8 + nMicro * 0.4), dryGrass * ${glsl(BALANCE.thawShader.dryGrassMix)});
         colWetSoil = mix(colWetSoil, colPebble, pebbleMask * 0.58);
 
         // 4) 해동된 대지 (0.80 ~ 1.00): 생동감 있는 따뜻한 갈색 대지 + 초록 이끼 패치
-        vec3 colWarmSoil = mix(vec3(0.16, 0.11, 0.065), vec3(0.26, 0.18, 0.105), nFine * 0.50 + nDrift * 0.35 + nMicro * 0.15);
+        vec3 colWarmSoil = mix(${glslVec3(BALANCE.thawShader.warmDark)}, ${glslVec3(BALANCE.thawShader.warmLight)}, nFine * 0.50 + nDrift * 0.35 + nMicro * 0.15);
         float mossPatch = smoothstep(0.32, 0.68, nMoss * 0.72 + nFine * 0.28);
         colWarmSoil = mix(colWarmSoil, colPebble * 1.08, pebbleMask * 0.38 * (1.0 - mossPatch));
         vec3 colMoss = mix(vec3(0.11, 0.19, 0.065), vec3(0.22, 0.33, 0.115), nFine * 0.65 + nMicro * 0.35);
@@ -187,9 +196,9 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
 
         // 4단계 매끄러운 연속 블렌딩
         vec3 terrainCol = colSnow;
-        terrainCol = mix(terrainCol, colSlush, smoothstep(0.20, 0.36, mOrg));
-        terrainCol = mix(terrainCol, colWetSoil, smoothstep(0.44, 0.60, mOrg));
-        terrainCol = mix(terrainCol, colThawed, smoothstep(0.74, 0.90, mOrg));
+        terrainCol = mix(terrainCol, colSlush, ${glslBand('slush')});
+        terrainCol = mix(terrainCol, colWetSoil, ${glslBand('wetSoil')});
+        terrainCol = mix(terrainCol, colThawed, ${glslBand('thawed')});
         terrainCol *= rimAO;
 
         // v69) 열기 구체 궤적: 녹은 슬러시 띠 -> 젖은 진흙 -> 까맣게 그을린 바닥
@@ -226,6 +235,9 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         float trailChar = smoothstep(0.60, 0.84, scorchEdge);
         float charGrain = stNoise(wp * 11.0 + vec2(5.2, 1.7));
         vec3 colTrailSlush = mix(vec3(0.16, 0.21, 0.27), vec3(0.29, 0.36, 0.44), nMicro);
+        // v72) 맨땅 위의 궤적은 뜨거운 동안만 슬러시가 끓고, 식으면 젖은 흙으로 스며든다
+        float slushKeep = mix(1.0, clamp(max(trailHeat * 1.6, ${glsl(BALANCE.thawShader.coldRimKeep)}), 0.0, 1.0), ${glslBand('wetSoil')});
+        colTrailSlush = mix(colWetSoil * 0.82, colTrailSlush, slushKeep);
         vec3 colTrailMud = mix(vec3(0.026, 0.017, 0.011), vec3(0.060, 0.038, 0.024), nMicro * 0.6 + nFine * 0.4);
         vec3 colTrailChar = mix(vec3(0.003, 0.0026, 0.0023), vec3(0.012, 0.0092, 0.0076), charGrain * 0.7 + nFine * 0.3);
         terrainCol = mix(terrainCol, colTrailSlush, trailSlush * 0.9);
@@ -248,12 +260,12 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         float rWet = 0.52;
         float rThaw = mix(0.74, 0.86, mossPatch);
         float dynRough = rSnow;
-        dynRough = mix(dynRough, rSlush, smoothstep(0.20, 0.36, mOrg));
-        dynRough = mix(dynRough, rWet, smoothstep(0.44, 0.60, mOrg));
-        dynRough = mix(dynRough, rThaw, smoothstep(0.74, 0.90, mOrg));
+        dynRough = mix(dynRough, rSlush, ${glslBand('slush')});
+        dynRough = mix(dynRough, rWet, ${glslBand('wetSoil')});
+        dynRough = mix(dynRough, rThaw, ${glslBand('thawed')});
         // 궤적: 슬러시와 고인 물은 번들거리고, 마른 숯은 거칠다
         float puddle = smoothstep(0.62, 0.78, nFine * 0.6 + nDrift * 0.4);
-        dynRough = mix(dynRough, 0.26, trailSlush);
+        dynRough = mix(dynRough, mix(rWet, 0.26, slushKeep), trailSlush);
         dynRough = mix(dynRough, 0.50, trailMud);
         dynRough = mix(dynRough, mix(0.94, 0.34, puddle), trailChar);
         dynRough = mix(dynRough, ${glsl(BALANCE.scorchTrail.rimRoughness)}, clamp(hotRim * 1.4, 0.0, 1.0));
@@ -277,7 +289,7 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         float hBump = mix(
           stFbm(wp * 0.42) * 0.55 + nFine * 0.18,
           soilRelief,
-          smoothstep(0.40, 0.65, mOrg)
+          ${glslBand('relief')}
         );
         // 궤적은 가운데가 파이고 안쪽은 거친 숯 요철이 드러난다
         hBump += (charGrain * 0.07 + nMicro * 0.08) * trailMud * (1.0 - puddle) - smoothstep(0.08, 0.75, scorchEdge) * 0.85;

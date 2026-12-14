@@ -6,7 +6,7 @@
  * v70: 칸마다 [그을음, 열기] 두 값. 열기는 몇 초 만에 식고, 식는 동안 경계가 부글거린다.
  */
 
-import { BALANCE, getScorchFalloff, getTrailHeatFalloff } from './data/balance.js?v=71';
+import { BALANCE, getScorchFalloff, getTrailHeatFalloff } from './data/balance.js?v=72';
 
 export class ScorchTrailField {
   constructor() {

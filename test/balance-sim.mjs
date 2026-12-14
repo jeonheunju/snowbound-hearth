@@ -38,6 +38,10 @@ import {
   getShatterFragmentMeltRadius,
   getShatterMeltDepth,
   getShatterCoreMeltRadius,
+  getShatterSeekRatio,
+  getShatterSeekMeltBonus,
+  getEdgeMeltNeighborRatio,
+  getEdgeMeltMaxDepth,
   getSnowballMaxHeat,
   getSnowballMaxActive,
   getSnowballMeltRadius,
@@ -56,7 +60,7 @@ import {
   getMeteorImpactMeltDepth,
   getCollectorRadius,
   getDispenserIntervalSec,
-} from '../src/data/balance.js?v=71';
+} from '../src/data/balance.js?v=72';
 
 // 지열 간헐천 5 + Thermal Roll-Bot 3 자연 해동 임계 해빙 면적
 const TREASURE_DISCOVERY_SCHEDULE = [
@@ -79,6 +83,16 @@ const FRONTIER_RATIO = 0.75;         // 실제로 눈이 남은 곳까지의 평
 const COLLECTOR_TRIP_M = 16;         // 재점화 화로를 작업 구역에 세운 뒤의 화로-눈밭 왕복 편도 거리
 const SPLIT_REUSE_RATIO = 0.3;       // 압력 폭발로 갈라진 새끼 눈덩이를 이어서 굴리면 화로까지 안 돌아간다
 const SHATTER_FRESH_SNOW_RATIO = 0.8; // 파편이 떨어진 곳 중 아직 눈이 남아 있던 비율
+const EDGE_MELT_SHARE = 0.36;        // v72: 열전도가 최대로 닿을 때 손으로 녹인 면적 대비 추가 해빙 (실제 게임 로직을 봇으로 돌려 잰 값)
+const EDGE_MELT_EXPONENT = 3;
+
+/** v72: 손으로 녹인 면적 대비 잔설 열전도가 더 녹이는 비율 (두께 도달률 x 이웃 조건 완화율) */
+function getEdgeMeltShare(level, snowDepth) {
+  if (level <= 0) return 0;
+  const reach = Math.min(1, getEdgeMeltMaxDepth(level) / snowDepth);
+  const ease = (1 - getEdgeMeltNeighborRatio(level)) / (1 - BALANCE.edgeMelt.ratioMin);
+  return EDGE_MELT_SHARE * Math.pow(reach * ease, EDGE_MELT_EXPONENT);
+}
 
 /** 탄력이 붙는 동안 잃는 시간 (정지 마찰 구간의 속도 배율 적분) */
 function getRollStartupLossSec(level) {
@@ -123,14 +137,18 @@ function integrateRollCycle({ up, moveSpd, snowDepth, maxR, maxSec = Infinity })
 }
 
 /** 파쇄 1회의 기대 해빙 면적: 중심 원 + 파편 원들의 무작위 겹침 보정 */
-function getShatterAreaM2({ radius, heatRatio, blastLevel, meltResistance, snowDepth }) {
+function getShatterAreaM2({ radius, heatRatio, blastLevel, seekLevel, meltResistance, snowDepth }) {
   const depth = getShatterMeltDepth(radius, heatRatio, blastLevel, 0);
   const clear = Math.min(1, depth / meltResistance / snowDepth);
   const count = getShatterFragmentCount(radius, blastLevel);
-  const fragArea = count * Math.PI * Math.pow(getShatterFragmentMeltRadius(radius, blastLevel), 2);
+  const seekRatio = getShatterSeekRatio(seekLevel);
+  const fragArea =
+    count * Math.PI * Math.pow(getShatterFragmentMeltRadius(radius, blastLevel), 2) *
+    (1 - seekRatio + seekRatio * Math.pow(getShatterSeekMeltBonus(seekLevel), 2));
+  const fresh = SHATTER_FRESH_SNOW_RATIO + (1 - SHATTER_FRESH_SNOW_RATIO) * seekRatio * seekRatio;
   const fieldArea = Math.PI * Math.pow(getShatterFragmentRange(radius, blastLevel), 2);
   const covered = fieldArea * (1 - Math.exp(-fragArea / fieldArea));
-  return (covered + Math.PI * Math.pow(getShatterCoreMeltRadius(radius), 2)) * clear;
+  return (covered + Math.PI * Math.pow(getShatterCoreMeltRadius(radius), 2)) * clear * fresh;
 }
 
 export function computeInstantRates(simState, zoneId, skillFactor) {
@@ -193,7 +211,7 @@ export function computeInstantRates(simState, zoneId, skillFactor) {
   const hitSec = hammerUnlocked ? BALANCE.shatter.hammerCooldownSec : BALANCE.shatter.punchCooldownSec;
   const shatterCycleSec = fullCycle.sec + hits * hitSec * PUNCH_HUMAN_MULT + supplySec;
   const shatterAreaPerSec =
-    (getShatterAreaM2({ radius: maxR, heatRatio: 1, blastLevel: up.pressureBlast, meltResistance, snowDepth }) * SHATTER_FRESH_SNOW_RATIO / shatterCycleSec) * manualDuty;
+    (getShatterAreaM2({ radius: maxR, heatRatio: 1, blastLevel: up.pressureBlast, seekLevel: up.shatterSeeking, meltResistance, snowDepth }) / shatterCycleSec) * manualDuty;
   manualSlamAreaPerSec = Math.max(manualSlamAreaPerSec, shatterAreaPerSec);
 
   const manualRollAreaPerSec = fullRollAreaPerSec * rollShare;
@@ -202,7 +220,7 @@ export function computeInstantRates(simState, zoneId, skillFactor) {
     ? skiTrail.radius * 1.5 * effMoveSpd * 0.35 * Math.min(1.0, skiTrail.meltDepth / (meltResistance * snowDepth)) * manualDuty
     : 0;
 
-  const manualAreaPerSec = manualRollAreaPerSec + manualSlamAreaPerSec + skiAreaPerSec;
+  const manualAreaPerSec = (manualRollAreaPerSec + manualSlamAreaPerSec + skiAreaPerSec) * (1 + getEdgeMeltShare(up.edgeMeltConduction, snowDepth));
   const zCashMult = getZoneCashMultiplier(zoneId);
   const manualCashNormal = getSnowClearPayout(
     manualAreaPerSec * (1 - manualOverDuty),
@@ -498,7 +516,7 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45 } = {}
 const isMain = import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('balance-sim.mjs');
 
 if (isMain) {
-  console.log('=== SNOWBOUND HEARTH — v68 30-Minute Dual-Currency Balance Simulation ===\n');
+  console.log('=== SNOWBOUND HEARTH — v72 30-Minute Dual-Currency Balance Simulation ===\n');
 
   const avg = runBalanceSimulation({ skillFactor: 1.0, maxMinutes: 45 });
   const casual = runBalanceSimulation({ skillFactor: 0.85, maxMinutes: 50 });
@@ -522,6 +540,7 @@ if (isMain) {
   console.log(
     `해금 시점: 열기망치=${fmtUnlock('unlockThermalHammer')} | 분열게이트=${fmtUnlock('unlockSplitGate')} | 점프램프=${fmtUnlock('unlockLaunchRamp')} | 재점화화로=${fmtUnlock('unlockCollector')} | 자동사출기=${fmtUnlock('unlockDispenser')} | 오버드라이브=${fmtUnlock('remoteOverdrive')}`
   );
+  console.log(`잔설 정리 강화 첫 구매: 열전도=${fmtUnlock('edgeMeltConduction')} | 파편 유도=${fmtUnlock('shatterSeeking')} (최종 Lv ${avg.simState.upgrades.edgeMeltConduction} / ${avg.simState.upgrades.shatterSeeking})`);
   console.log(`민감도 체크 (250,000 m²): 캐주얼(0.85×)=${casual.milestoneTimes.m_250k?.toFixed(2) ?? 'N/A'}분 | 평균(1.00×)=${avg.milestoneTimes.m_250k?.toFixed(2) ?? 'N/A'}분 | 숙련(1.15×)=${active.milestoneTimes.m_250k?.toFixed(2) ?? 'N/A'}분`);
 
   const clearMin = avg.milestoneTimes.m_250k;

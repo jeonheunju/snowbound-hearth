@@ -19,6 +19,12 @@ import {
   getOverchargeMeltMultiplier,
   getMagnetPullRange,
   getMaxBallRadius,
+  getEdgeMeltNeighborRatio,
+  getEdgeMeltMaxDepth,
+  getEdgeMeltRate,
+  getShatterSeekRatio,
+  getShatterSeekScanRadius,
+  getShatterSeekMeltBonus,
   getRollTopSpeedFactor,
   getRollMomentumRampSec,
   getSnowballAbsorptionRate,
@@ -36,7 +42,7 @@ import {
   getFossilRadarRadius,
   formatCash,
   R_MIN,
-} from '../data/balance.js?v=71';
+} from '../data/balance.js?v=72';
 
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
@@ -46,6 +52,8 @@ const ICON_SVG = {
   overcharge: `<svg viewBox="0 0 36 36"><polygon points="21,3 9,20 17,20 14,33 27,15 19,15" fill="#fff4a8" stroke="#ff9618" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
   magnet: `<svg viewBox="0 0 36 36"><path d="M9,8 v11 a9,9 0 0 0 18,0 V8" fill="none" stroke="#ff5c42" stroke-width="5.2" stroke-linecap="butt"/><rect x="6.4" y="6" width="5.2" height="5" fill="#e6edf5"/><rect x="24.4" y="6" width="5.2" height="5" fill="#e6edf5"/></svg>`,
   size: `<svg viewBox="0 0 36 36"><circle cx="18" cy="19" r="12" fill="#dce7f2" stroke="#ff9824" stroke-width="2.2"/><path d="M12,15 L18,20 L25,13 M18,20 L16,28" fill="none" stroke="#ff7214" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  edge_melt: `<svg viewBox="0 0 36 36"><rect x="3" y="25" width="30" height="7" rx="2" fill="#8a5f3a"/><path d="M10,25 Q11,16 18,16 Q25,16 26,25 Z" fill="#e6f0fa" stroke="#78d6ff" stroke-width="1.6"/><path d="M12,12 q-2,-3 0,-6 M18,11 q-2,-3 0,-7 M24,12 q-2,-3 0,-6" fill="none" stroke="#ff9a2e" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  shatter_seek: `<svg viewBox="0 0 36 36"><polygon points="6,9 12,5 16,10 11,15 5,14" fill="#2b211b" stroke="#ff7a1a" stroke-width="1.8" stroke-linejoin="round"/><path d="M15,10 Q27,9 27,21" fill="none" stroke="#ffc04a" stroke-width="2.2" stroke-dasharray="3 2"/><circle cx="27" cy="27" r="5.5" fill="#e6f0fa" stroke="#78d6ff" stroke-width="1.6"/><circle cx="27" cy="27" r="2" fill="#ff7a1a"/></svg>`,
   absorb: `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="7.5" fill="#e6f0fa" stroke="#ff9224" stroke-width="2"/><path d="M18,3 v5 M18,28 v5 M3,18 h5 M28,18 h5" stroke="#78d6ff" stroke-width="2.4" stroke-linecap="round"/></svg>`,
   heat: `<svg viewBox="0 0 36 36"><path d="M18,4 C25,12 28,17 28,22 A10,10 0 0 1 8,22 C8,16 13,12 18,4 Z" fill="#ff6a14"/><path d="M18,13 C22,18 23,21 23,24 A5,5 0 0 1 13,24 C13,21 15,18 18,13 Z" fill="#fff09c"/></svg>`,
   balls: `<svg viewBox="0 0 36 36"><circle cx="12" cy="13" r="6" fill="#e2ecf6" stroke="#ff7c1c" stroke-width="1.8"/><circle cx="24" cy="14" r="6" fill="#e2ecf6" stroke="#ff9c2a" stroke-width="1.8"/><circle cx="18" cy="24" r="6.5" fill="#e2ecf6" stroke="#ffd258" stroke-width="2"/></svg>`,
@@ -105,6 +113,23 @@ function formatUpgradeStatDelta(id, lvl, maxLvl) {
         pair(`가속 ${getRollMomentumRampSec(lvl).toFixed(2)}초`, `${getRollMomentumRampSec(next).toFixed(2)}초`),
         pair(`밀기 한계 ${getMaxBallRadius(lvl).toFixed(1)}m`, `${getMaxBallRadius(next).toFixed(1)}m`),
       ].join('<br>');
+    case 'edgeMeltConduction': {
+      const near = (l) => Math.ceil(getEdgeMeltNeighborRatio(l) * 8 - 1e-6);
+      if (lvl === 0) return `잔설 자동 해빙 해금<br>녹은 이웃 ${near(1)}/8칸 · 두께 ${getEdgeMeltMaxDepth(1).toFixed(2)}m<br>속도 ${getEdgeMeltRate(1).toFixed(2)}m/s`;
+      return [
+        pair(`녹은 이웃 ${near(lvl)}/8칸`, `${near(next)}/8칸`),
+        pair(`두께 ${getEdgeMeltMaxDepth(lvl).toFixed(2)}m`, `${getEdgeMeltMaxDepth(next).toFixed(2)}m`),
+        pair(`속도 ${getEdgeMeltRate(lvl).toFixed(2)}m/s`, `${getEdgeMeltRate(next).toFixed(2)}m/s`),
+      ].join('<br>');
+    }
+    case 'shatterSeeking': {
+      const pct = (v) => Math.round(v * 100);
+      return [
+        pair(`유도 파편 ${pct(getShatterSeekRatio(lvl))}%`, `${pct(getShatterSeekRatio(next))}%`),
+        pair(`탐색 범위 +${pct(getShatterSeekScanRadius(lvl, 1) - 1)}%`, `+${pct(getShatterSeekScanRadius(next, 1) - 1)}%`),
+        pair(`유도 해빙 +${pct(getShatterSeekMeltBonus(lvl) - 1)}%`, `+${pct(getShatterSeekMeltBonus(next) - 1)}%`),
+      ].join('<br>');
+    }
     case 'snowAbsorption':
       return pair(
         `흡수 +${Math.round((getSnowballAbsorptionRate(lvl) / getSnowballAbsorptionRate(0) - 1) * 100)}%`,

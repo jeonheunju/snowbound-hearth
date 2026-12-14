@@ -37,7 +37,7 @@ npm start                  # http://localhost:4173
    - 화석(`fossils`): 발굴 획득. 망치 해금, 발굴 도구·탐지기 강화, 장치 4종 최초 1레벨.
 5. 코스 장치 4종: 분열 게이트, 점프 램프, 재점화 회수 화로, 자동 사출기 (철거 시 100% 환급).
 
-그 밖에: 시각 적설 높이는 `getVisualSnowHeight` / `getTerrainSurfaceOffset` 단일 원본, 충돌은 `src/data/worldColliders.js`, 제자리 마우스 흔들기 성장 차단, `mousedown` 즉시 망치 스윙, 업그레이드 19종, 화석 도감, 절차적 사운드 `src/audio/sfx.js`.
+그 밖에: 시각 적설 높이는 `getVisualSnowHeight` / `getTerrainSurfaceOffset` 단일 원본, 충돌은 `src/data/worldColliders.js`, 제자리 마우스 흔들기 성장 차단, `mousedown` 즉시 망치 스윙, 업그레이드 21종, 화석 도감, 절차적 사운드 `src/audio/sfx.js`.
 
 ### v66~v68 수식 (전부 `src/data/balance.js`)
 
@@ -61,6 +61,13 @@ npm start                  # http://localhost:4173
 - 증기 잔상(`ThermalWake`)은 기존 수증기 풀 128개의 빈 칸만 쓴다. 풀을 늘리지 않는다.
 - 굴리기 소리는 `getRollSoundMix`가 정하고, 입력은 구체가 새로 녹인 면적 속도(m²/s)다.
 - 작은 구체 시야 보정은 `getSmallBallClearance` 하나로 공 거리·짚는 자리·손 각도를 같이 움직인다.
+
+### 잔설 정리 강화·해빙 지면 (v72)
+
+- 잔설 열전도(`edgeMeltConduction`): `GameSimulation._updateEdgeMelt`가 0.25초마다 반경 42m의 덜 녹은 청크만 모아 프레임당 `cellsPerFrame`칸씩 훑는다(`snowField.conductChunk`). 이웃 조건을 4/8보다 낮추면 눈밭의 직선 경계(3/8)가 저절로 무너지므로 `ratioMin` 0.5를 지킨다.
+- 파편 잔설 유도(`shatterSeeking`): 파쇄 순간 `_pickSeekTargets`가 목표를 정하고 `getShatterSeekLaunch` 포물선으로 쏜다. 나머지 파편은 360° 산개.
+- 밸런스 시뮬의 `EDGE_MELT_SHARE`는 실제 게임 로직을 봇으로 돌려 잰 값이다. 열전도 수치를 바꾸면 다시 잰다.
+- 해빙 단계 전환 구간과 흙 색은 `BALANCE.thawShader`. 이미 녹은 땅 위 궤적의 슬러시 고리는 뜨거운 동안만 보인다.
 
 ## 폴더 구조
 

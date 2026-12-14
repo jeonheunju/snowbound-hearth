@@ -34,10 +34,29 @@ export const BALANCE = Object.freeze({
     visualMaxHeightM: 1.15,  // 최대 시각 적설 높이
     visualHeightCurve: 0.78, // 지수 포화 곡률
     carveDipMaxM: 0.16,      // 완전 해빙 지면 음각 깊이
-    rimLipMaxM: 0.055,       // 녹는 경계 눈둑 볼륨
+    rimLipMaxM: 0.036,       // 녹는 경계 눈둑 볼륨
+    rimFadeThinM: 0.14,      // v72: 남은 눈이 이보다 얇으면 눈둑 없음
+    rimFadeFullM: 0.62,      // v72: 남은 눈이 이보다 두꺼우면 눈둑 그대로
     playerSinkRatio: 0.35,   // 눈 위 보행 시 발 잠김 비율
     playerSinkMaxM: 0.22,    // 눈 위 보행 시 최대 발 잠김 깊이 (발목~정강이)
     minCameraClearanceM: 0.35, // v65: 카메라가 눈 표면 위로 항상 유지하는 최소 높이
+  },
+
+  // v72: 해빙 지면 셰이더 — 단계 전환 구간(중심·폭)과 흙 색(선형 RGB)
+  thawShader: {
+    slush: { center: 0.27, width: 0.26 },
+    wetSoil: { center: 0.50, width: 0.28 },
+    thawed: { center: 0.79, width: 0.28 },
+    relief: { center: 0.52, width: 0.32 },
+    edgeNoise: 0.17,         // 경계를 흐트러뜨리는 노이즈 폭
+    rimAO: 0.14,             // 림 음영 깊이
+    coldRimKeep: 0.12,       // 이미 녹은 땅 위 궤적: 식은 뒤에 남는 슬러시 고리 비율
+    wetDark: [0.108, 0.068, 0.038],
+    wetLight: [0.205, 0.132, 0.072],
+    warmDark: [0.168, 0.112, 0.058],
+    warmLight: [0.270, 0.184, 0.096],
+    dryGrass: [0.165, 0.178, 0.066],
+    dryGrassMix: 0.62,
   },
 
   // v69: 열기 구체(Thermal Core Boulder) 겉모습 — 검갈색 현무암 껍질 + 용암 균열 + 젖은 슬러시 얼음 막
@@ -325,6 +344,48 @@ export const BALANCE = Object.freeze({
     bounceUpSpeed: 2.4,
     residueSec: 0.55,
     maxFlightSec: 6.0,
+  },
+
+  // v72: 잔설 열전도 (edgeMeltConduction) — 주변이 녹은 얇은 눈이 저절로 녹는다
+  edgeMelt: {
+    ratioBase: 0.75,         // Lv1: 이웃 8칸 중 6칸 이상
+    ratioPerLevel: 0.0625,
+    ratioMin: 0.5,
+    maxDepthBaseM: 0.45,
+    maxDepthPerLevelM: 0.225,
+    rateBaseMps: 0.12,
+    rateGrowth: 1.42,
+    meltedDepthM: 0.08,      // 이보다 얇은 이웃은 녹은 칸으로 센다
+    passSec: 0.25,
+    maxStepSec: 0.5,
+    rangeM: 42,
+    cellsPerFrame: 2048,
+    settleSec: 4,            // 수당 팝업은 모아서 한 번에
+    popupMinCash: 1,
+    wispChance: 0.4,
+    wispsPerPass: 3,
+    wispRangeM: 26,
+    wispSizeM: 0.6,
+    wispOpacity: 0.3,
+  },
+
+  // v72: 파편 잔설 유도 (shatterSeeking) — 파편 일부가 남은 눈을 찾아 날아간다
+  shatterSeek: {
+    ratioBase: 0.35,
+    ratioPerLevel: 0.125,
+    ratioCap: 0.88,
+    scanPerLevel: 0.12,
+    meltBonusPerLevel: 0.08,
+    samplesBase: 24,
+    samplesPerLevel: 3,
+    samplesCap: 36,
+    minDepthM: 0.03,
+    flightMinSec: 0.42,
+    flightMaxSec: 0.78,
+    islandWeight: 3.0,       // 주변이 많이 녹은 고립 잔설 우선
+    thinWeight: 1.0,         // 얇게 남은 눈 우선
+    thinDepthM: 0.9,
+    crowdPenalty: 0.3,       // 이미 겨눈 자리 근처의 점수 감쇠
   },
 
   // 열기 망치(Thermal Hammer), 맨손 밀기 & [R] 자기장 끌어당김 원본 파라미터
@@ -637,6 +698,8 @@ export const UPGRADE_DEFS = Object.freeze([
 
   // [탭 B. 눈덩이 물리] (전부 cash)
   { id: 'maxSnowballSize', tab: 'snowball', name: '밀기 힘 · 최대 눈덩이', icon: 'size', currency: 'cash', maxLevel: 10, baseCost: 120, growthRate: 5.2 },
+  { id: 'edgeMeltConduction', tab: 'snowball', name: '잔설 열전도', icon: 'edge_melt', currency: 'cash', maxLevel: 5, baseCost: 60, growthRate: 2.2 },
+  { id: 'shatterSeeking', tab: 'snowball', name: '파편 잔설 유도', icon: 'shatter_seek', currency: 'cash', maxLevel: 5, baseCost: 75, growthRate: 2.3 },
   { id: 'snowAbsorption', tab: 'snowball', name: '눈 흡수율', icon: 'absorb', currency: 'cash', maxLevel: 8, baseCost: 200, growthRate: 4.8 },
   { id: 'lavaCoreHeat', tab: 'snowball', name: '용암 코어 축열', icon: 'heat', currency: 'cash', maxLevel: 10, baseCost: 180, growthRate: 4.4 },
   { id: 'maxActiveBalls', tab: 'snowball', name: '동시 구체 한도', icon: 'balls', currency: 'cash', maxLevel: 6, baseCost: 2800, growthRate: 5.6 },
@@ -826,13 +889,83 @@ export function getTerrainSurfaceOffset(snowDepth, initDepth, rawDepth = snowDep
 
   const visualHeight = getVisualSnowHeight(dSmooth);
   const carveDip = -sv.carveDipMaxM * _smoothstep(0.40, 0.88, meltFactor);
+  // v72: 얇게 남은 눈섬에는 눈둑이 서지 않는다
   const rimLip =
     sv.rimLipMaxM *
+    _smoothstep(sv.rimFadeThinM, sv.rimFadeFullM, dSmooth) *
     _smoothstep(0.14, 0.32, meltFactor) *
     (1.0 - _smoothstep(0.32, 0.56, meltFactor));
   const lift = visualHeight + carveDip + rimLip;
 
   return { lift, meltFactor, visualHeight, carveDip, rimLip };
+}
+
+/** v72: 해빙 단계 전환 구간 { from, to } = center ∓ width / 2 */
+export function getThawBlendBand(stage) {
+  const b = BALANCE.thawShader[stage];
+  return { from: b.center - b.width * 0.5, to: b.center + b.width * 0.5 };
+}
+
+// ── v72 잔설 열전도 · 파편 잔설 유도 원본 수식 ────────────────────────────
+
+/** 열전도가 시작되는 녹은 이웃 비율: max(0.5, 0.75 - 0.0625 * (level - 1)). 미구매면 발동하지 않음 */
+export function getEdgeMeltNeighborRatio(level = 0) {
+  if (level <= 0) return Infinity;
+  const e = BALANCE.edgeMelt;
+  return Math.max(e.ratioMin, e.ratioBase - e.ratioPerLevel * (level - 1));
+}
+
+/** 열전도로 녹일 수 있는 최대 눈 두께 (m): 0.45 + 0.225 * (level - 1) */
+export function getEdgeMeltMaxDepth(level = 0) {
+  if (level <= 0) return 0;
+  const e = BALANCE.edgeMelt;
+  return e.maxDepthBaseM + e.maxDepthPerLevelM * (level - 1);
+}
+
+/** 열전도 해빙 속도 (m/s): 0.12 * 1.42 ^ (level - 1) */
+export function getEdgeMeltRate(level = 0) {
+  if (level <= 0) return 0;
+  const e = BALANCE.edgeMelt;
+  return e.rateBaseMps * Math.pow(e.rateGrowth, level - 1);
+}
+
+/** 남은 눈을 추적하는 파편 비율: min(0.88, 0.35 + 0.125 * (level - 1)) */
+export function getShatterSeekRatio(level = 0) {
+  if (level <= 0) return 0;
+  const s = BALANCE.shatterSeek;
+  return Math.min(s.ratioCap, s.ratioBase + s.ratioPerLevel * (level - 1));
+}
+
+/** 잔설 탐색 반경: baseRange * (1 + 0.12 * level) */
+export function getShatterSeekScanRadius(level = 0, baseRange = 0) {
+  return baseRange * (1 + BALANCE.shatterSeek.scanPerLevel * Math.max(0, level));
+}
+
+/** 유도 파편의 해빙 반경 배율: 1 + 0.08 * level */
+export function getShatterSeekMeltBonus(level = 0) {
+  return 1 + BALANCE.shatterSeek.meltBonusPerLevel * Math.max(0, level);
+}
+
+/** 잔설 후보 표본 수 (24 ~ 36) */
+export function getShatterSeekSampleCount(level = 0) {
+  const s = BALANCE.shatterSeek;
+  return level <= 0 ? 0 : Math.min(s.samplesCap, s.samplesBase + s.samplesPerLevel * (level - 1));
+}
+
+/** 잔설 후보 점수: 고립될수록(녹은 이웃 비율의 제곱), 얇을수록 먼저 */
+export function getShatterSeekWeight(depth, meltedNeighborRatio) {
+  const s = BALANCE.shatterSeek;
+  if (depth <= s.minDepthM) return 0;
+  const thin = 1 - Math.min(1, depth / s.thinDepthM);
+  return 1 + s.islandWeight * meltedNeighborRatio * meltedNeighborRatio + s.thinWeight * thin;
+}
+
+/** 유도 파편 발사 속도: 거리로 정한 체공 시간 T 뒤에 정확히 (dx, dy, dz)에 닿는 포물선 */
+export function getShatterSeekLaunch(dx, dy, dz, scanRadius, gravity = BALANCE.snowball.gravity) {
+  const s = BALANCE.shatterSeek;
+  const far = Math.min(1, Math.hypot(dx, dz) / Math.max(0.01, scanRadius));
+  const T = s.flightMinSec + (s.flightMaxSec - s.flightMinSec) * far;
+  return { vx: dx / T, vy: (dy + 0.5 * gravity * T * T) / T, vz: dz / T, flightSec: T };
 }
 
 /**
