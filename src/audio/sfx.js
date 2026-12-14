@@ -10,7 +10,7 @@
  * - 업그레이드/보물 해동/마일스톤 따뜻한 화음 팡파르
  */
 
-import { BALANCE, getRollSoundMix } from '../data/balance.js?v=73';
+import { BALANCE, getRollSoundMix } from '../data/balance.js?v=74';
 
 const PENTATONIC_HZ = [
   523.25, // C5
@@ -527,6 +527,32 @@ export class ProceduralSfxEngine {
     this.init();
     this._tone('triangle', 210, 92, 0.14, 0.26);
     this._noise(0.45, 0.14, 4200, 1600, 1.4, 0.06);
+  }
+
+  /** 해동로가 차 있을 때: 짧은 철문 닫힘 */
+  playFurnaceBusy() {
+    this.init();
+    this._tone('square', 150, 78, 0.07, 0.13);
+    this._tone('triangle', 430, 300, 0.11, 0.17, 0.015);
+    this._noise(0.06, 0.2, 2300, 800, 1.6);
+  }
+
+  /** 해동 완료: 맑은 황동 종 한 번 (배음이 다른 속도로 잦아든다) */
+  playThawBell() {
+    this.init();
+    for (const [ratio, dur, vol] of [[1, 1.9, 0.24], [2.01, 1.3, 0.13], [2.76, 0.9, 0.1], [5.4, 0.4, 0.07]]) {
+      this._tone('sine', 1174.66 * ratio, 1174.66 * ratio, dur, vol);
+    }
+    this._noise(0.03, 0.12, 7200, 5000, 1.2);
+  }
+
+  /** 무전: 치직거리는 잡음 몇 번과 짧은 송신음 */
+  playRadioStatic() {
+    this.init();
+    for (const [delay, dur, vol] of [[0, 0.09, 0.15], [0.13, 0.2, 0.11], [0.4, 0.06, 0.13], [0.52, 0.34, 0.07]]) {
+      this._noise(dur, vol, 2700 + Math.random() * 900, 1700, 0.8, delay);
+    }
+    this._tone('square', 880, 880, 0.05, 0.035, 0.34);
   }
 
   playChunkPickup() {

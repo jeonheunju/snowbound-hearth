@@ -36,15 +36,15 @@ import {
   getTerrainSurfaceOffset,
   clampEmissiveIntensity,
   clampLightPool,
-} from '../data/balance.js?v=73';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=73';
-import { findBlockingLandmark } from '../data/worldColliders.js?v=73';
-import { SNOWBALL_STATES } from './snowball.js?v=73';
+} from '../data/balance.js?v=74';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=74';
+import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=74';
+import { SNOWBALL_STATES } from './snowball.js?v=74';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=73';
+} from '../art/steampunkMaterials.js?v=74';
 
 /** 재점화 화로 바닥 흡입 링 스케일 배율 (Lv 1: 7m -> 1.0×, Lv 5: 14m -> 2.0×) */
 export function getCollectorRingScale(unlockCollectorLevel = 1) {
@@ -133,8 +133,8 @@ export class ContraptionManager {
       return { valid: false, reason: 'blocked_hearth', cost };
     }
 
-    // 6대 랜드마크 건물/기둥/빙벽 및 근거리 바위 겹침 차단
-    if (findBlockingLandmark(x, z, def.footprintRadiusM * 0.85)) {
+    // 거점 바닥 · 랜드마크 건물/기둥/빙벽 · 근거리 바위 겹침 차단
+    if (isOnOutpostFloor(x, z, def.footprintRadiusM * 0.5) || findBlockingLandmark(x, z, def.footprintRadiusM * 0.85)) {
       return { valid: false, reason: 'blocked_landmark', cost };
     }
 

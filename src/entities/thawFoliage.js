@@ -6,8 +6,9 @@
  * - InstancedMesh 3드로우콜로 50FPS+ 유지
  */
 
-import { getInitialSnowDepthAt, getTerrainSurfaceOffset } from '../data/balance.js?v=73';
-import { getGroundElevation } from '../config.js?v=73';
+import { getInitialSnowDepthAt, getTerrainSurfaceOffset } from '../data/balance.js?v=74';
+import { getGroundElevation } from '../config.js?v=74';
+import { isOnOutpostFloor } from '../data/worldColliders.js?v=74';
 
 function hash2D(ix, iz, salt = 0) {
   let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(salt, 1442695041);
@@ -179,7 +180,7 @@ export class ThawFoliageView {
       for (let dx = -scanR; dx <= scanR; dx++) {
         if (dx * dx + dz * dz > scanR * scanR) continue;
         const ix = cix + dx;
-        if (ix * ix + iz * iz < 4) continue; // 중앙 화로 내부 제외
+        if (ix * ix + iz * iz < 4 || isOnOutpostFloor(ix, iz, 0.5)) continue; // 보일러·거점 바닥 제외
 
         const snowD = grid.getDepthAtWorld(ix, iz);
         const initD = getInitialSnowDepthAt(ix, iz);

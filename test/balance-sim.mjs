@@ -21,6 +21,7 @@ import {
   getBoilerConversion,
   getHandCarryLimit,
   getThawDurationSec,
+  getThawTemperatureBonus,
   getValleyTemperatureC,
   getZoneMeltProgress,
   FROZEN_TIERS,
@@ -67,7 +68,7 @@ import {
   getMeteorImpactMeltDepth,
   getCollectorRadius,
   getDispenserIntervalSec,
-} from '../src/data/balance.js?v=73';
+} from '../src/data/balance.js?v=74';
 
 // 지열 간헐천 5 + Thermal Roll-Bot 3 자연 해동 임계 해빙 면적
 const TREASURE_DISCOVERY_SCHEDULE = [
@@ -438,7 +439,7 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 45 } = {}
           simState.thawed++;
         }
         simState.furnaceChunk = simState.carried.shift();
-        simState.furnaceSec = getThawDurationSec(simState.furnaceChunk.tierIndex);
+        simState.furnaceSec = getThawDurationSec(simState.furnaceChunk.tierIndex, 0, getThawTemperatureBonus(getValleyTemperatureC(simState.meltedAreaM2)));
       }
       simState.awaySec = rates.tripSec + stay;
     }

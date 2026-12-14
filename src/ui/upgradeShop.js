@@ -42,7 +42,7 @@ import {
   getScrapRadarRadius,
   formatAmount,
   R_MIN,
-} from '../data/balance.js?v=73';
+} from '../data/balance.js?v=74';
 
 const ICON_SVG = {
   hammer_power: `<svg viewBox="0 0 36 36"><rect x="16" y="15" width="4" height="17" rx="1.5" fill="#8b5a34"/><rect x="7" y="6" width="22" height="10" rx="2.5" fill="#465260" stroke="#e5b44e" stroke-width="1.8"/><rect x="14" y="7" width="8" height="8" fill="#ff9824"/></svg>`,
@@ -245,8 +245,9 @@ export class UpgradeShopUI {
     });
   }
 
-  open() {
+  open(tab = this.activeTab) {
     if (!this.modal) return;
+    this.activeTab = tab;
     this.isOpen = true;
     this.modal.style.display = 'flex';
     this.sim.playerCtrl.clearInput();

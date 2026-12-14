@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH — 열기 눈덩이 &amp; 열기 망치</title>
-  <link rel="stylesheet" href="./style.css?v=73" />
+  <link rel="stylesheet" href="./style.css?v=74" />
   <script type="importmap">
     {
       "imports": {
@@ -116,6 +116,16 @@
       <div id="chunk-chip" class="carry-chip" title="들고 있는 동결 부품"><span data-top="chunkText">🧊 0 / 1</span></div>
     </div>
   </aside>
+
+  <!-- v74: 자재 랙 근접 요약 · 라디오 블랙박스 자막 바 -->
+  <div id="rack-tip" class="rack-tip" aria-live="polite"></div>
+  <section id="radio-log" class="radio-log" aria-live="polite" aria-label="라디오 블랙박스">
+    <span class="radio-log-lamp" aria-hidden="true"></span>
+    <div class="radio-log-body">
+      <b class="radio-log-title"></b>
+      <div class="radio-log-lines"></div>
+    </div>
+  </section>
 
   <!-- 대량 폭발·착탄 시 화면 중앙 하단 "+NNN" 경쾌한 팝업 레이어 -->
   <div id="bottom-gain-popup-layer" class="bottom-gain-popup-layer" aria-hidden="true"></div>
@@ -249,7 +259,7 @@
       </div>
 
       <div class="pause-controls">
-        <div>화로에서 튄 불똥을 <kbd>좌홀드/E</kbd> 굴리기·파내기 · <kbd>좌클릭</kbd> 밀기/망치 · <kbd>우클릭</kbd> 폭발+탐지 · <kbd>V</kbd> 음파 탐지 · 화로 곁 <kbd>E</kbd> 탱크 비우기·부품 해동</div>
+        <div>보일러에서 튄 불똥을 <kbd>좌홀드/E</kbd> 굴리기·파내기 · <kbd>좌클릭</kbd> 밀기/망치 · <kbd>우클릭</kbd> 폭발+탐지 · <kbd>V</kbd> 음파 탐지 · 거점 <kbd>E</kbd> 탱크 비우기·부품 해동·강화·무전기</div>
         <div><kbd>1~4</kbd> 장치 · <kbd>Q/E</kbd> 15° 회전 · <kbd>X</kbd> 철거(100% 환급) · <kbd>Tab</kbd> 강화소 · <kbd>R</kbd> 자석 · <kbd>G</kbd> 폭주</div>
       </div>
 
@@ -263,6 +273,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/game.js?v=73"></script>
+  <script type="module" src="./src/game.js?v=74"></script>
 </body>
 </html>

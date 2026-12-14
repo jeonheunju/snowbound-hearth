@@ -15,8 +15,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-import { BALANCE } from '../data/balance.js?v=73';
-import { PALETTE, PLAYER } from '../config.js?v=73';
+import { BALANCE } from '../data/balance.js?v=74';
+import { PALETTE, PLAYER } from '../config.js?v=74';
 
 /** c2b325c 원작 스카이돔 색감(#dfcab4 -> #5f768f, pow(yRatio, 0.72)) + 은은한 겨울 황혼 구름 */
 function createRestoredSkyDome(THREE, sunDirNormalized) {
@@ -179,7 +179,7 @@ export function createSteampunkRenderer(THREE, canvas) {
   scene.add(sun);
   scene.add(sun.target);
 
-  // 3) 황혼 보조 림라이트 (#ffbe88, 0.52) -> 소나무·산장·화로·망치 실루엣에 따뜻한 역광 윤곽 부여
+  // 3) 황혼 보조 림라이트 (#ffbe88, 0.52) -> 소나무·거점·보일러·망치 실루엣에 따뜻한 역광 윤곽 부여
   const rimLight = new THREE.DirectionalLight(PALETTE.rimColor, 0.52);
   rimLight.position.set(-18, 13, -20);
   scene.add(rimLight);

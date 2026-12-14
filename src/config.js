@@ -5,9 +5,9 @@
  * - Phase 1~3 신규 3구역 동심원 설원 지형(앞마당 분지 / 빙하 경사로 & 얼음 도랑 / 고대 열기 유적 평원) 100% 유지
  */
 
-import { BALANCE, getWorldSize } from './data/balance.js?v=73';
+import { BALANCE, getWorldSize } from './data/balance.js?v=74';
 
-export const VERSION = '73';
+export const VERSION = '74';
 
 export const PALETTE = Object.freeze({
   // Restored c2b325c Snow & Thawed Soil Palette
@@ -70,23 +70,24 @@ export const PLAYER = Object.freeze({
   jumpSpeed: 7.0,
   mouseSensitivity: 0.0022,
   worldBound: half - BALANCE.world.edgeMarginM,
-  spawnX: 0,
-  spawnZ: 4.4,
+  spawnX: BALANCE.outpost.layout.spawn.x,
+  spawnZ: BALANCE.outpost.layout.spawn.z,
   spawnYaw: Math.PI,
   spawnPitch: -0.09,
 });
 
 export const WORLD = Object.freeze({
   hearthPos: { x: 0, y: 0, z: 0 },
-  // 복원된 초기 랜드마크 좌표 (스폰 반경 18m 중앙 활동 공간 및 18개 매립 보물과 완전 이격 보장)
-  cabinPos: { x: -21.0, y: 0, z: -8.5 },
-  woodshedPos: { x: -19.5, y: 0, z: 3.5 },
+  // 거점(Outpost 01) 밖의 랜드마크. 거점 배치는 아래 OUTPOST
   bridgePos: { x: 0.0, y: 0, z: -26.5 },
   minePos: { x: -30.5, y: 0, z: -36.5 },
   outpostPos: { x: 24.5, y: 0, z: -31.5 },
   gatePos: { x: 0.0, y: 0, z: -56.0 },
   maxParticles: 760,
 });
+
+/** v74: 제1 지열 대피소 & 정비 격납고 배치 (원본: balance.js outpost.layout) */
+export const OUTPOST = BALANCE.outpost.layout;
 
 function smoothstep(e0, e1, x) {
   const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-6, e1 - e0)));
@@ -103,7 +104,7 @@ export function getGroundElevation(x, z) {
   const dist = Math.hypot(x, z);
   const angle = Math.atan2(z, x);
 
-  const flatMask = smoothstep(9.0, 18.0, dist);
+  const flatMask = smoothstep(16.0, 25.0, dist);
   const microWave =
     (0.24 * Math.sin(x * 0.055) * Math.cos(z * 0.055) +
       0.12 * Math.sin(x * 0.13 - z * 0.11)) *

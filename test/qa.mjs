@@ -71,7 +71,7 @@ import {
   getPortableTankCapacity,
   getBoilerConversion,
   getHandCarryLimit,
-  getThawDurationSec,
+  getThawDurationSec, getThawTemperatureBonus, getIceShellState, getRackDisplayCounts,
   getThawedPartCount,
   getScrapReward,
   getValleyTemperatureC,
@@ -106,29 +106,30 @@ import {
   getPlayerFloorOffset,
   getScorchRadius,
   getScorchStrength,
-} from '../src/data/balance.js?v=73';
-import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=73';
-import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=73';
-import { PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=73';
-import { getLandmarkColliders, findBlockingLandmark } from '../src/data/worldColliders.js?v=73';
-import { SparseSnowField } from '../src/snowField.js?v=73';
+} from '../src/data/balance.js?v=74';
+import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=74';
+import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=74';
+import { OUTPOST, PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=74';
+import { getLandmarkColliders, findBlockingLandmark, isOnOutpostFloor } from '../src/data/worldColliders.js?v=74';
+import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS } from '../src/data/blackboxLogs.js?v=74';
+import { SparseSnowField } from '../src/snowField.js?v=74';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=73';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=73';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=73';
-import { SCRAP_LAYOUT, MOUND_STATES } from '../src/entities/scrapMounds.js?v=73';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=73';
+} from '../src/entities/snowball.js?v=74';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=74';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=74';
+import { SCRAP_LAYOUT, MOUND_STATES } from '../src/entities/scrapMounds.js?v=74';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=74';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=73';
-import { GameSimulation } from '../src/game.js?v=73';
+} from '../src/ui/menu.js?v=74';
+import { GameSimulation } from '../src/game.js?v=74';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -165,10 +166,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=73 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=73 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=74 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=74 Consistency');
 {
-  assert(VERSION === '73', `config VERSION === '73' (actual=${VERSION})`);
+  assert(VERSION === '74', `config VERSION === '74' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -202,7 +203,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=7
     PALETTE.skyHorizon === '#dfcab4' && PALETTE.skyZenith === '#5f768f',
     `c2b325c 원작 스카이돔 팔레트 복원 (${PALETTE.skyHorizon} -> ${PALETTE.skyZenith})`
   );
-  const landmarks = [WORLD.cabinPos, WORLD.woodshedPos, WORLD.bridgePos, WORLD.minePos, WORLD.outpostPos, WORLD.gatePos];
+  const landmarks = [WORLD.bridgePos, WORLD.minePos, WORLD.outpostPos, WORLD.gatePos];
   const minLmDist = Math.min(...landmarks.map((p) => Math.hypot(p.x, p.z)));
   assert(minLmDist >= 19.0, `복원 랜드마크 전부 중앙 18m 활동 공간 외곽 배치 (minDist=${minLmDist.toFixed(1)}m)`);
 
@@ -221,7 +222,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=7
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=73 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=74 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -396,7 +397,7 @@ section('5. 16-Upgrade Shop, [R]/[Shift]/[G] Skills & 5 Milestones');
 
   // 해금 후 배치 + [Q/E] 15도 회전 + [X] 100% 환급
   const p = sim.state.player;
-  p.x = 0; p.z = 6; p.yaw = 0; p.pitch = -0.26;
+  p.x = 13; p.z = 4; p.yaw = 0; p.pitch = -0.26; // 거점 밖 빈 설원
   assert(sim.buildMode.selectSlot(1, sim), '해금 후 [1] 배치 모드 정상 진입');
   const deg0 = sim.buildMode.getYawDeg();
   sim.buildMode.rotateStep(1, sim);
@@ -445,13 +446,15 @@ section('6. Full Contraption Chain Loop & 60FPS 60s Zero-Leak Stress Test');
   sim.state.upgrades.unlockCollector = 1;
   sim.state.upgrades.unlockDispenser = 1;
 
-  sim.contraptions.place('dispenser', 0, 6, 0, 100, { timer: 0.2 });
-  sim.contraptions.place('split_gate', 0, 10, 0, 40);
-  sim.contraptions.place('launch_ramp', -1.8, 14.5, 0, 55);
-  sim.contraptions.place('launch_ramp', 1.8, 14.5, 0, 55);
-  sim.contraptions.place('collector_hearth', -3.2, 35.0, Math.PI - 0.14, 80);
-  sim.contraptions.place('collector_hearth', 3.2, 35.0, Math.PI + 0.14, 80);
-  sim.contraptions.place('collector_hearth', 0, 18.0, 0, 80);
+  // v74: 스폰 앞은 거점이라 빈 설원(x=-25)에 코스를 깐다
+  sim.state.player.x = -29; sim.state.player.z = 6;
+  sim.contraptions.place('dispenser', -25.0, 6, 0, 100, { timer: 0.2 });
+  sim.contraptions.place('split_gate', -25.0, 10, 0, 40);
+  sim.contraptions.place('launch_ramp', -26.8, 14.5, 0, 55);
+  sim.contraptions.place('launch_ramp', -23.2, 14.5, 0, 55);
+  sim.contraptions.place('collector_hearth', -28.2, 35.0, Math.PI - 0.14, 80);
+  sim.contraptions.place('collector_hearth', -21.8, 35.0, Math.PI + 0.14, 80);
+  sim.contraptions.place('collector_hearth', -25.0, 18.0, 0, 80);
 
   const counts = { dispense: 0, split: 0, ramp: 0, meteor: 0, collect: 0, relaunch: 0 };
   let maxObservedActive = 0;
@@ -807,11 +810,11 @@ section('10. v60 Landmark/Rock Colliders, Snowball Ricochet, Bridge/Mine Clearan
   const cols = getLandmarkColliders();
   assert(cols.length >= 25, `랜드마크 + 근거리 바위 공용 콜라이더 생성 (count=${cols.length})`);
 
-  // (1) 플레이어가 통나무 산장(cabinPos) 중심 좌표로 진입하지 못하고 정상 차단/슬라이딩되는지 검증
+  // (1) 플레이어가 거점 격납고 왼쪽 벽을 뚫고 진입하지 못하고 정상 차단/슬라이딩되는지 검증
   const sim = new GameSimulation();
-  const cab = WORLD.cabinPos;
+  const cab = { x: OUTPOST.hangar.x - OUTPOST.hangar.w * 0.5, z: OUTPOST.hangar.z }; // 격납고 왼쪽 벽
   const p = sim.state.player;
-  // 산장 앞(동쪽 5m)에서 산장 중심 방향으로 2초간 직진
+  // 격납고 안(동쪽 5m)에서 벽 쪽으로 2초간 직진
   p.x = cab.x + 5.2;
   p.z = cab.z;
   p.yaw = Math.atan2(cab.x - p.x, cab.z - p.z);
@@ -820,11 +823,11 @@ section('10. v60 Landmark/Rock Colliders, Snowball Ricochet, Bridge/Mine Clearan
   }
   const playerDistToCabin = Math.hypot(p.x - cab.x, p.z - cab.z);
   assert(
-    playerDistToCabin >= 2.0 && !findBlockingLandmark(p.x, p.z, PLAYER.radius - 0.05),
-    `플레이어 통나무 산장 진입 차단 & 벽면 슬라이딩 정상 (distToCenter=${playerDistToCabin.toFixed(2)}m)`
+    p.x > cab.x && playerDistToCabin >= PLAYER.radius && !findBlockingLandmark(p.x, p.z, PLAYER.radius - 0.05),
+    `플레이어 격납고 벽 진입 차단 & 벽면 슬라이딩 정상 (distToCenter=${playerDistToCabin.toFixed(2)}m)`
   );
 
-  // (2) 눈덩이가 통나무 산장 벽에 고속 충돌 시 진입 차단 및 탄성 반사(snowball_bounce 이벤트) 검증
+  // (2) 눈덩이가 격납고 벽에 고속 충돌 시 진입 차단 및 탄성 반사(snowball_bounce 이벤트) 검증
   const ballSim = new GameSimulation();
   const startX = cab.x + 5.5;
   const startZ = cab.z;
@@ -849,7 +852,7 @@ section('10. v60 Landmark/Rock Colliders, Snowball Ricochet, Bridge/Mine Clearan
     const d = Math.hypot(ball.position.x - cab.x, ball.position.z - cab.z);
     if (d < minBallCabinDist) minBallCabinDist = d;
     for (const ev of ballSim.consumeEvents()) {
-      if (ev.type === 'snowball_bounce' && ev.colliderId === 'cabin') {
+      if (ev.type === 'snowball_bounce' && ev.colliderId === 'outpost01_wall_left') {
         bouncedCabin = true;
         bounceSpeed = ev.speed || 0;
         postBounceVx = ball.velocity.x;
@@ -857,8 +860,8 @@ section('10. v60 Landmark/Rock Colliders, Snowball Ricochet, Bridge/Mine Clearan
     }
   }
   assert(
-    bouncedCabin && bounceSpeed > 4.0 && postBounceVx > 0.5 && minBallCabinDist >= 2.1,
-    `눈덩이 통나무 산장 벽 탄성 반사(리코셰) 정상 (bounced=${bouncedCabin}, impactSpd=${bounceSpeed.toFixed(2)}, vxPostBounce=${postBounceVx.toFixed(2)}, minDist=${minBallCabinDist.toFixed(2)}m)`
+    bouncedCabin && bounceSpeed > 4.0 && postBounceVx > 0.5 && minBallCabinDist >= 0.72 && ball.position.x > cab.x,
+    `눈덩이 격납고 벽 탄성 반사(리코셰) 정상 (bounced=${bouncedCabin}, impactSpd=${bounceSpeed.toFixed(2)}, vxPostBounce=${postBounceVx.toFixed(2)}, minDist=${minBallCabinDist.toFixed(2)}m)`
   );
 
   // (3) 계곡 목교 중앙 통행로는 개방(통과 가능) & 양쪽 난간은 차단 확인
@@ -868,7 +871,7 @@ section('10. v60 Landmark/Rock Colliders, Snowball Ricochet, Bridge/Mine Clearan
     '계곡 목교 중앙 통행로 개방 & 양쪽 난간 기둥 차단 정상'
   );
 
-  // (4) 통나무 산장 내부에 코스 장치 배치 시 blocked_landmark 거부 확인
+  // (4) 격납고 벽 자리에 코스 장치 배치 시 blocked_landmark 거부 확인
   const placeSim = new GameSimulation();
   placeSim.state.resources.steamPower = 9999;
   placeSim.state.upgrades.unlockSplitGate = 2;
@@ -881,7 +884,7 @@ section('10. v60 Landmark/Rock Colliders, Snowball Ricochet, Bridge/Mine Clearan
   );
   assert(
     !checkCab.valid && checkCab.reason === 'blocked_landmark',
-    `산장 내부 장치 배치 차단 (valid=${checkCab.valid}, reason=${checkCab.reason})`
+    `격납고 안 장치 배치 차단 (valid=${checkCab.valid}, reason=${checkCab.reason})`
   );
 
   // (5) 목교 상판 & 옛 폐광 철길 입구 초기 적설 침수 보정 확인 (<= 0.12m)
@@ -1025,7 +1028,7 @@ section('12. Meltwater, Hearth Embers, Barehand->Hammer Unlock & Scrap Excavatio
     }
   }
   assert(earlyPops >= 1 && earlyPops <= 2, `시작 1초 안에 첫 불똥 ${earlyPops}개`);
-  assert(apex > getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z) + em.launchHeightM + em.arcHeightM * 0.8, '불똥이 화로 위로 솟는 포물선 비행');
+  assert(apex > getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z) + em.boilerLaunchHeightM + em.arcHeightM * 0.8, '불똥이 화로 위로 솟는 포물선 비행');
   const settled = coreSim.snowballPool.activeList.filter((b) => b.state === SNOWBALL_STATES.FREE_ROLLING);
   assert(sawForming && settled.length >= 1 && settled.every((b) => approx(b.radius, R_MIN, 0.02)), `착지 후 CORE_FORMING -> FREE_ROLLING(R_MIN ${R_MIN}m) 전환`);
 
@@ -1175,7 +1178,7 @@ section('13. v59 Hybrid Currency, Prereq Lock & SFX Verification');
 // ── 14. v65 화이트아웃 상한·카메라 하한·작은 폭발 하한·고철 종류 ──────────────
 section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Scrap Tiers');
 {
-  const bal = await import('../src/data/balance.js?v=73');
+  const bal = await import('../src/data/balance.js?v=74');
   const r = BALANCE.render;
 
   assert(bal.clampEmissiveIntensity(9.8) === r.emissiveMax && bal.clampEmissiveIntensity(1.9) === 1.9, '발광 세기 상한 클램프');
@@ -1533,7 +1536,7 @@ section('v70. Roll Weight, Sizzling Rim & Small Ball View');
 // ── v71: 강화소 구매 버튼은 누르는 동안 새로 만들어지지 않는다 ───────────────
 section('v71. Upgrade Shop Click');
 {
-  const { UpgradeShopUI } = await import('../src/ui/upgradeShop.js?v=73');
+  const { UpgradeShopUI } = await import('../src/ui/upgradeShop.js?v=74');
   const makeEl = () => {
     const on = {};
     let html = '';
@@ -1578,7 +1581,7 @@ section('v71. Upgrade Shop Click');
 // ── v72: 잔설 열전도 · 파편 잔설 유도 · 해빙 지면 ────────────────────────────
 section('v72. Edge Melt Conduction & Shatter Seeking');
 {
-  const b = await import('../src/data/balance.js?v=73');
+  const b = await import('../src/data/balance.js?v=74');
   const lv = [1, 2, 3, 4, 5];
   const rising = (fn) => lv.every((l) => l === 1 || fn(l) > fn(l - 1));
   assert(
@@ -1622,9 +1625,9 @@ section('v72. Edge Melt Conduction & Shatter Seeking');
 
   // (2) 넓은 눈밭의 직선 경계는 최고 레벨에서도 저절로 번져 녹지 않는다
   const line = new GameSimulation();
-  line.state.player.x = 30; line.state.player.z = 34;
+  line.state.player.x = 30; line.state.player.z = 64;
   line.state.upgrades.edgeMeltConduction = 5;
-  for (let x = -20; x <= 80; x++) for (let z = 24; z < 34; z++) line.snowGrid.setDepthAt(x, z, 0);
+  for (let x = -20; x <= 80; x++) for (let z = 54; z < 64; z++) line.snowGrid.setDepthAt(x, z, 0);
   const lineArea = line.snowGrid.meltedAreaM2;
   let maxCells = 0;
   const conduct = line.snowGrid.conductChunk.bind(line.snowGrid);
@@ -1705,7 +1708,8 @@ section('v72. Edge Melt Conduction & Shatter Seeking');
 section('20. v73 Meltwater Tank, Boiler, Frozen Parts, Zone Counter & Thermometer');
 {
   const W = BALANCE.water;
-  const toHearth = (s) => { s.state.player.x = WORLD.hearthPos.x; s.state.player.z = WORLD.hearthPos.z + 3; };
+  const toHearth = (s) => { s.state.player.x = WORLD.hearthPos.x; s.state.player.z = WORLD.hearthPos.z + 3; s.state.player.yaw = Math.PI; };
+  const toFurnace = (s) => { s.state.player.x = OUTPOST.furnace.x; s.state.player.z = OUTPOST.furnace.z + 2; s.state.player.yaw = Math.PI; };
 
   // (1) 탱크: 녹인 만큼 차고, 상한에서 멈추며, 동력은 바로 오르지 않는다
   const t = new GameSimulation();
@@ -1749,16 +1753,16 @@ section('20. v73 Meltwater Tank, Boiler, Frozen Parts, Zone Counter & Thermomete
   assert(getHandCarryLimit(0) === 1 && f.state.carriedFrozenChunks.length === 1 && f.state.droppedChunks.length === 1, '손이 꽉 차면 바닥에 드롭');
   assert(f.pickUpDroppedChunk() === null, '손이 찬 동안에는 줍지 못함');
 
-  toHearth(f);
+  toFurnace(f);
   f.state.resources.portableWater = 0;
   const load = f.performInteract();
-  const total = getThawDurationSec(ma.tierIndex);
+  const total = getThawDurationSec(ma.tierIndex, 0, getThawTemperatureBonus(f.getValleyTemperature()));
   assert(load.action === 'load_furnace' && f.state.furnaceState.status === 'THAWING' && approx(f.state.furnaceState.totalSec, total) && f.state.carriedFrozenChunks.length === 0, `화로 [E] 투입 -> THAWING (${total.toFixed(1)}초)`);
 
   const drop = f.state.droppedChunks[0];
   f.state.player.x = drop.x; f.state.player.z = drop.z - 0.8; f.state.player.yaw = 0;
   assert(f.pickUpDroppedChunk()?.tierId === mb.tierId && f.state.droppedChunks.length === 0, '빈손으로 떨어진 덩어리 줍기');
-  toHearth(f);
+  toFurnace(f);
   assert(f.loadFurnace().reason === 'busy' && f.state.carriedFrozenChunks.length === 1, '해동 중에는 두 번째 투입 차단 (덩어리 유지)');
 
   const saved = JSON.parse(JSON.stringify(f.state.furnaceState));
@@ -1824,6 +1828,148 @@ section('20. v73 Meltwater Tank, Boiler, Frozen Parts, Zone Counter & Thermomete
   assert(['zone-bar-fill', 'valley-thermometer', 'thermo-fill', 'parts-hud', 'tank-gauge', 'tank-fill', 'chunk-chip', 'furnace-chip'].every((id) => html.includes(`id="${id}"`)), 'HUD 요소 모두 존재');
   const uiText = ['index.html', 'style.css', 'src/ui/topHud.js', 'src/ui/upgradeShop.js', 'src/ui/menu.js'].map((x) => fs.readFileSync(path.join(ROOT, x), 'utf8')).join('');
   assert(!/화석|현금|수당|🦴|fossil|\bcash\b|crystal/i.test(uiText), '화면 파일에 현금·화석·결정 잔재 0건');
+}
+
+// ── 21. v74 Outpost 01: 거점 충돌 · 1슬롯 해동로 · 자재 랙 · 블랙박스 ─────────
+section('21. v74 Outpost 01 Colliders, Single-Slot Furnace, Material Rack & Blackbox Logs');
+{
+  // (1) 충돌과 스폰
+  const ids = new Set(getLandmarkColliders().map((c) => c.id));
+  const need = ['hatch', 'hopper', 'pipe', 'furnace', 'rack', 'survivor', 'workshop', 'crane', 'radio', 'wall_left', 'wall_right'];
+  assert(need.every((k) => ids.has(`outpost01_${k}`)) && !ids.has('cabin') && !ids.has('woodshed') && !WORLD.cabinPos, `거점 구조물 ${need.length}종 충돌 등록, 산장·창고 제거`);
+  const sp = new GameSimulation().state.player;
+  assert(
+    !findBlockingLandmark(sp.x, sp.z, PLAYER.radius + 0.5) && sp.z < OUTPOST.hatch.z - OUTPOST.hatch.d * 0.5 && OUTPOST.hatch.z - sp.z < 5 && Math.cos(sp.yaw) < -0.99,
+    '스폰은 벙커 해치 앞 빈자리이고 보일러와 격납고를 정면으로 본다'
+  );
+  const solid = ['hatch', 'furnace', 'rack', 'survivor', 'workshop', 'radio'].filter((k) => {
+    const w = new GameSimulation();
+    const s = OUTPOST[k];
+    const pl = w.state.player;
+    const dir = k === 'hatch' ? -1 : 1;
+    pl.x = s.x; pl.z = s.z + dir * (s.d * 0.5 + 1.2);
+    pl.yaw = dir > 0 ? Math.PI : 0;
+    const bl = w.snowballPool.acquire({ x: s.x, y: w.getSnowSurfaceY(pl.x, pl.z) + 0.6, z: s.z + dir * (s.d * 0.5 + 2.4), vx: 0, vy: 0, vz: -dir * 12, radius: 0.6, heat: 60, state: SNOWBALL_STATES.FREE_ROLLING });
+    let ok = true;
+    for (let i = 0; i < 90; i++) {
+      w.update(1 / 60, { forward: true });
+      if ((pl.z - s.z) * dir < s.d * 0.5 || (bl.active && Math.abs(bl.position.x - s.x) < s.w * 0.5 && (bl.position.z - s.z) * dir < s.d * 0.5)) ok = false;
+    }
+    return ok;
+  });
+  assert(solid.length === 6, `플레이어와 눈덩이가 거점 벽면을 뚫지 못함 (${solid.join(', ')})`);
+  const em = new GameSimulation();
+  let sunk = 0;
+  let landed = 0;
+  for (let i = 0; i < 60; i++) {
+    const b0 = em._popEmber(0, 0, 'hearth');
+    for (let k = 0; k < 120 && b0.state === SNOWBALL_STATES.CORE_THROWN; k++) em._updateSnowballs(1 / 60);
+    landed++;
+    if (findBlockingLandmark(b0.position.x, b0.position.z, 0.2)) sunk++;
+    b0.deactivate?.();
+    em.snowballPool.clear();
+  }
+  assert(landed === 60 && sunk === 0, '불똥이 구조물 속으로 떨어지지 않음 (60회)');
+  assert(SCRAP_LAYOUT.every((m) => !isOnOutpostFloor(m.x, m.z)), '고철 더미가 거점 바닥에 겹치지 않음');
+
+  // (2) 해동로 1슬롯과 자재 랙
+  const g = new GameSimulation();
+  const tier = FROZEN_TIERS[1];
+  const mk = (id) => ({ id, tierId: tier.id, tierIndex: tier.tierIndex, zone: tier.zone });
+  const aim = (s) => { const pl = g.state.player; pl.x = s.x; pl.z = s.z + 1.9; pl.yaw = Math.PI; pl.pitch = -0.1; g.snowballPool.clear(); g._updateTargetPrompt(); };
+  assert(
+    [0, 1, 2, 3, 4, 5].every((i) => getThawDurationSec(i) >= 8 - 1e-9 && getThawDurationSec(i) <= 15.1) && getThawDurationSec(2, 3) < getThawDurationSec(2) && getThawDurationSec(2, 0, 1.2) < getThawDurationSec(2),
+    `해동 시간 원본 수식: ${[0, 5].map((i) => getThawDurationSec(i).toFixed(1)).join(' ~ ')}초, 강화·기온이 줄여 준다`
+  );
+  g.state.carriedFrozenChunks.push(mk('a'), mk('b'));
+  aim(OUTPOST.furnace);
+  const rack0 = getRackDisplayCounts(g.state.resources);
+  assert(g.performInteract().action === 'load_furnace' && g.state.furnaceState.status === 'THAWING', '해동로 [E] 투입 -> THAWING');
+  g.consumeEvents();
+  const again = g.performInteract();
+  const busyEv = g.consumeEvents().find((e) => e.type === 'furnace_busy');
+  assert(again.action === 'furnace_busy' && !again.loaded && g.state.carriedFrozenChunks.length === 1 && approx(busyEv?.remainingSec, g.state.furnaceState.remainingSec), '해동 중 추가 투입 차단 + 남은 시간 안내');
+  aim(OUTPOST.furnace);
+  assert(/해동 진행 중 \(남은 시간 \d+\.\d초\)/.test(g.state.player.targetInfo.prompt), g.state.player.targetInfo.prompt);
+  const half = getIceShellState(0.5);
+  assert(getIceShellState(1).scale === 1 && half.scale < 1 && half.opacity < getIceShellState(1).opacity && getIceShellState(0).opacity === 0, '남은 시간에 따라 얼음 껍질이 작아지고 투명해짐');
+  for (let i = 0; i < 160; i++) g._updateFurnace(0.1);
+  const rack1 = getRackDisplayCounts(g.state.resources);
+  assert(
+    g.state.furnaceState.status === 'IDLE' && g.state.resources.scrap > 0 && g.state.resources.parts[tier.partId] === 1 && rack1.scrap > rack0.scrap && rack1[tier.partId] === rack0[tier.partId] + 1,
+    `완료 뒤 IDLE, 고철 +${g.state.resources.scrap} · 부품 +1, 랙 표시 ${rack0.scrap} -> ${rack1.scrap}`
+  );
+  assert(g.performInteract().action === 'load_furnace', '비워진 해동로에 바로 다음 덩어리 투입');
+  const full = getRackDisplayCounts({ scrap: 1e6, parts: Object.fromEntries(PART_DEFS.map((d) => [d.id, 1e6])) });
+  assert(full.scrap === BALANCE.rackDisplay.scrap.cap && PART_DEFS.every((d) => full[d.id] === BALANCE.rackDisplay.part.cap), '랙 표시 수 상한');
+  aim(OUTPOST.rack);
+  const nearRack = g.isNearRack();
+  g.state.player.x += 6;
+  assert(nearRack && !g.isNearRack(), '랙 3.5m 안에서만 요약 표시');
+  g.state.furnaceState = { status: 'IDLE', chunk: null, remainingSec: 0, totalSec: 0 };
+  const prompts = ['survivor', 'workshop', 'radio'].map((k) => { aim(OUTPOST[k]); return g.state.player.targetInfo?.prompt || ''; });
+  assert(prompts[0] === '[E] 생존자 정비대 (주인공 강화)' && prompts[1] === '[E] 기계 공학대 (Ch.1 장비 제작·강화)' && prompts[2].startsWith('[E] 라디오 블랙박스'), `작업대 안내: ${prompts.join(' / ')}`);
+  aim(OUTPOST.workshop);
+  g.consumeEvents();
+  assert(g.performInteract().station === 'workshop' && g.consumeEvents().some((e) => e.type === 'station_opened' && e.station === 'workshop'), '작업대 [E]가 강화 화면 열기 이벤트를 보냄');
+
+  // (3) 블랙박스
+  const r = new GameSimulation();
+  const unlockedIds = () => r.consumeEvents().filter((e) => e.type === 'blackbox_unlocked').map((e) => e.id);
+  const run = (sec) => { for (let i = 0; i < sec * 10; i++) r.update(0.1, {}); };
+  run(2.5);
+  const early = unlockedIds();
+  run(1);
+  assert(early.length === 0 && unlockedIds().join() === 'log_01_wake', '시작 3초 뒤 첫 기록');
+  const deposit = () => { r.state.resources.portableWater = 20; r.state.player.x = 0; r.state.player.z = 3; r.drainTankToBoiler(); run(0.2); };
+  deposit();
+  const first = unlockedIds();
+  deposit();
+  assert(first.join() === 'log_02_first_deposit' && unlockedIds().length === 0, '첫 배출 기록은 한 번만');
+  const thawOne = () => { r.state.furnaceState = { status: 'THAWING', chunk: mk('r'), remainingSec: 0.05, totalSec: 9 }; run(0.3); };
+  thawOne();
+  const firstThaw = unlockedIds();
+  thawOne();
+  assert(firstThaw.join() === 'log_03_first_thaw' && unlockedIds().length === 0, '첫 해동 기록은 한 번만');
+  r.state.upgrades.unlockThermalHammer = 1; run(0.2);
+  r.state.world.restoredMachines = 1; run(0.2);
+  assert(unlockedIds().join() === 'log_04_hammer,log_05_first_machine', '망치 해금과 첫 기계 기록');
+  assert(r.getBlackboxClue().direction?.startsWith('북'), `다음 단서 방향: ${r.getBlackboxClue().text} (${r.getBlackboxClue().direction})`);
+  r.state.player.x = WORLD.bridgePos.x; r.state.player.z = WORLD.bridgePos.z + 5; run(0.2);
+  assert(unlockedIds().join() === 'log_06_bridge_clue', '목교 근처에서 여섯째 기록');
+  r.snowGrid.meltCircle(0, 0, 55, 10); run(0.3);
+  assert(unlockedIds().join() === 'log_07_ch1_cleared' && r.state.blackboxLogs.length === BLACKBOX_LOGS.length, '1구역 8,000 m² 해빙 완료 기록, 7편 모두 해금');
+  const reads = Array.from({ length: 9 }, () => r.readRadio());
+  assert(reads[0].kind === 'clue' && reads.slice(1, 8).map((e) => e.id).join() === BLACKBOX_LOG_IDS.join() && reads[8].kind === 'clue', '단말기 [E]: 단서 -> 기록 7편 -> 다시 단서');
+  assert(BLACKBOX_LOGS.length === 7 && BLACKBOX_LOGS.every((l) => l.lines.length >= 2 && l.lines.length <= 3), '기록 7편, 편마다 2~3줄');
+
+  // (4) 저장 왕복 · 블랙박스가 없던 v73 세이브 · 거점 자리에 있던 장치 환급
+  const store = new Map();
+  const prev = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } });
+  r.contraptions.place('split_gate', OUTPOST.pad.x, OUTPOST.pad.z, 0, 77);
+  r.contraptions.place('split_gate', 14, 14, 0, 50);
+  const steam0 = r.state.resources.steamPower;
+  r.saveToStorage();
+  const [[key, json]] = [...store];
+  const back = new GameSimulation();
+  const okBack = back.loadFromStorage();
+  back.update(0.1, {});
+  const replayed = back.consumeEvents().some((e) => e.type === 'blackbox_unlocked');
+  const v73 = JSON.parse(json);
+  delete v73.state.blackboxLogs;
+  store.set(key, JSON.stringify(v73));
+  const older = new GameSimulation();
+  const okOld = older.loadFromStorage();
+  older.update(0.1, {});
+  const oldReplayed = older.consumeEvents().some((e) => e.type === 'blackbox_unlocked');
+  if (prev) Object.defineProperty(globalThis, 'localStorage', prev); else delete globalThis.localStorage;
+  assert(okBack && back.state.blackboxLogs.length === 7 && !replayed, '기록 저장 왕복, 불러온 뒤 다시 울리지 않음');
+  assert(back.contraptions.items.length === 1 && back.state.resources.steamPower === steam0 + 77, '거점 자리에 있던 옛 장치는 값을 돌려주고 치움');
+  assert(okOld && older.state.blackboxLogs.length >= 6 && !oldReplayed, '블랙박스가 없던 세이브는 지난 기록을 조용히 채움');
+
+  const page = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert(page.includes('id="radio-log"') && page.includes('id="rack-tip"'), '라디오 자막 바와 자재 랙 요약 자리');
 }
 
 console.log(`\n========================================`);

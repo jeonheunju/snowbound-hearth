@@ -1,174 +1,192 @@
 ﻿/**
- * SNOWBOUND HEARTH — Restored c2b325c Central Hearth (GLB Stone Firepit + GLSL Stylized Roaring Flame + Warm Glow)
+ * SNOWBOUND HEARTH — 중앙 지열 보일러 (구리·주철 원통 + 융해수 투입구 + 압력계 + 굴뚝)
  *
- * [c2b325c 초기 중앙 화로 시각 복원 — 기능은 신규 '열기 눈덩이 소환 거점([E])'으로 유지]
- * - 원작 assets/models/hearth_stage2.glb 석조 화덕(로딩 전에는 원작 12개 화강암 원형 화덕 폴백 즉시 표시)
- * - 원작 붉게 달아오른 바닥 숯불 엠버 층(emberBedGroup)
- * - 원작 GLSL 스타일라이즈드 활활 타오르는 화염(4방위 교차 외부 화염 셸 + 2개 내부 백황 코어 + 10개 마름모 상승 불티)
- * - 따뜻한 주황 웜라이트(PointLight #ff6b1a) + 화로 열기 충전 영역 링(4.0m)
+ * - 열기 눈덩이 소환 거점([E])이자 융해수 정산소. 꼭대기 화구에서 불똥이 튀어나온다.
+ * - 화구 불꽃은 c2b325c GLSL 스타일라이즈드 화염(4방위 교차 셸 + 내부 코어 + 마름모 불티)을 그대로 쓴다.
+ * - vent(): 배출할 때 굴뚝에서 하얀 증기 기둥이 솟고 압력계 바늘이 튄다.
  */
 
-import { BALANCE } from '../data/balance.js?v=73';
-import { PALETTE, VERSION, WORLD, getGroundElevation } from '../config.js?v=73';
+import { BALANCE, getBoilerGaugeRatio } from '../data/balance.js?v=74';
+import { OUTPOST, PALETTE, WORLD, getGroundElevation } from '../config.js?v=74';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=74';
+import { PartBatch } from '../art/partBatch.js?v=74';
 
 export function isNearHearth(x, z, range = BALANCE.hearth.summonRangeM) {
   return Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) <= range;
 }
 
-/** c2b325c 초기 중앙 화로 3D 뷰 (GLB 석조 화덕 + 원작 GLSL 활활 화염 + 숯불 엠버 + 웜라이트) */
+const CHIMNEY = { x: 0, y: 4.55, z: -0.62 };   // 굴뚝 끝 (보일러 기준)
+const FIRE_Y = 2.05;                           // 꼭대기 화구 높이
+const NEEDLE_SWING = Math.PI * 1.5;            // 압력계 바늘이 도는 각도
+const VENT_SEC = 2.6;
+
+/** 바늘 없는 압력계 눈금판 (끝 구간은 빨강) */
+export function createDialTexture(THREE) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#efe3c6';
+  ctx.fillRect(0, 0, 128, 128);
+  const angle = (t) => Math.PI * 0.75 + t * NEEDLE_SWING;
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = '#b8321f';
+  ctx.beginPath();
+  ctx.arc(64, 64, 46, angle(0.82), angle(1));
+  ctx.stroke();
+  ctx.strokeStyle = '#2b2118';
+  for (let i = 0; i <= 10; i++) {
+    const a = angle(i / 10);
+    const inner = i % 5 === 0 ? 34 : 41;
+    ctx.lineWidth = i % 5 === 0 ? 5 : 3;
+    ctx.beginPath();
+    ctx.moveTo(64 + Math.cos(a) * inner, 64 + Math.sin(a) * inner);
+    ctx.lineTo(64 + Math.cos(a) * 51, 64 + Math.sin(a) * 51);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** 황동 압력계 (+Z를 바라봄). set(0~1)로 바늘을 돌린다 */
+export function createLiveGauge(THREE, radius, dialTex) {
+  const mats = getSteampunkMaterials(THREE);
+  const group = new THREE.Group();
+  const bezel = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.06, radius * 0.45, 24), mats.agedBrass);
+  bezel.rotation.x = Math.PI * 0.5;
+  const face = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.86, 24), new THREE.MeshStandardMaterial({ map: dialTex, roughness: 0.6 }));
+  face.position.z = radius * 0.24;
+  const pivot = new THREE.Group();
+  pivot.position.z = radius * 0.27;
+  const needleGeom = new THREE.BoxGeometry(radius * 0.72, radius * 0.075, radius * 0.03);
+  needleGeom.translate(radius * 0.26, 0, 0);
+  pivot.add(new THREE.Mesh(needleGeom, new THREE.MeshStandardMaterial({ color: 0x9c1f14, roughness: 0.5 })));
+  group.add(bezel, face, pivot);
+  return { group, set: (t) => { pivot.rotation.z = Math.PI * 1.25 - Math.min(1, Math.max(0, t)) * NEEDLE_SWING; } };
+}
+
 export class HearthView {
-  constructor(THREE, scene, GLTFLoader = null) {
+  constructor(THREE, scene) {
     this.THREE = THREE;
     this.scene = scene;
     this.group = new THREE.Group();
+    this.group.position.set(WORLD.hearthPos.x, getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z), WORLD.hearthPos.z);
 
-    const hx = WORLD.hearthPos.x;
-    const hz = WORLD.hearthPos.z;
-    const gy = getGroundElevation(hx, hz);
-    this.group.position.set(hx, gy + 0.02, hz);
-
-    const matteMat = (color, opts = {}) =>
-      new THREE.MeshStandardMaterial({
-        color,
-        roughness: opts.roughness ?? 0.9,
-        metalness: opts.metalness ?? 0.06,
-        flatShading: true,
-        emissive: opts.emissive ?? 0x000000,
-        emissiveIntensity: opts.emissiveIntensity ?? 0,
-      });
-
-    // 1) 원작 석조 화덕 호스트 (즉시 12개 화강암 링 + 탄 장작 폴백 표시 -> GLB 로드 완료 시 원작 메시로 자동 교체)
-    this.hearthModelHost = new THREE.Group();
-    const stoneMat = matteMat(PALETTE.graniteStone, { roughness: 0.91 });
-    const charWoodMat = matteMat(0x2a1d17, { roughness: 0.95 });
-
-    for (let i = 0; i < 12; i++) {
-      const ang = (i / 12) * Math.PI * 2;
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), stoneMat);
-      rock.position.set(Math.cos(ang) * 0.86, 0.21, Math.sin(ang) * 0.86);
-      rock.scale.set(1.15, 0.85 + (i % 3) * 0.18, 1.05);
-      rock.rotation.y = ang;
-      rock.castShadow = true;
-      rock.receiveShadow = true;
-      this.hearthModelHost.add(rock);
-    }
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2;
-      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.072, 0.62, 6), charWoodMat);
-      stick.position.set(Math.cos(ang) * 0.36, 0.11, Math.sin(ang) * 0.36);
-      stick.rotation.set(0, -ang, 1.36);
-      stick.castShadow = true;
-      this.hearthModelHost.add(stick);
-    }
-    this.group.add(this.hearthModelHost);
-
-    // 2) c2b325c 붉게 달아오른 바닥 숯불 엠버 층
-    this.emberMats = [];
-    this.emberBedGroup = new THREE.Group();
-    const emberSpecs = [
-      [0.0, 0.11, 0.0, 0.24, 0xff4d12],
-      [-0.20, 0.10, 0.14, 0.17, 0xff6b1a],
-      [0.21, 0.10, -0.12, 0.18, 0xff4d12],
-      [-0.12, 0.13, -0.19, 0.16, 0xffb703],
-      [0.15, 0.11, 0.20, 0.15, 0xff6b1a],
-    ];
-    for (const [ex, ey, ez, er, ecol] of emberSpecs) {
-      const mat = matteMat(0x2d140c, {
-        emissive: ecol,
-        emissiveIntensity: 1.9,
-        roughness: 0.78,
-      });
-      const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(er, 0), mat);
-      chunk.position.set(ex, ey, ez);
-      chunk.scale.set(1.25, 0.55, 1.1);
-      chunk.rotation.set(ex * 3, ez * 4, ex + ez);
-      this.emberBedGroup.add(chunk);
-      this.emberMats.push(mat);
-    }
-    this.group.add(this.emberBedGroup);
-
-    // 3) c2b325c GLSL 스타일라이즈드 활활 타오르는 화염 + 마름모 상승 불티 시스템
+    this._buildBoiler(THREE);
     this._createStylizedFlameSystem(THREE);
 
-    // 4) 원작 hearth_stage2.glb 비동기 로드 (브라우저에서 GLTFLoader 전달 시 적용)
-    if (GLTFLoader) {
-      this._loadRestoredHearthGlb(THREE, GLTFLoader);
-    }
-
-    // 5) 따뜻한 화로 열기 충전 영역 은은한 황금 바닥 링 (4.0m)
-    const auraMat = new THREE.MeshBasicMaterial({
-      color: 0xff9a3c,
-      transparent: true,
-      opacity: 0.22,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
+    // 화로 열기 충전 영역 바닥 링
     this.auraRing = new THREE.Mesh(
       new THREE.RingGeometry(BALANCE.hearth.warmRadiusM - 0.08, BALANCE.hearth.warmRadiusM, 48),
-      auraMat
+      new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
     );
     this.auraRing.rotation.x = -Math.PI * 0.5;
-    this.auraRing.position.y = 0.04;
+    this.auraRing.position.y = 0.06;
     this.group.add(this.auraRing);
 
-    // 6) c2b325c 따뜻한 주황 화로 PointLight (#ff6b1a)
     this.light = new THREE.PointLight(PALETTE.hearthPointLight, 6.2, 22, 1.45);
-    this.light.position.set(0, 1.35, 0);
     this.group.add(this.light);
 
     this.scene.add(this.group);
     this._emberAccum = 0;
+    this._ventSec = 0;
+    this._ventAccum = 0;
+    this._gauge = 0;
+    this._gaugeKick = 0;
   }
 
-  _loadRestoredHearthGlb(THREE, GLTFLoader) {
-    const loader = new GLTFLoader();
-    loader.load(
-      `./assets/models/hearth_stage2.glb?v=${VERSION}`,
-      (gltf) => {
-        const root = gltf.scene;
-        const rawBox = new THREE.Box3().setFromObject(root);
-        const rawSize = new THREE.Vector3();
-        rawBox.getSize(rawSize);
-        const factor = 2.25 / Math.max(0.01, Math.max(rawSize.x, rawSize.z));
-        root.scale.setScalar(factor);
-        root.updateMatrixWorld(true);
+  _buildBoiler(THREE) {
+    const m = getSteampunkMaterials(THREE);
+    const brick = m.stone.clone();
+    brick.color.setHex(0xb0583e);
+    this.emberMat = new THREE.MeshStandardMaterial({ color: 0x2d140c, emissive: 0xff5a14, emissiveIntensity: 1.9, roughness: 0.8 });
+    this.emberMat.userData.noShadow = true;
 
-        const scaledBox = new THREE.Box3().setFromObject(root);
-        const scaledCenter = new THREE.Vector3();
-        scaledBox.getCenter(scaledCenter);
-        root.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
-
-        root.traverse((obj) => {
-          if (!obj.isMesh) return;
-          obj.castShadow = true;
-          obj.receiveShadow = true;
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          for (const mat of mats) {
-            if (!mat) continue;
-            mat.flatShading = true;
-            mat.normalMap = null;
-            mat.roughness = 0.86;
-            mat.metalness = 0.06;
-            mat.needsUpdate = true;
-          }
-        });
-
-        while (this.hearthModelHost.children.length > 0) {
-          this.hearthModelHost.remove(this.hearthModelHost.children[0]);
-        }
-        this.hearthModelHost.add(root);
-      },
-      undefined,
-      () => {
-        // 폴백 12석조 화덕 유지
+    const b = new PartBatch(THREE);
+    // 벽돌 기단 · 주철 받침 · 구리 몸통 · 돔
+    b.cyl(brick, 1.28, 1.34, 0.34, [0, 0.17, 0], undefined, 20);
+    b.cyl(m.darkIron, 1.2, 1.26, 0.16, [0, 0.42, 0], undefined, 28);
+    b.cyl(m.copper, 1.02, 1.06, 1.16, [0, 1.06, 0], undefined, 32);
+    b.add(new THREE.SphereGeometry(1.02, 32, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), m.castIron, [0, 1.62, 0], undefined, [1, 0.4, 1]);
+    for (const y of [0.56, 1.08, 1.6]) {
+      b.torus(m.agedBrass, 1.06, 0.05, [0, y, 0], [Math.PI * 0.5, 0, 0], undefined, 36);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        b.ball(m.agedBrass, 0.035, [Math.cos(a) * 1.1, y + 0.1, Math.sin(a) * 1.1]);
       }
-    );
+    }
+    // 꼭대기 화구: 불똥이 나오는 벌어진 주철 테
+    b.cyl(m.castIron, 0.56, 0.44, 0.2, [0, FIRE_Y - 0.02, 0.1], undefined, 20);
+    b.torus(m.agedBrass, 0.55, 0.045, [0, FIRE_Y + 0.08, 0.1], [Math.PI * 0.5, 0, 0]);
+    b.cyl(this.emberMat, 0.48, 0.48, 0.04, [0, FIRE_Y + 0.07, 0.1], undefined, 16);
+    // 굴뚝 (몸통 뒤쪽)
+    b.cyl(m.darkIron, 0.26, 0.32, 3.0, [CHIMNEY.x, CHIMNEY.y - 1.5, CHIMNEY.z], undefined, 18);
+    b.cyl(m.castIron, 0.4, 0.28, 0.3, [CHIMNEY.x, CHIMNEY.y, CHIMNEY.z], undefined, 18);
+    for (const y of [2.5, 3.4]) b.torus(m.agedBrass, 0.31, 0.04, [CHIMNEY.x, y, CHIMNEY.z], [Math.PI * 0.5, 0, 0]);
+    // 좌우 불구멍: 숯불이 보이는 격자창
+    for (const side of [-1, 1]) {
+      const a = side * 1.02;
+      const at = (r, y) => [Math.sin(a) * r, y, Math.cos(a) * r];
+      b.cyl(m.castIron, 0.3, 0.3, 0.14, at(1.04, 0.98), [Math.PI * 0.5, 0, -a], 20);
+      b.cyl(this.emberMat, 0.22, 0.22, 0.05, at(1.11, 0.98), [Math.PI * 0.5, 0, -a], 16);
+      for (const dx of [-0.1, 0, 0.1]) {
+        const p = at(1.15, 0.98);
+        b.box(m.darkIron, 0.03, 0.44, 0.03, [p[0] + Math.cos(a) * dx, p[1], p[2] - Math.sin(a) * dx], [0, a, 0]);
+      }
+    }
+    // 옆구리 배관
+    for (const side of [-1, 1]) {
+      b.cyl(m.copper, 0.075, 0.075, 1.5, [side * 1.16, 1.05, -0.4], undefined, 10);
+      b.torus(m.copper, 0.2, 0.075, [side * 0.96, 1.8, -0.4], [0, 0, side > 0 ? 0 : Math.PI * 0.5], Math.PI * 0.5, 10);
+    }
+
+    // 앞쪽 융해수 투입구: 벌어진 깔때기 · 물받이 · 밸브 손잡이
+    const hop = OUTPOST.hopper;
+    const hz = hop.z - WORLD.hearthPos.z;
+    this.hopperZ = hz;
+    const water = new THREE.MeshStandardMaterial({ color: 0x2f7f9c, emissive: 0x0f3a4a, roughness: 0.12, metalness: 0.2 });
+    water.userData.noShadow = true;
+    b.cyl(m.darkIron, 0.34, 0.4, 0.16, [0, 0.08, hz], undefined, 18);
+    b.cyl(m.castIron, 0.14, 0.18, 0.56, [0, 0.42, hz], undefined, 14);
+    b.add(new THREE.CylinderGeometry(0.5, 0.15, 0.42, 22, 1, true), m.agedBrassDouble, [0, 0.88, hz]);
+    b.torus(m.agedBrass, 0.5, 0.045, [0, 1.09, hz], [Math.PI * 0.5, 0, 0]);
+    b.cyl(water, 0.42, 0.42, 0.02, [0, 1.0, hz], undefined, 20);
+    b.cyl(m.copper, 0.1, 0.1, 0.8, [0, 0.5, hz - 0.44], [Math.PI * 0.5, 0, 0], 12);
+    b.build(this.group);
+
+    this.valve = new THREE.Group();
+    this.valve.position.set(0.3, 0.5, hz + 0.16);
+    const wheel = new PartBatch(THREE);
+    const red = new THREE.MeshStandardMaterial({ color: 0xa8321f, roughness: 0.5, metalness: 0.5 });
+    wheel.torus(red, 0.17, 0.024, [0, 0, 0], undefined, undefined, 20);
+    for (let i = 0; i < 3; i++) wheel.box(red, 0.32, 0.026, 0.026, [0, 0, 0], [0, 0, (i * Math.PI) / 3]);
+    wheel.cyl(m.agedBrass, 0.035, 0.035, 0.2, [0, 0, -0.08], [Math.PI * 0.5, 0, 0], 10);
+    wheel.build(this.valve);
+    this.group.add(this.valve);
+
+    // 정면 큰 압력계
+    this.gauge = createLiveGauge(THREE, 0.3, createDialTexture(THREE));
+    this.gauge.group.position.set(0, 1.5, 1.08);
+    this.gauge.group.rotation.x = -0.08;
+    this.group.add(this.gauge.group);
+  }
+
+  /** 굴뚝 끝의 월드 좌표 */
+  getChimneyTop() {
+    const p = this.group.position;
+    return { x: p.x + CHIMNEY.x, y: p.y + CHIMNEY.y + 0.2, z: p.z + CHIMNEY.z };
+  }
+
+  /** 융해수 배출: 굴뚝 증기 기둥 + 바늘 튐 + 밸브 회전 */
+  vent() {
+    this._ventSec = VENT_SEC;
+    this._gaugeKick = BALANCE.boilerGauge.drainKick;
   }
 
   _createStylizedFlameSystem(THREE) {
     this.flameGroup = new THREE.Group();
-    this.flameGroup.position.set(0, 0.24, 0);
-    this.flameGroup.scale.set(1.26, 1.32, 1.26);
+    this.flameGroup.position.set(0, FIRE_Y + 0.06, 0.1);
+    this.flameGroup.scale.set(0.9, 0.82, 0.9);
     this.flameShaders = [];
     this.flameSparks = [];
 
@@ -351,13 +369,11 @@ export class HearthView {
     this.group.add(this.flameGroup);
   }
 
-  update(dt, elapsedSec, spawnParticle) {
+  /** spawnSteam(x, y, z, r): 굴뚝 증기 덩어리 */
+  update(dt, elapsedSec, steamPower, spawnParticle, spawnSteam) {
     const pulse = 1 + 0.12 * Math.sin(elapsedSec * 9.4) + 0.06 * Math.cos(elapsedSec * 16.2);
 
-    // 숯불 엠버 맥동
-    for (let i = 0; i < this.emberMats.length; i++) {
-      this.emberMats[i].emissiveIntensity = (1.7 + 0.3 * Math.sin(elapsedSec * 5.2 + i)) * pulse;
-    }
+    this.emberMat.emissiveIntensity = (1.7 + 0.3 * Math.sin(elapsedSec * 5.2)) * pulse;
 
     // GLSL 활활 화염 셰이더 업데이트
     for (let i = 0; i < this.flameShaders.length; i++) {
@@ -387,21 +403,41 @@ export class HearthView {
     // c2b325c 흔들리는 주황 웜라이트
     this.light.position.set(
       Math.sin(elapsedSec * 13.7) * 0.04,
-      1.30 + Math.cos(elapsedSec * 19.1) * 0.04,
-      Math.cos(elapsedSec * 11.3) * 0.04
+      FIRE_Y + 0.55 + Math.cos(elapsedSec * 19.1) * 0.04,
+      0.1 + Math.cos(elapsedSec * 11.3) * 0.04
     );
     this.light.intensity = 6.2 * pulse;
 
-    // 불티 & 은은한 화로 연기 파티클
+    // 압력계: 저장 동력을 따라가고, 배출 순간 잠깐 튀었다가 가라앉는다
+    const g = BALANCE.boilerGauge;
+    this._gaugeKick *= Math.exp(-g.settlePerSec * dt);
+    this._gauge += (getBoilerGaugeRatio(steamPower) - this._gauge) * (1 - Math.exp(-g.settlePerSec * 2 * dt));
+    this.gauge.set(Math.min(1, this._gauge + this._gaugeKick) + 0.008 * Math.sin(elapsedSec * 11));
+
+    if (this._ventSec > 0) {
+      this._ventSec = Math.max(0, this._ventSec - dt);
+      this.valve.rotation.z += dt * 7 * (this._ventSec / VENT_SEC);
+      this._ventAccum += dt;
+      if (this._ventAccum > 0.06) {
+        this._ventAccum = 0;
+        const top = this.getChimneyTop();
+        const sb = spawnSteam(top.x, top.y, top.z, 2.0);
+        sb.vy = 3.4 + Math.random() * 1.2;
+        sb.dur = 1.5;
+        sb.peakOpacity = 0.85 * (0.4 + 0.6 * (this._ventSec / VENT_SEC));
+      }
+    }
+
+    // 불티 & 굴뚝 연기
     if (spawnParticle) {
       this._emberAccum += dt;
       if (this._emberAccum >= 0.085) {
         this._emberAccum = 0;
         const ang = Math.random() * Math.PI * 2;
-        const r = Math.random() * 0.42;
+        const r = Math.random() * 0.36;
         spawnParticle({
           x: WORLD.hearthPos.x + Math.cos(ang) * r,
-          y: this.group.position.y + 0.65,
+          y: this.group.position.y + FIRE_Y + 0.35,
           z: WORLD.hearthPos.z + Math.sin(ang) * r,
           vx: (Math.random() - 0.5) * 0.55,
           vy: 1.5 + Math.random() * 1.4,
@@ -413,9 +449,9 @@ export class HearthView {
         });
         if (Math.random() < 0.42) {
           spawnParticle({
-            x: WORLD.hearthPos.x + (Math.random() - 0.5) * 0.36,
-            y: this.group.position.y + 1.15,
-            z: WORLD.hearthPos.z + (Math.random() - 0.5) * 0.36,
+            x: WORLD.hearthPos.x + CHIMNEY.x + (Math.random() - 0.5) * 0.3,
+            y: this.group.position.y + CHIMNEY.y + 0.2,
+            z: WORLD.hearthPos.z + CHIMNEY.z + (Math.random() - 0.5) * 0.3,
             vx: (Math.random() - 0.5) * 0.35,
             vy: 1.05 + Math.random() * 0.55,
             vz: (Math.random() - 0.5) * 0.35,

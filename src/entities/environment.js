@@ -6,15 +6,15 @@
  *   1) 3단 패싯 눈 덮인 소나무 (pineBark #4b3427, pineNeedles #273c2c + 눈 모자, 수관 하단 Y>=2.75m 시야 개방)
  *   2) 흰 수피 자작나무 (birchBark #dfd9cc + 검은 가로 띠 + birchLeaves #869458 수관 + 눈 모자)
  *   3) 굵은 가지 참나무 (oakBark #38281e + 넓은 oakLeaves #3c4f2d 수관 + 눈 모자)
- * - 원작 6대 설산 랜드마크 (스폰 반경 18m 밖으로 보정 배치해 중앙 눈덩이 활동 공간 100% 개방):
- *   * 따뜻한 불빛 창문의 통나무 산장(Cabin), 장작 창고(Woodshed), 계곡 목교(Timber Bridge),
+ * - 거점 밖 설산 랜드마크 4곳 (시작 거점 Outpost 01은 baseStations.js):
+ *   * 계곡 목교(Timber Bridge),
  *     옛 폐광 입구 & 철길(Old Mine), 산림 관리소(Ranger Outpost), 원경 산문 협곡 & 만년설 빙벽(Mountain Gate)
  * - Top-Snow 알프스 화강암 바위/절벽 능선 + 플레이어 주변 느리게 흩날리는 공기 중 눈가루 파티클
  */
 
-import { PALETTE, WORLD, getGroundElevation } from '../config.js?v=73';
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=73';
-import { getNearRockPlacements, isBlockedScenerySpot } from '../data/worldColliders.js?v=73';
+import { PALETTE, WORLD, getGroundElevation } from '../config.js?v=74';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=74';
+import { getNearRockPlacements, isBlockedScenerySpot } from '../data/worldColliders.js?v=74';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -317,72 +317,20 @@ function createSnowflakeTexture(THREE) {
 }
 
 /**
- * c2b325c 초기 설산 6대 랜드마크 생성 (시각 배경 전용, 벌목/상호작용 로직 없음)
+ * 거점 밖 설산 랜드마크 4곳 생성 (시각 배경 전용, 벌목/상호작용 로직 없음)
  */
 function buildRestoredLandmarks(THREE, scene, roofSnowMat) {
   const group = new THREE.Group();
   const wallMat = makeMatteMat(THREE, 0x463224, { roughness: 0.93 });
-  const stoneChimneyMat = makeMatteMat(THREE, PALETTE.graniteStone, { roughness: 0.92 });
   const warmWindowMat = makeMatteMat(THREE, 0xffbe55, {
     emissive: 0xff9422,
     emissiveIntensity: 1.9,
     roughness: 0.35,
   });
   const timberMat = makeMatteMat(THREE, 0x523926, { roughness: 0.92 });
-  const darkRoofMat = makeMatteMat(THREE, 0x3a2c22, { roughness: 0.92 });
   const railIronMat = makeMatteMat(THREE, 0x56616c, { roughness: 0.82, metalness: 0.18 });
 
-  // 1) 따뜻한 창문 불빛의 통나무 산장 (Log Cabin — 중앙 화로를 향해 배치)
-  const cabin = new THREE.Group();
-  cabin.position.set(WORLD.cabinPos.x, getGroundElevation(WORLD.cabinPos.x, WORLD.cabinPos.z), WORLD.cabinPos.z);
-  cabin.rotation.y = Math.atan2(-WORLD.cabinPos.x, -WORLD.cabinPos.z);
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.7, 3.6), wallMat);
-  body.position.y = 1.35;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  cabin.add(body);
-
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 1.9, 4), roofSnowMat);
-  roof.position.y = 3.6;
-  roof.rotation.y = Math.PI * 0.25;
-  roof.castShadow = true;
-  cabin.add(roof);
-
-  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.9, 0.65), stoneChimneyMat);
-  chimney.position.set(1.2, 3.2, -0.7);
-  chimney.castShadow = true;
-  cabin.add(chimney);
-
-  const win = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.82), warmWindowMat);
-  win.position.set(0.7, 1.5, 1.82);
-  cabin.add(win);
-  const win2 = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.72), warmWindowMat);
-  win2.position.set(-0.85, 1.48, 1.82);
-  cabin.add(win2);
-  group.add(cabin);
-
-  // 2) 장작 창고 (Woodshed — 산장 옆 아늑한 보조 구조물)
-  const woodshed = new THREE.Group();
-  woodshed.position.set(WORLD.woodshedPos.x, getGroundElevation(WORLD.woodshedPos.x, WORLD.woodshedPos.z), WORLD.woodshedPos.z);
-  woodshed.rotation.y = 0.85;
-  for (const [px, pz] of [[-1.1, -0.8], [1.1, -0.8], [-1.1, 0.8], [1.1, 0.8]]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.9, 0.16), timberMat);
-    post.position.set(px, 0.95, pz);
-    post.castShadow = true;
-    woodshed.add(post);
-  }
-  const shedRoof = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.16, 2.1), darkRoofMat);
-  shedRoof.position.set(0, 1.95, 0);
-  shedRoof.rotation.x = 0.16;
-  shedRoof.castShadow = true;
-  const shedSnow = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.12, 2.14), roofSnowMat);
-  shedSnow.position.set(0, 2.08, 0);
-  shedSnow.rotation.x = 0.16;
-  woodshed.add(shedRoof, shedSnow);
-  group.add(woodshed);
-
-  // 3) 계곡 목교 (Timber Bridge — 북쪽 협곡 길목, 상판 y=0.24 + 양끝 목재 경사로 발판으로 적설 침수 방지)
+  // 1) 계곡 목교 (Timber Bridge — 북쪽 협곡 길목, 상판 y=0.24 + 양끝 목재 경사로 발판으로 적설 침수 방지)
   const bridge = new THREE.Group();
   bridge.position.set(WORLD.bridgePos.x, getGroundElevation(WORLD.bridgePos.x, WORLD.bridgePos.z), WORLD.bridgePos.z);
   const deck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.20, 4.6), timberMat);
@@ -411,7 +359,7 @@ function buildRestoredLandmarks(THREE, scene, roofSnowMat) {
   }
   group.add(bridge);
 
-  // 4) 옛 폐광 입구 & 철길 (Old Mine Portal & Rails)
+  // 2) 옛 폐광 입구 & 철길 (Old Mine Portal & Rails)
   const mine = new THREE.Group();
   mine.position.set(WORLD.minePos.x, getGroundElevation(WORLD.minePos.x, WORLD.minePos.z), WORLD.minePos.z);
   mine.rotation.y = 0.55;
@@ -433,7 +381,7 @@ function buildRestoredLandmarks(THREE, scene, roofSnowMat) {
   }
   group.add(mine);
 
-  // 5) 산림 관리소 (Ranger Outpost)
+  // 3) 산림 관리소 (Ranger Outpost)
   const outpost = new THREE.Group();
   outpost.position.set(WORLD.outpostPos.x, getGroundElevation(WORLD.outpostPos.x, WORLD.outpostPos.z), WORLD.outpostPos.z);
   outpost.rotation.y = -0.58;
@@ -448,7 +396,7 @@ function buildRestoredLandmarks(THREE, scene, roofSnowMat) {
   outpost.add(opBody, opRoof, opWin);
   group.add(outpost);
 
-  // 6) 원경 산문 협곡 & 만년설 빙벽 (Mountain Gate Canyon — 북쪽 지평선 상징 비스타)
+  // 4) 원경 산문 협곡 & 만년설 빙벽 (Mountain Gate Canyon — 북쪽 지평선 상징 비스타)
   const gateGroup = new THREE.Group();
   gateGroup.position.set(WORLD.gatePos.x, getGroundElevation(WORLD.gatePos.x, WORLD.gatePos.z), WORLD.gatePos.z);
   const pillarMat = makeMatteMat(THREE, 0x505a66, { roughness: 0.92 });
@@ -491,7 +439,7 @@ function buildRestoredLandmarks(THREE, scene, roofSnowMat) {
 /**
  * 복원된 c2b325c 초기 설산 환경 뷰:
  * - 다수종 숲(소나무 + 자작나무 + 참나무, InstancedMesh 배치, 중앙 18m 완전 개방)
- * - 6대 설산 랜드마크(산장·창고·목교·폐광·산림 관리소·원경 산문 협곡)
+ * - 설산 랜드마크(목교·폐광·산림 관리소·원경 산문 협곡)
  * - Top-Snow 알프스 바위 & 계곡 절벽 능선
  * - 은은하게 흩날리는 공기 중 눈가루 파티클
  */
@@ -504,7 +452,7 @@ export class ValleyEnvironmentView {
     // HDR Bloom 임계값(1.15) 하에서 설원과 자연스럽게 어우러지는 밝은 적설 재질
     const snowCapMat = makeMatteMat(THREE, 0xdce8f4, { roughness: 0.88, metalness: 0.02 });
 
-    // 1) c2b325c 6대 설산 랜드마크 복원 (중앙 18m 외곽 배치)
+    // 1) 거점 밖 설산 랜드마크
     this.landmarks = buildRestoredLandmarks(THREE, scene, snowCapMat);
 
     // 2) c2b325c 다수종 숲 배치 (소나무 68% + 자작나무 18% + 참나무 14%, 중앙 18m 완전 개방)

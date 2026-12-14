@@ -22,10 +22,10 @@ import {
   getScorchRadius,
   getScorchStrength,
   getWakeNearFade,
-} from '../data/balance.js?v=73';
-import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=73';
-import { PLAYER } from '../config.js?v=73';
-import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=73';
+} from '../data/balance.js?v=74';
+import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=74';
+import { PLAYER } from '../config.js?v=74';
+import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=74';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',
@@ -235,6 +235,7 @@ export class ThermalSnowball {
     this.reheatTimer = Math.max(0, Number(opts.reheatTimer) || 0);
     this.fromCourse = Boolean(opts.fromCourse);
     this.emberSource = opts.emberSource ?? null; // v68: 아직 아무도 건드리지 않은 불똥이 나온 화로 ('hearth' | 재점화 화로 id)
+    this.skipFlightCollision = this.emberSource !== null; // v74: 화구에서 막 나와 날고 있는 동안
     this.formTimer = Math.max(0, Number(opts.formTimer) || 0);
     this.formStartRadius = Number(opts.formStartRadius) || BALANCE.thermalCore.coreRadiusM;
     this.formTargetRadius = Number(opts.formTargetRadius) || R_MIN;

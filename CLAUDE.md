@@ -29,12 +29,12 @@ npm start                  # http://localhost:4173
 
 ## 코어 루프
 
-1. 화로 불똥(v68): 중앙 화로와 설치한 재점화 화로에서 불똥이 저절로 튀어나와 2.4~5.5m 안에 떨어지고 `R_MIN` 눈덩이로 뭉친다 (`CORE_THROWN` → `CORE_FORMING` → `FREE_ROLLING`). 활성 수가 한도 미만일 때만 나온다. 화로 곁 `[E]`로 직접 꺼낼 수도 있다. 주머니 `[F]` 투척은 폐기했으니 되살리지 않는다.
+1. 화로 불똥(v68): 거점 보일러 꼭대기 화구와 설치한 재점화 화로에서 불똥이 저절로 튀어나와 2.4~5.5m 안에 떨어지고 `R_MIN` 눈덩이로 뭉친다 (`CORE_THROWN` → `CORE_FORMING` → `FREE_ROLLING`). 활성 수가 한도 미만일 때만 나온다. 화로 곁 `[E]`로 직접 꺼낼 수도 있다. 주머니 `[F]` 투척은 폐기했으니 되살리지 않는다.
 2. 맨손으로 시작 → 굴릴수록 무거워지고 느려짐 → 최대치(`isMaxed`)에 닿으면 자동으로 손에서 놓임 → 좌클릭 주먹 연타로 파쇄 → 파편(`ShatterFragment`)이 흩어져 눈을 녹임 → 2~3분 안에 동결 부품을 캐서 해동(망치 해금 고철 55) → 강화소에서 `unlockThermalHammer` → 망치 날리기·리바운드 오버차지·우클릭 압력 폭발·음파 탐지.
 3. 눈 75% 이상 해빙 → 동결 고철 더미 `EXPOSED` → 좌클릭/[E] → 삽→곡괭이→증기 드릴 자동 스왑, 3~5회 발굴 (3구역 약 190개, 6티어).
 4. 자원 (v73)
-   - 융해수(`portableWater`, L): 눈을 녹이면 휴대 탱크에 쌓인다. 화로 곁 `[E]`로 비우면 증기 동력(`steamPower`, ⚡)이 된다. 눈덩이·이동·망치 체급, 장치 2레벨 이상에 쓴다.
-   - 동결 부품(`carriedFrozenChunks`): 발굴하면 손에 든다(Lv0 1개, 넘치면 `droppedChunks`로 바닥에). 화로 곁 `[E]`로 해동로(`furnaceState`, 한 번에 1개)에 넣으면 고철(`scrap`, ⚙️)과 부품(`parts`)이 나온다. 고철은 망치 해금, 발굴 도구·탐지기·운반 강화, 장치 4종 최초 1레벨에 쓴다.
+   - 융해수(`portableWater`, L): 눈을 녹이면 휴대 탱크에 쌓인다. 보일러 앞 `[E]`로 비우면 증기 동력(`steamPower`, ⚡)이 된다. 눈덩이·이동·망치 체급, 장치 2레벨 이상에 쓴다.
+   - 동결 부품(`carriedFrozenChunks`): 발굴하면 손에 든다(Lv0 1개, 넘치면 `droppedChunks`로 바닥에). 해동로 앞 `[E]`로 해동로(`furnaceState`, 한 번에 1개)에 넣으면 고철(`scrap`, ⚙️)과 부품(`parts`)이 나온다. 고철은 망치 해금, 발굴 도구·탐지기·운반 강화, 장치 4종 최초 1레벨에 쓴다.
 5. 코스 장치 4종: 분열 게이트, 점프 램프, 재점화 회수 화로, 자동 사출기 (철거 시 100% 환급).
 
 그 밖에: 시각 적설 높이는 `getVisualSnowHeight` / `getTerrainSurfaceOffset` 단일 원본, 충돌은 `src/data/worldColliders.js`, 제자리 마우스 흔들기 성장 차단, `mousedown` 즉시 망치 스윙, 업그레이드 23종, 절차적 사운드 `src/audio/sfx.js`.
@@ -73,11 +73,22 @@ npm start                  # http://localhost:4173
 
 - 녹인 면적의 정산은 `GameSimulation._collectMeltwater` 한 곳만 지난다. 새 해빙 수단도 이 함수를 부른다. `steamPower`를 직접 올리지 않는다.
 - 첫 탱크는 실제 게임 로직을 봇으로 돌려 약 30초에 차도록 `BALANCE.water.baseLitersPerM2`를 맞췄다(10회 평균 31.8초). 굴리기·파쇄 해빙 수치를 바꾸면 다시 잰다.
-- `[E]` 순서: 굴리기 해제 → 발굴 → 탱크 배출 → 해동 투입 → 덩어리 줍기 → 눈덩이 잡기 → 불똥 꺼내기. 화면 안내(`_updateTargetPrompt`)도 같은 순서를 지킨다.
-- 해동로는 지금 중앙 화로가 임시로 맡는다. 본체는 개편 2/4에서 만든다. HUD 휴대 칸은 `state.sled`(`connected`, `chunks`, `capacity`)가 생기면 썰매 적재량도 보여 준다.
+- `[E]` 순서: 굴리기 해제 → 발굴 → 바라보는 거점 작업대(배출·해동·강화·무전기) → 덩어리 줍기 → 눈덩이 잡기 → 불똥 꺼내기. 화면 안내(`_updateTargetPrompt`)도 같은 순서를 지킨다.
+- HUD 휴대 칸은 `state.sled`(`connected`, `chunks`, `capacity`)가 생기면 썰매 적재량도 보여 준다.
 - 구역별 해빙 면적은 `snowField.zoneMeltedM2`에 쌓이고 목표는 `zones[].meltGoalM2`. 온도계는 `getValleyTemperatureC(녹인 면적, 복구한 설비 수)`이며, 챕터 기계는 `world.restoredMachines`를 올린다.
 - 밸런스 시뮬은 탱크 용량·거점 왕복·해동 1칸까지 계산한다. 강화 비용은 이 수입에 맞춘 값이라 물 수치를 바꾸면 같이 본다.
 - 세이브는 `v: 5`. v3~4 세이브는 `BALANCE.legacySave` 환산으로 옮긴다.
+
+### 거점 Outpost 01 · 블랙박스 (v74, 대동결 개편 2/4)
+
+- 통나무 산장과 장작 창고는 폐기했다. 되살리지 않는다. `WORLD.outpostPos`는 북동쪽 산림 관리소이며 거점과 다르다.
+- 거점 배치는 `BALANCE.outpost.layout` 한 곳(`config.js`의 `OUTPOST`). 3D 뷰와 충돌(`outpost01_*`)이 같은 값을 읽는다. 보일러 몸통만 `hearth.colliderRadiusM` 원으로 막는다.
+- `layout.floors` 위에는 눈이 거의 없고 고철 더미·코스 장치·풀·불똥이 놓이지 않는다(`isOnOutpostFloor`). 거점이 선 반경 16m 안은 평지다.
+- 작업대 선택은 `_findStation()`: 거리(`getStationRangeM`)와 바라보는 방향(`getStationAimScore`). 정비대·공학대 `[E]`는 `station_opened` 이벤트를 보내고, 지금은 기존 강화소의 탭을 연다. 개편 3/4에서 전용 UI로 바꾼다.
+- 해동 시간은 `getThawDurationSec(종류, 해동로 강화, 온도 보너스)`. 해동로 강화(`upgrades.furnaceSpeed`)는 자리만 있고 아직 살 수 없다.
+- 움직이지 않는 구조물은 `PartBatch`로 재질별 메시 하나로 합친다. 랙 자재는 InstancedMesh이고 표시 수는 `getRackDisplayCounts`(상한 있음).
+- 블랙박스 해금 조건은 `_getReadyBlackboxIds()`. 상태만 보고 판단하며 `state.blackboxLogs`에 한 번만 들어간다. 5편(첫 기계)은 `world.restoredMachines` 또는 코스 장치 첫 설치로 풀린다.
+- `assets/models/hearth_stage2.glb`(옛 석조 화덕)는 이제 불러오지 않는다.
 
 ## 폴더 구조
 
@@ -87,13 +98,14 @@ src/
   config.js            VERSION
   game.js              GameSimulation + 게임 조립
   snowChunks.js, snowField.js, scorchTrail.js
-  data/                balance.js, worldColliders.js
+  data/                balance.js, worldColliders.js, blackboxLogs.js
   core/                player.js, renderer.js
   entities/            snowball, hammer, hearth, scrapMounds, buriedTreasures,
-                       contraptions, environment, thawFoliage, viewmodel
+                       contraptions, environment, thawFoliage, viewmodel,
+                       baseStations(거점 동작), outpostStructures(거점 구조물)
   systems/buildMode.js
-  ui/                  topHud, upgradeShop, menu, frameImage
-  audio/sfx.js         art/steampunkMaterials.js, magmaRock.js
+  ui/                  topHud, upgradeShop, menu, radioLog, frameImage
+  audio/sfx.js         art/steampunkMaterials.js, magmaRock.js, partBatch.js
 test/                  qa.mjs, balance-sim.mjs
 scripts/               dev-server.mjs, deploy-vercel.sh, pre-push-hook.sh, install-deploy-hook.sh
 assets/                models/hearth_stage2.glb, ui/ui_top_center_hud.png

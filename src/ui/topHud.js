@@ -23,8 +23,8 @@ import {
   FROZEN_TIERS,
   PART_DEFS,
   BALANCE,
-} from '../data/balance.js?v=73';
-import { loadUiFrames } from './frameImage.js?v=73';
+} from '../data/balance.js?v=74';
+import { loadUiFrames } from './frameImage.js?v=74';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -51,6 +51,8 @@ export class TopHud {
     this.elTankFill = document.getElementById('tank-fill');
     this.elChunkChip = document.getElementById('chunk-chip');
     this.elFurnace = document.getElementById('furnace-chip');
+    this.elRackTip = document.getElementById('rack-tip');
+    this._lastRackTip = '';
     this._furnaceDoneSec = 0;
     this._lastPartsHtml = null;
     this.hotbarSlots = Array.from(document.querySelectorAll('.hotbar-slot'));
@@ -221,12 +223,14 @@ export class TopHud {
       const part = PART_DEFS.find((d) => d.id === ev.partId);
       this._furnaceDoneSec = BALANCE.frozenChunk.doneNoticeSec;
       this.spawnBottomPopup(`+${formatAmount(ev.scrap)} ⚙️ · ${part?.name || ''} +${ev.partCount}`);
+    } else if (ev.type === 'furnace_busy') {
+      this.showFeedback(`해동 진행 중 (남은 시간 ${ev.remainingSec.toFixed(1)}초) — 완료 후 투입 가능`, 1600);
     } else if (ev.type === 'zone_goal_reached') {
       this.showMilestoneToast(`${ev.name} 해빙 목표 달성!`, `${INT_FMT.format(ev.goalM2)} m²`, 4200);
     } else if (ev.type === 'game_reset') {
       this._furnaceDoneSec = 0;
     } else if (ev.type === 'scrap_excavated') {
-      this.showFeedback(ev.carried ? `${ev.tierName} 획득 — 화로에서 해동 [E]` : '손이 꽉 참 — 바닥에 떨어뜨렸습니다', 1700);
+      this.showFeedback(ev.carried ? `${ev.tierName} 획득 — 해동로에서 해동 [E]` : '손이 꽉 참 — 바닥에 떨어뜨렸습니다', 1700);
     } else if (ev.type === 'scrap_radar_ping') {
       this.showFeedback(ev.count > 0 ? `음파 탐지: 동결 잔해 ${ev.count}곳 포착!` : '탐지 반경 안에 묻힌 잔해 없음', 1100);
     } else if (ev.type === 'snowball_rebound') {
@@ -384,6 +388,20 @@ export class TopHud {
       if (text && this.elFurnace.textContent !== text) this.elFurnace.textContent = text;
       this.elFurnace.classList.toggle('is-visible', thawing || done);
       this.elFurnace.classList.toggle('is-done', done);
+    }
+
+    // 2-d. 자재 랙 가까이: 보유 자재 한눈에 보기
+    if (this.elRackTip) {
+      const near = sim.isNearRack();
+      this.elRackTip.classList.toggle('is-visible', near);
+      if (near) {
+        const parts = PART_DEFS.filter((d) => resources.parts[d.id] > 0).map((d) => `${d.name} ${formatAmount(resources.parts[d.id])}`);
+        const tip = [`자재 랙`, `⚙️ 고철 ${formatAmount(resources.scrap)}`, ...(parts.length ? parts : ['부품 없음'])].join(' · ');
+        if (tip !== this._lastRackTip) {
+          this._lastRackTip = tip;
+          this.elRackTip.textContent = tip;
+        }
+      }
     }
 
     // 3. 좌상단 눈덩이 활성 수 & [V] 탐지 · [R] 자석 · [G] 오버드라이브

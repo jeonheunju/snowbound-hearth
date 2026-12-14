@@ -3,12 +3,12 @@
  *
  * - Node.js Headless QA(test/qa.mjs)와 브라우저 Three.js(environment.js / player.js / game.js / contraptions.js)가
  *   100% 동일한 랜드마크 OBB/원형 콜라이더 및 근거리 바위 좌표를 공유한다.
- * - 통나무 산장, 장작 창고, 옛 폐광 좌/우 바위 기둥 & 후면 암벽, 산림 관리소, 원경 산문 협곡 기둥/접지 바위/빙벽,
+ * - 거점 Outpost 01(벙커 해치·투입구·해동로·자재 랙·격납고·작업대·무전기), 옛 폐광 좌/우 바위 기둥 & 후면 암벽, 산림 관리소, 원경 산문 협곡 기둥/접지 바위/빙벽,
  *   계곡 목교 양쪽 난간 기둥(중앙 통행로는 개방!), 근거리 알프스 바위(반경 23~105m)를 포함한다.
  */
 
-import { WORLD } from '../config.js?v=73';
-import { TREASURE_LAYOUT } from '../entities/buriedTreasures.js?v=73';
+import { OUTPOST, WORLD } from '../config.js?v=74';
+import { TREASURE_LAYOUT } from '../entities/buriedTreasures.js?v=74';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -21,15 +21,13 @@ function mulberry32(seed) {
 }
 
 export const LANDMARK_EXCLUSIONS = Object.freeze([
-  { pos: WORLD.cabinPos, r: 6.2 },
-  { pos: WORLD.woodshedPos, r: 4.5 },
   { pos: WORLD.bridgePos, r: 5.5 },
   { pos: WORLD.minePos, r: 6.5 },
   { pos: WORLD.outpostPos, r: 5.5 },
   { pos: WORLD.gatePos, r: 12.0 },
 ]);
 
-/** 중앙 18m 활동 공간(r < 19.5m) + 북쪽 시야 통로 + 6대 랜드마크 + 18개 매립 보물 이격 판정 */
+/** 거점과 중앙 활동 공간(r < 19.5m) + 북쪽 시야 통로 + 랜드마크 + 18개 매립 보물 이격 판정 */
 export function isBlockedScenerySpot(x, z, minTreasureDist = 8.0) {
   if (Math.hypot(x, z) < 19.5) return true;
   if (Math.abs(x) < 6.5 && z < 12 && z > -56) return true;
@@ -42,6 +40,13 @@ export function isBlockedScenerySpot(x, z, minTreasureDist = 8.0) {
     if (Math.hypot(x - t.x, z - t.z) < minTreasureDist) return true;
   }
   return false;
+}
+
+/** 거점 바닥(격납고·해동로·벙커 앞) 안인지. 고철 더미와 코스 장치는 여기에 놓지 않는다 */
+export function isOnOutpostFloor(x, z, margin = 0) {
+  return [...OUTPOST.floors, OUTPOST.hatch].some(
+    (f) => Math.abs(x - f.x) < f.w * 0.5 + margin && Math.abs(z - f.z) < f.d * 0.5 + margin
+  );
 }
 
 let _cachedNearRocks = null;
@@ -111,19 +116,29 @@ function localToWorld(ox, oz, yaw, lx, lz) {
 let _cachedColliders = null;
 
 /**
- * 6대 랜드마크 통과 불가 구조물 + 근거리 알프스 바위 공용 콜라이더 목록 반환
+ * 거점과 랜드마크의 통과 불가 구조물 + 근거리 알프스 바위 공용 콜라이더 목록 반환
  */
 export function getLandmarkColliders() {
   if (_cachedColliders) return _cachedColliders;
 
   const cols = [];
 
-  // 1) 통나무 산장 (cabinPos, 4.4 x 3.8m 회전 OBB)
-  const cabinYaw = Math.atan2(-WORLD.cabinPos.x, -WORLD.cabinPos.z);
-  cols.push(makeObb('cabin', WORLD.cabinPos.x, WORLD.cabinPos.z, 4.4, 3.8, cabinYaw));
+  // 1) Outpost 01 기계·작업대 (보일러 몸통은 화로 반경 hearth.colliderRadiusM 이 맡는다)
+  for (const id of ['hatch', 'hopper', 'pipe', 'furnace', 'rack', 'survivor', 'workshop', 'crane', 'radio']) {
+    const s = OUTPOST[id];
+    cols.push(makeObb(`outpost01_${id}`, s.x, s.z, s.w, s.d, 0));
+  }
 
-  // 2) 장작 창고 (woodshedPos, 2.8 x 2.2m 회전 OBB)
-  cols.push(makeObb('woodshed', WORLD.woodshedPos.x, WORLD.woodshedPos.z, 2.8, 2.2, 0.85));
+  // 2) 격납고: 좌우 벽과 네 기둥만 막고 앞뒤는 열어 둔다
+  const hg = OUTPOST.hangar;
+  for (const side of [-1, 1]) {
+    const wx = hg.x + side * hg.w * 0.5;
+    const name = side < 0 ? 'left' : 'right';
+    cols.push(makeObb(`outpost01_wall_${name}`, wx, hg.z, hg.wallThickM, hg.d, 0));
+    for (const end of [-1, 1]) {
+      cols.push(makeObb(`outpost01_post_${name}_${end < 0 ? 'rear' : 'front'}`, wx, hg.z + end * hg.d * 0.5, hg.postM, hg.postM, 0));
+    }
+  }
 
   // 3) 계곡 목교 (bridgePos): 중앙 통행로 개방, 양쪽 난간 기둥(x = ±2.05)만 얇게 막음
   cols.push(makeObb('bridge_rail_left', WORLD.bridgePos.x - 2.05, WORLD.bridgePos.z, 0.34, 4.4, 0));

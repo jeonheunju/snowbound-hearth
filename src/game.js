@@ -38,6 +38,10 @@ import {
   getBoilerConversion,
   getHandCarryLimit,
   getThawDurationSec,
+  getThawTemperatureBonus,
+  getStationApproach,
+  getStationRangeM,
+  getStationAimScore,
   getThawedPartCount,
   getScrapReward,
   getValleyTemperatureC,
@@ -90,23 +94,24 @@ import {
   getEmberWaitingCap,
   getRollPushSpeedFactor,
   getRollStrain,
-} from './data/balance.js?v=73';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=73';
-import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=73';
-import { SparseSnowField } from './snowField.js?v=73';
-import { PlayerController, createPlayerState } from './core/player.js?v=73';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=73';
+} from './data/balance.js?v=74';
+import { OUTPOST, PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=74';
+import { findBlockingLandmark, isOnOutpostFloor, resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=74';
+import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS, getBlackboxLog, getCompassLabel, getNextBlackboxLog } from './data/blackboxLogs.js?v=74';
+import { SparseSnowField } from './snowField.js?v=74';
+import { PlayerController, createPlayerState } from './core/player.js?v=74';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=74';
 import {
   SnowballPool,
   SnowballView,
   ShatterFragment,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=73';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=73';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=73';
-import { ScrapMoundManager, ScrapMoundView, DroppedChunkView, MOUND_STATES } from './entities/scrapMounds.js?v=73';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=73';
+} from './entities/snowball.js?v=74';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=74';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=74';
+import { ScrapMoundManager, ScrapMoundView, DroppedChunkView, MOUND_STATES } from './entities/scrapMounds.js?v=74';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=74';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
 const SAVE_VERSION = 5; // v73: 융해수·증기 동력·고철 체계
@@ -120,6 +125,12 @@ function createEmptyParts() {
 function createIdleFurnace() {
   return { status: 'IDLE', chunk: null, remainingSec: 0, totalSec: 0 };
 }
+
+const PASSIVE_STATIONS = Object.freeze({
+  survivor: '[E] 생존자 정비대 (주인공 강화)',
+  workshop: '[E] 기계 공학대 (Ch.1 장비 제작·강화)',
+  radio: '[E] 라디오 블랙박스',
+});
 
 const toAmount = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
 
@@ -136,7 +147,7 @@ const readSavedChunks = (list) => (Array.isArray(list) ? list.map(readSavedChunk
 
 export function createInitialState() {
   return {
-    version: '4.0.0-v73',
+    version: '4.0.0-v74',
     elapsedSec: 0,
     player: createPlayerState(),
     resources: {
@@ -148,6 +159,7 @@ export function createInitialState() {
     carriedFrozenChunks: [],  // 들고 있는 얼음 덩어리
     droppedChunks: [],        // 손이 꽉 차 바닥에 떨어진 덩어리 { ...chunk, x, z }
     furnaceState: createIdleFurnace(),
+    blackboxLogs: [],         // 해금한 블랙박스 기록 id (찾은 순서)
     world: {
       currentZone: 1,
       maxZoneReached: 1,
@@ -410,13 +422,17 @@ export class GameSimulation {
   loadFurnace() {
     const p = this.state.player;
     const f = this.state.furnaceState;
-    if (!isNearHearth(p.x, p.z, BALANCE.boiler.rangeM)) return { loaded: false, reason: 'too_far' };
-    if (f.status !== 'IDLE') return { loaded: false, reason: 'busy' };
+    if (getStationApproach(OUTPOST.furnace, p.x, p.z).distM > getStationRangeM(OUTPOST.furnace)) return { loaded: false, reason: 'too_far' };
+    if (f.status !== 'IDLE') {
+      const { x, z } = OUTPOST.furnace;
+      this.events.push({ type: 'furnace_busy', remainingSec: f.remainingSec, x, y: getGroundElevation(x, z) + 1.1, z });
+      return { loaded: false, reason: 'busy', remainingSec: f.remainingSec };
+    }
     const chunk = this.state.carriedFrozenChunks.shift();
     if (!chunk) return { loaded: false, reason: 'empty' };
-    const totalSec = getThawDurationSec(chunk.tierIndex);
+    const totalSec = this.getThawSeconds(chunk.tierIndex);
     this.state.furnaceState = { status: 'THAWING', chunk, remainingSec: totalSec, totalSec };
-    const { x, z } = WORLD.hearthPos;
+    const { x, z } = OUTPOST.furnace;
     this.events.push({ type: 'furnace_loaded', tierId: chunk.tierId, tierName: TIER_BY_ID.get(chunk.tierId).name, totalSec, x, y: getGroundElevation(x, z) + 1.1, z });
     return { loaded: true, chunk, totalSec };
   }
@@ -436,21 +452,113 @@ export class GameSimulation {
     this.state.stats.totalScrap += scrap;
     this.state.stats.totalThawed += 1;
     this.state.furnaceState = createIdleFurnace();
-    const { x, z } = WORLD.hearthPos;
+    const { x, z } = OUTPOST.furnace;
     this.events.push({ type: 'furnace_done', tierId: tier.id, tierIndex: tier.tierIndex, tierName: tier.name, scrap, partId: tier.partId, partCount, x, y: getGroundElevation(x, z) + 1.3, z });
   }
 
-  /** 거점 [E]가 지금 할 일: 'drain' | 'thaw' | null */
-  _getBoilerAction() {
+  /** 지금 이 종류를 넣으면 걸리는 해동 시간 (해동로 강화 · 계곡 기온 반영) */
+  getThawSeconds(tierIndex) {
+    return getThawDurationSec(tierIndex, this.state.upgrades.furnaceSpeed || 0, getThawTemperatureBonus(this.getValleyTemperature()));
+  }
+
+  isNearRack() {
     const p = this.state.player;
+    return getStationApproach(OUTPOST.rack, p.x, p.z).distM <= BALANCE.outpost.rackNoticeRangeM;
+  }
+
+  /** 보일러·투입구 앞에서 비울 물이 있는지. 물이 조금뿐이면 앞에 있는 눈덩이 굴리기를 먼저 둔다 */
+  _canDrainTank() {
     const b = BALANCE.boiler;
-    if (!isNearHearth(p.x, p.z, b.rangeM)) return null;
     const water = this.state.resources.portableWater;
-    if (water >= b.minDrainL) {
-      const grabFirst = water < this.getTankCapacity() * b.grabFirstTankRatio && this.findTargetSnowball(BALANCE.snowball.grabRangeM, false);
-      if (!grabFirst) return 'drain';
+    if (water < b.minDrainL) return false;
+    return water >= this.getTankCapacity() * b.grabFirstTankRatio || !this.findTargetSnowball(BALANCE.snowball.grabRangeM, false);
+  }
+
+  /** 바라보는 거점 작업대: { id, action } | null. action은 drain · thaw · busy · open */
+  _findStation() {
+    const p = this.state.player;
+    const fx = Math.sin(p.yaw);
+    const fz = Math.cos(p.yaw);
+    let best = null;
+    let bestScore = -Infinity;
+    const consider = (id, action, station, rangeM) => {
+      const a = getStationApproach(station, p.x, p.z);
+      const score = getStationAimScore(a.distM, rangeM, a.dirX * fx + a.dirZ * fz);
+      if (score > bestScore) {
+        bestScore = score;
+        best = { id, action };
+      }
+    };
+    if (isNearHearth(p.x, p.z, BALANCE.boiler.rangeM) && this._canDrainTank()) consider('boiler', 'drain', WORLD.hearthPos, BALANCE.boiler.rangeM);
+
+    const carrying = this.state.carriedFrozenChunks.length > 0;
+    const thawing = this.state.furnaceState.status === 'THAWING';
+    const aimedBall = this.findTargetSnowball(BALANCE.snowball.grabRangeM, false)?.rayHit;
+    if (carrying || (thawing && !aimedBall)) consider('furnace', thawing ? 'busy' : 'thaw', OUTPOST.furnace, getStationRangeM(OUTPOST.furnace));
+    if (!aimedBall) {
+      for (const id of Object.keys(PASSIVE_STATIONS)) consider(id, 'open', OUTPOST[id], getStationRangeM(OUTPOST[id]));
     }
-    return this.state.furnaceState.status === 'IDLE' && this.state.carriedFrozenChunks.length > 0 ? 'thaw' : null;
+    return best;
+  }
+
+  _useStation(station) {
+    if (station.action === 'drain') return { action: 'drain_tank', ...this.drainTankToBoiler() };
+    if (station.action === 'thaw') return { action: 'load_furnace', ...this.loadFurnace() };
+    if (station.action === 'busy') return { action: 'furnace_busy', ...this.loadFurnace() };
+    if (station.id === 'radio') return { action: 'read_radio', ...this.readRadio() };
+    this.events.push({ type: 'station_opened', station: station.id });
+    return { action: 'open_station', station: station.id };
+  }
+
+  // ── v74 라디오 블랙박스 ──────────────────────────────────────────────────
+
+  /** 아직 안 풀린 기록 가운데 지금 조건을 채운 것 (번호 순서) */
+  _getReadyBlackboxIds() {
+    const { stats, upgrades, world, player: p } = this.state;
+    const b = BALANCE.blackbox;
+    const ready = {
+      log_01_wake: this.state.elapsedSec >= b.wakeDelaySec,
+      log_02_first_deposit: stats.totalSteamPower > 0,
+      log_03_first_thaw: stats.totalThawed > 0,
+      log_04_hammer: (upgrades.unlockThermalHammer || 0) >= 1,
+      log_05_first_machine: world.restoredMachines > 0 || stats.totalPlaced > 0,
+      log_06_bridge_clue: this.getZoneProgress(1).ratio >= b.bridgeZoneRatio
+        || Math.hypot(p.x - WORLD.bridgePos.x, p.z - WORLD.bridgePos.z) <= b.bridgeRangeM,
+      log_07_ch1_cleared: world.zoneGoalsDone.includes(1),
+    };
+    return BLACKBOX_LOG_IDS.filter((id) => ready[id] && !this.state.blackboxLogs.includes(id));
+  }
+
+  _updateBlackbox() {
+    for (const id of this._getReadyBlackboxIds()) {
+      this.state.blackboxLogs.push(id);
+      this.events.push({ type: 'blackbox_unlocked', id });
+    }
+    // 단말기에서 멀어지면 다음에는 다시 단서부터 들려준다
+    const p = this.state.player;
+    if (this._radioCursor && getStationApproach(OUTPOST.radio, p.x, p.z).distM > getStationRangeM(OUTPOST.radio) * 2) this._radioCursor = 0;
+  }
+
+  /** 다음에 찾을 기록의 짧은 안내. 위치가 있으면 단말기에서 본 방향과 거리를 붙인다 */
+  getBlackboxClue() {
+    const next = getNextBlackboxLog(this.state.blackboxLogs);
+    if (!next) return { text: '이 구역의 기록을 모두 찾았다', direction: null };
+    const target = { boiler: WORLD.hearthPos, bridge: WORLD.bridgePos }[next.target] || OUTPOST[next.target];
+    if (!target) return { text: next.clue, direction: null };
+    const a = getStationApproach(target, OUTPOST.radio.x, OUTPOST.radio.z);
+    return { text: next.clue, direction: `${getCompassLabel(a.dirX, a.dirZ)} ${Math.round(a.distM)} m` };
+  }
+
+  /** 단말기 [E]: 다음 단서 -> 찾은 기록 1, 2, 3 ... -> 다시 단서 순서로 하나씩 들려준다 */
+  readRadio() {
+    const found = BLACKBOX_LOG_IDS.filter((id) => this.state.blackboxLogs.includes(id));
+    const cursor = (this._radioCursor || 0) % (found.length + 1);
+    this._radioCursor = cursor + 1;
+    const entry = cursor === 0
+      ? { kind: 'clue', ...this.getBlackboxClue() }
+      : { kind: 'log', id: found[cursor - 1] };
+    this.events.push({ type: 'radio_read', ...entry, index: cursor, foundCount: found.length, totalCount: BLACKBOX_LOGS.length });
+    return entry;
   }
 
   /** 강화소 업그레이드 구매 (원본 수식 getUpgradeCostById + getUpgradeCurrency + 선행 조건 검사) */
@@ -683,6 +791,7 @@ export class GameSimulation {
       up.maxActiveBalls || 0
     );
     if (!ball) return null;
+    ball.skipFlightCollision = false;
     this.state.stats.totalSummons += 1;
     this.events.push({ type: 'snowball_summoned', id: ball.id, source, x, y, z, radius: ball.radius });
     return ball;
@@ -695,46 +804,60 @@ export class GameSimulation {
     p.hearthSummonCooldown = 0.35;
     const px = p.x - WORLD.hearthPos.x;
     const pz = p.z - WORLD.hearthPos.z;
-    const len = Math.hypot(px, pz) || 1;
-    const nx = px / len;
-    const nz = pz / len;
-    const spd = 5.4;
-    return this._spawnCore({
-      x: WORLD.hearthPos.x + nx * 1.4,
-      y: getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z) + 1.15,
-      z: WORLD.hearthPos.z + nz * 1.4,
-      vx: nx * spd,
-      vy: 3.2,
-      vz: nz * spd,
-      heatRatio: BALANCE.hearth.spawnHeatRatio,
-      source: 'hearth',
-    });
+    const e = BALANCE.ember;
+    const { x: hx, z: hz } = WORLD.hearthPos;
+    const dist = Math.max(e.landMinM, Math.hypot(px, pz) - e.summonStandoffM);
+    // 플레이어 쪽이 구조물로 막혀 있으면 좌우로 조금씩 돌려 빈자리를 찾는다
+    const base = Math.atan2(px, pz);
+    let ang = base;
+    for (let i = 1; i <= e.clearTries && !this._isEmberSpotClear(hx + Math.sin(ang) * dist, hz + Math.cos(ang) * dist); i++) {
+      ang = base + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.3;
+    }
+    return this._launchEmber({ hx, hz, ang, dist, heightM: e.boilerLaunchHeightM, heatRatio: BALANCE.hearth.spawnHeatRatio, source: 'hearth' });
   }
 
-  /** v68: 화로에서 불똥 하나가 랜덤 방향 눈밭(2.4~5.5m)으로 포물선을 그리며 튀어나온다 */
-  _popEmber(hx, hz, emberSource) {
+  _isEmberSpotClear(x, z) {
+    return !findBlockingLandmark(x, z, BALANCE.ember.landClearanceM) && !isOnOutpostFloor(x, z);
+  }
+
+  /** 화구에서 (ang, dist) 지점까지 포물선으로 열탄을 던진다 */
+  _launchEmber({ hx, hz, ang, dist, heightM, heatRatio, source, emberSource = null }) {
     const e = BALANCE.ember;
-    const ang = Math.random() * Math.PI * 2;
-    const dist = e.landMinM + (e.landMaxM - e.landMinM) * Math.random();
     const dx = Math.sin(ang);
     const dz = Math.cos(ang);
     const bound = PLAYER.worldBound - R_MIN;
     const lx = Math.max(-bound, Math.min(bound, hx + dx * dist));
     const lz = Math.max(-bound, Math.min(bound, hz + dz * dist));
-    const sy = getGroundElevation(hx, hz) + e.launchHeightM;
+    const sy = getGroundElevation(hx, hz) + heightM;
     const landY = this.getSnowSurfaceY(lx, lz) + BALANCE.thermalCore.coreRadiusM * 0.88;
     const launch = getEmberLaunch(dist - e.launchRadiusM, sy - landY);
-    return this._spawnCore({
+    const ball = this._spawnCore({
       x: hx + dx * e.launchRadiusM,
       y: sy,
       z: hz + dz * e.launchRadiusM,
       vx: dx * launch.speed,
       vy: launch.vy,
       vz: dz * launch.speed,
-      heatRatio: e.heatRatio,
-      source: 'ember',
+      heatRatio,
+      source,
       emberSource,
     });
+    if (ball) ball.skipFlightCollision = true; // 화구에서 나오므로 나는 동안에는 화로에 부딪히지 않는다
+    return ball;
+  }
+
+  /** v68: 화로에서 불똥 하나가 랜덤 방향 눈밭(2.4~5.5m)으로 포물선을 그리며 튀어나온다 */
+  _popEmber(hx, hz, emberSource) {
+    const e = BALANCE.ember;
+    let ang = 0;
+    let dist = e.landMinM;
+    for (let i = 0; i < e.clearTries; i++) {
+      ang = Math.random() * Math.PI * 2;
+      dist = e.landMinM + (e.landMaxM - e.landMinM) * Math.random();
+      if (this._isEmberSpotClear(hx + Math.sin(ang) * dist, hz + Math.cos(ang) * dist)) break;
+    }
+    const heightM = emberSource === 'hearth' ? e.boilerLaunchHeightM : e.launchHeightM;
+    return this._launchEmber({ hx, hz, ang, dist, heightM, heatRatio: e.heatRatio, source: 'ember', emberSource });
   }
 
   /** v68: 중앙 화로와 설치된 재점화 화로의 불똥 주기. 활성 눈덩이가 한도 미만일 때만 나온다 */
@@ -937,7 +1060,7 @@ export class GameSimulation {
     return res;
   }
 
-  /** [E] 상호작용: 굴리기 해제 -> 발굴 -> 거점 배출·해동 -> 떨어진 덩어리 줍기 -> 눈덩이 잡기 -> 화로 소환 */
+  /** [E] 상호작용: 굴리기 해제 -> 발굴 -> 거점 작업대 -> 떨어진 덩어리 줍기 -> 눈덩이 잡기 -> 화로 소환 */
   performInteract() {
     const p = this.state.player;
     if (p.heldSnowballId) {
@@ -948,9 +1071,8 @@ export class GameSimulation {
     const digRes = this._tryExcavateAimedMound();
     if (digRes) return { action: 'excavate_scrap', ...digRes };
 
-    const boiler = this._getBoilerAction();
-    if (boiler === 'drain') return { action: 'drain_tank', ...this.drainTankToBoiler() };
-    if (boiler === 'thaw') return { action: 'load_furnace', ...this.loadFurnace() };
+    const station = this._findStation();
+    if (station) return this._useStation(station);
 
     const picked = this.pickUpDroppedChunk();
     if (picked) return { action: 'pick_up_chunk', chunk: picked };
@@ -1637,8 +1759,7 @@ export class GameSimulation {
         ball.position.x += ball.velocity.x * dt;
         ball.position.y += ball.velocity.y * dt;
         ball.position.z += ball.velocity.z * dt;
-        // 불똥은 화로 속에서 튀어나오므로 나는 동안에는 화로에 부딪히지 않는다
-        if (ball.emberSource === null) this._resolveBallWorldCollisions(ball, true);
+        if (!ball.skipFlightCollision) this._resolveBallWorldCollisions(ball, true);
 
         const surfY = this.getSnowSurfaceY(ball.position.x, ball.position.z);
         const floorY = surfY + ball.radius * 0.88;
@@ -1959,16 +2080,9 @@ export class GameSimulation {
       return;
     }
 
-    const boiler = this._getBoilerAction();
-    if (boiler === 'drain') {
-      const liters = this.state.resources.portableWater;
-      const steam = getBoilerConversion(liters, this.state.upgrades.boilerEfficiency || 0);
-      p.targetInfo = { kind: 'boiler', critReady: true, prompt: `[E] 보일러에 배출 (${liters.toFixed(1)} L → +${steam} ⚡)` };
-      return;
-    }
-    if (boiler === 'thaw') {
-      const tier = TIER_BY_ID.get(this.state.carriedFrozenChunks[0].tierId);
-      p.targetInfo = { kind: 'furnace', critReady: true, prompt: `[E] ${tier.name} 해동하기 (${getThawDurationSec(tier.tierIndex).toFixed(1)}초)` };
+    const station = this._findStation();
+    if (station) {
+      p.targetInfo = { kind: station.id, critReady: station.action !== 'busy', prompt: this._getStationPrompt(station) };
       return;
     }
     const dropped = this._findDroppedChunk();
@@ -2010,18 +2124,29 @@ export class GameSimulation {
 
     if (isNearHearth(p.x, p.z, BALANCE.hearth.summonRangeM)) {
       const gy = getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z);
-      const tH = raySphereHit(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz, WORLD.hearthPos.x, gy + 0.7, WORLD.hearthPos.z, 1.45, BALANCE.hearth.summonRangeM);
+      const tH = raySphereHit(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz, WORLD.hearthPos.x, gy + 1.0, WORLD.hearthPos.z, 1.6, BALANCE.hearth.summonRangeM);
       if (tH < Infinity) {
-        p.targetInfo = { kind: 'hearth', critReady: true, prompt: '[E] 화로에서 불똥 꺼내기' };
+        p.targetInfo = { kind: 'hearth', critReady: true, prompt: '[E] 보일러에서 불똥 꺼내기' };
         return;
       }
     }
 
     if (this.snowballPool.getActiveCount() === 0 && this.contraptions.items.length === 0) {
-      p.targetInfo = { kind: 'hint', critReady: false, prompt: '화로에서 튄 불똥 눈덩이를 [E/좌홀드]로 굴리기 · [V] 잔해 탐지' };
+      p.targetInfo = { kind: 'hint', critReady: false, prompt: '보일러에서 튄 불똥 눈덩이를 [E/좌홀드]로 굴리기 · [V] 잔해 탐지' };
       return;
     }
     p.targetInfo = null;
+  }
+
+  _getStationPrompt({ id, action }) {
+    if (action === 'drain') return `[E] 융해수 배출 (현재 ${this.state.resources.portableWater.toFixed(1)} L)`;
+    if (action === 'busy') return `해동 진행 중 (남은 시간 ${this.state.furnaceState.remainingSec.toFixed(1)}초)`;
+    if (action === 'thaw') {
+      const tier = TIER_BY_ID.get(this.state.carriedFrozenChunks[0].tierId);
+      return `[E] ${tier.name} 해동하기 (${this.getThawSeconds(tier.tierIndex).toFixed(1)}초)`;
+    }
+    const count = id === 'radio' ? ` (기록 ${this.state.blackboxLogs.length}/${BLACKBOX_LOGS.length})` : '';
+    return PASSIVE_STATIONS[id] + count;
   }
 
   update(dt, inputOverride = null) {
@@ -2054,6 +2179,7 @@ export class GameSimulation {
     if (this.buildMode.active) this.buildMode.updatePreview(this);
     this._syncSnowStats();
     this._checkMilestones();
+    this._updateBlackbox();
     this._updateTargetPrompt();
   }
 
@@ -2117,7 +2243,7 @@ export class GameSimulation {
       }
       const savedFurnace = parsed.state.furnaceState;
       const furnaceChunk = savedFurnace?.status === 'THAWING' ? readSavedChunk(savedFurnace.chunk) : null;
-      const furnaceTotal = furnaceChunk ? getThawDurationSec(furnaceChunk.tierIndex) : 0;
+      const furnaceTotal = furnaceChunk ? Math.min(getThawDurationSec(furnaceChunk.tierIndex), toAmount(savedFurnace.totalSec) || Infinity) : 0;
       const savedPlayer = { ...fresh.player };
       for (const k of Object.keys(savedPlayer)) savedPlayer[k] = parsed.state.player?.[k] ?? savedPlayer[k];
 
@@ -2131,6 +2257,9 @@ export class GameSimulation {
         furnaceState: furnaceChunk
           ? { status: 'THAWING', chunk: furnaceChunk, remainingSec: Math.min(furnaceTotal, toAmount(savedFurnace.remainingSec)), totalSec: furnaceTotal }
           : createIdleFurnace(),
+        blackboxLogs: Array.isArray(parsed.state.blackboxLogs)
+          ? [...new Set(parsed.state.blackboxLogs)].filter((id) => getBlackboxLog(id))
+          : [],
         world: {
           ...fresh.world,
           ...(parsed.state.world || {}),
@@ -2154,6 +2283,12 @@ export class GameSimulation {
           seen[item.type] = (seen[item.type] || 0) + 1;
         }
       }
+      // v74: 새 거점 자리에 놓여 있던 옛 장치는 치우고 값을 돌려준다
+      for (const item of this.contraptions.items.slice()) {
+        if (!isOnOutpostFloor(item.x, item.z) && !findBlockingLandmark(item.x, item.z, 0.1)) continue;
+        this.state.resources.steamPower += item.paidCost;
+        this.contraptions.items.splice(this.contraptions.items.indexOf(item), 1);
+      }
       this.treasures.deserialize(parsed.treasures || []);
       this.scrapMounds.reset();
       if (Array.isArray(parsed.excavatedMoundIds)) {
@@ -2168,6 +2303,9 @@ export class GameSimulation {
       this._resetTankNotice();
       this.state.stats.excavatedMounds = this.scrapMounds.getExcavatedCount();
       this._syncSnowStats();
+      this._radioCursor = 0;
+      // 블랙박스가 없던 세이브: 이미 지나온 일의 기록은 자막 없이 채워 둔다
+      if (!Array.isArray(parsed.state.blackboxLogs)) this.state.blackboxLogs = this._getReadyBlackboxIds();
       return true;
     } catch {
       return false;
@@ -2184,6 +2322,7 @@ export class GameSimulation {
     this._resetEmbers();
     this._resetTankNotice();
     this.shatterFragments.length = 0;
+    this._radioCursor = 0;
     this.contraptions.clear();
     this.treasures.reset();
     this.scrapMounds.reset();
@@ -2202,7 +2341,6 @@ export class GameSimulation {
 export async function bootGame(canvas) {
   const [
     THREE,
-    { GLTFLoader },
     { createSteampunkRenderer },
     { SnowChunkStreamer, createSteampunkSnowMaterial },
     { ValleyEnvironmentView },
@@ -2211,19 +2349,22 @@ export async function bootGame(canvas) {
     { TopHud },
     { UpgradeShopUI },
     { GameMenuUI },
+    { RadioLogUI },
+    { OutpostView },
     { sfx },
   ] = await Promise.all([
     import('three'),
-    import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=73'),
-    import('./snowChunks.js?v=73'),
-    import('./entities/environment.js?v=73'),
-    import('./entities/viewmodel.js?v=73'),
-    import('./entities/thawFoliage.js?v=73'),
-    import('./ui/topHud.js?v=73'),
-    import('./ui/upgradeShop.js?v=73'),
-    import('./ui/menu.js?v=73'),
-    import('./audio/sfx.js?v=73'),
+    import('./core/renderer.js?v=74'),
+    import('./snowChunks.js?v=74'),
+    import('./entities/environment.js?v=74'),
+    import('./entities/viewmodel.js?v=74'),
+    import('./entities/thawFoliage.js?v=74'),
+    import('./ui/topHud.js?v=74'),
+    import('./ui/upgradeShop.js?v=74'),
+    import('./ui/menu.js?v=74'),
+    import('./ui/radioLog.js?v=74'),
+    import('./entities/baseStations.js?v=74'),
+    import('./audio/sfx.js?v=74'),
   ]);
 
   const sim = new GameSimulation();
@@ -2237,15 +2378,21 @@ export async function bootGame(canvas) {
   const snowMaterial = createSteampunkSnowMaterial(THREE);
   const snowChunks = new SnowChunkStreamer(scene, sim.snowGrid, snowMaterial);
 
-  // c2b325c 복원 배경(다수종 숲 + 6대 설산 랜드마크 + Top-Snow 바위 + 눈가루) 및 초기 중앙 화로(GLB + GLSL 화염)
+  // c2b325c 복원 배경(다수종 숲 + 6대 설산 랜드마크 + Top-Snow 바위 + 눈가루) 및 거점 지열 보일러
   const valleyEnv = new ValleyEnvironmentView(THREE, scene);
-  const hearthView = new HearthView(THREE, scene, GLTFLoader);
+  const hearthView = new HearthView(THREE, scene);
   const snowballView = new SnowballView(THREE, scene, sim);
   Object.assign(snowMaterial.userData.scorch, snowballView.scorchUniforms); // 첫 렌더(셰이더 컴파일) 전에 연결
   const contraptionView = new ContraptionView(THREE, scene, sim.contraptions);
   const treasureView = new BuriedTreasureView(THREE, scene, sim);
   const scrapView = new ScrapMoundView(THREE, scene, sim);
   const droppedChunkView = new DroppedChunkView(scene, sim, scrapView.createChunkMesh);
+  const outpostView = new OutpostView(THREE, scene, sim, scrapView.createChunkMesh);
+  const spawnSteam = (x, y, z, r) => snowballView.spawnSteamBillboard(x, y, z, r);
+  const radioLog = new RadioLogUI((sec) => {
+    sfx.playRadioStatic();
+    outpostView.blinkRadio(sec);
+  });
   const foliageView = new ThawFoliageView(THREE, scene, sim);
   const buildModeView = new BuildModeView(THREE, scene, sim);
   const hammerView = new ThermalHammerView(THREE, camera);
@@ -2549,16 +2696,17 @@ export async function bootGame(canvas) {
     } else if (ev.type === 'boiler_drained') {
       sfx.playBoilerVent(ev.liters);
       menu.completeOnboarding('drain');
-      for (let i = 0; i < 7; i++) {
-        const a = (i / 7) * Math.PI * 2;
-        snowballView.spawnSteamBillboard(ev.x + Math.cos(a) * 0.8, ev.y + (i % 3) * 0.35, ev.z + Math.sin(a) * 0.8, 0.9);
+      hearthView.vent();
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        spawnSteam(OUTPOST.hopper.x + Math.cos(a) * 0.4, ev.y + 0.1, OUTPOST.hopper.z + Math.sin(a) * 0.4, 0.6);
       }
       const n = scaledCount(22);
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2;
         const spd = 0.6 + Math.random() * 1.8;
         spawnParticle({
-          x: ev.x + Math.cos(a) * 0.6, y: ev.y, z: ev.z + Math.sin(a) * 0.6,
+          x: OUTPOST.hopper.x + Math.cos(a) * 0.3, y: ev.y, z: OUTPOST.hopper.z + Math.sin(a) * 0.3,
           vx: Math.cos(a) * spd, vy: 2.6 + Math.random() * 2.6, vz: Math.sin(a) * spd,
           gravity: 0.6, scale: 0.6 + Math.random() * 0.5, maxLife: 0.8,
           color: i % 4 === 0 ? PALETTE.goldEmber : 0xeaf9ff,
@@ -2566,12 +2714,27 @@ export async function bootGame(canvas) {
       }
     } else if (ev.type === 'furnace_loaded') {
       sfx.playFurnaceLoad();
-      menu.completeOnboarding('drain');
       snowballView.spawnSteamBillboard(ev.x, ev.y + 0.2, ev.z, 0.8);
+    } else if (ev.type === 'furnace_busy') {
+      sfx.playFurnaceBusy();
     } else if (ev.type === 'furnace_done') {
-      sfx.playScrapFound(ev.tierIndex || 0);
+      if (Math.hypot(ev.x - sim.state.player.x, ev.z - sim.state.player.z) < BALANCE.frozenChunk.bellRangeM) sfx.playThawBell();
+      outpostView.deliver(ev.tierId);
       spawnWorldFloat(ev.x, ev.y + 0.5, ev.z, `+${formatAmount(ev.scrap)} ⚙️`, 'is-treasure');
-      snowballView.spawnBlastRing(ev.x, ev.y - 0.9, ev.z, 1.8, true);
+      const n = scaledCount(24);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 0.8 + Math.random() * 2.2;
+        spawnParticle({
+          x: ev.x, y: ev.y + 0.1, z: ev.z,
+          vx: Math.cos(a) * spd, vy: 2.2 + Math.random() * 2.6, vz: Math.sin(a) * spd,
+          gravity: -7.5, scale: 0.2 + Math.random() * 0.22, maxLife: 0.6,
+          color: i % 3 === 0 ? PALETTE.fireCore : PALETTE.goldEmber,
+        });
+      }
+    } else if (ev.type === 'station_opened') {
+      upgradeShop.open(ev.station === 'workshop' ? 'contraption' : 'hammer');
+      menu.completeOnboarding('shop');
     } else if (ev.type === 'chunk_picked') {
       sfx.playChunkPickup();
       spawnWorldFloat(ev.x, ev.y + 0.4, ev.z, `🧊 ${ev.tierName}`);
@@ -2892,6 +3055,7 @@ export async function bootGame(canvas) {
       hud.syncImmediate(sim);
     }
     hud.handleEvent(ev);
+    radioLog.handleEvent(ev);
   }
 
   let hitstopSec = 0;
@@ -2909,7 +3073,9 @@ export async function bootGame(canvas) {
 
     snowChunks.update(p.x, p.z);
     valleyEnv.update(Math.max(0, worldDt), sim.state.elapsedSec, p.x, p.y, p.z);
-    hearthView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
+    hearthView.update(Math.max(0, worldDt), sim.state.elapsedSec, sim.state.resources.steamPower, spawnParticle, spawnSteam);
+    outpostView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle, spawnSteam);
+    if (!upgradeShop.isOpen) radioLog.update(Math.max(0, worldDt));
     snowballView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
     contraptionView.update(Math.max(0, worldDt), sim.state.elapsedSec, sim.state.upgrades);
     treasureView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);

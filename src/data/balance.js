@@ -26,8 +26,45 @@ export const BALANCE = Object.freeze({
     clearZones: {
       bridge: { x: 0.0, z: -26.5, halfW: 2.2, halfL: 2.6, blendMarginM: 1.6, maxDepthM: 0.06 },
       mine: { x: -30.5, z: -36.5, radiusM: 3.6, blendMarginM: 1.8, maxDepthM: 0.08 },
+      outpost: { blendMarginM: 1.5, maxDepthM: 0.05 }, // v74: 거점 바닥(outpost.layout.floors)은 지붕·제설 덕에 눈이 거의 없다
     },
   },
+
+  // v74: 제1 지열 대피소 & 정비 격납고. 시각(baseStations.js)과 충돌(worldColliders.js)이 같은 배치를 쓴다
+  // 모든 구조물은 +Z(스폰 쪽)를 바라보고, 벙커 해치만 -Z(보일러 쪽)를 바라본다. w=좌우, d=앞뒤 (m)
+  outpost: {
+    interactReachM: 2.2,       // 작업대 가장자리에서 손이 닿는 거리
+    aimDotMin: 0.5,            // 이보다 옆을 보고 있으면 그 작업대는 고르지 않는다
+    aimDistancePenalty: 0.06,  // 비슷하게 바라볼 때는 가까운 쪽
+    rackNoticeRangeM: 3.5,     // 자재 랙 요약 표시 거리
+    layout: {
+      spawn: { x: 0, z: 8.0 },
+      hatch: { x: 0, z: 11.6, w: 4.2, d: 3.0 },
+      hopper: { x: 0, z: 1.65, w: 1.1, d: 0.9 },
+      pipe: { x: 1.8, z: -0.6, w: 1.0, d: 0.3 },
+      furnace: { x: 3.2, z: -0.6, w: 1.9, d: 1.5 },
+      rack: { x: 5.9, z: -0.8, w: 2.4, d: 0.9 },
+      hangar: { x: 0, z: -10.6, w: 14.8, d: 6.0, wallThickM: 0.4, postM: 0.55 },
+      survivor: { x: -4.7, z: -12.3, w: 2.6, d: 1.0 },
+      workshop: { x: 4.7, z: -12.3, w: 2.6, d: 1.0 },
+      pad: { x: 4.1, z: -9.6, w: 3.2, d: 3.2 },
+      crane: { x: 6.7, z: -9.6, w: 0.5, d: 0.5 },
+      radio: { x: -6.5, z: -8.3, w: 0.9, d: 0.7 },
+      floors: [
+        { x: 0, z: -10.6, w: 14.8, d: 6.4 },
+        { x: 4.6, z: -0.3, w: 5.4, d: 2.6 },
+        { x: 0, z: 9.0, w: 4.4, d: 4.0 },
+      ],
+    },
+  },
+
+  // v74: 보일러 압력계·자재 랙 표시·블랙박스 기록
+  boilerGauge: { refSteam: 220, drainKick: 0.35, settlePerSec: 1.1 },
+  rackDisplay: {
+    scrap: { unit: 8, exponent: 0.7, cap: 16 },
+    part: { unit: 1, exponent: 0.7, cap: 6 },
+  },
+  blackbox: { wakeDelaySec: 3, showSec: 6, bridgeZoneRatio: 0.4, bridgeRangeM: 9 },
 
   // v57: 시각 적설 높이 단일 원본 상수 (논리적 눈 두께 1.0/2.2/4.5m는 해빙 내구도에만 사용하고 3D 시각 높이는 완만 포화)
   snowVisual: {
@@ -198,7 +235,7 @@ export const BALANCE = Object.freeze({
 
   // 중앙 화로(Hearth) 기준점
   hearth: {
-    colliderRadiusM: 1.05,
+    colliderRadiusM: 1.35,     // v74: 지열 보일러 몸통
     summonRangeM: 4.2,
     warmRadiusM: 4.0,
     warmHeatPerSec: 28.0,
@@ -300,7 +337,11 @@ export const BALANCE = Object.freeze({
     landMaxM: 5.5,
     arcHeightM: 1.1,
     launchRadiusM: 0.3,
-    launchHeightM: 0.95,
+    launchHeightM: 0.95,        // 설치한 재점화 화로
+    boilerLaunchHeightM: 2.05,  // v74: 거점 보일러 꼭대기 화구
+    landClearanceM: 0.6,        // 착지점과 구조물 사이 여유
+    summonStandoffM: 0.9,       // [E]로 꺼낸 불똥이 플레이어 앞에 남기는 거리
+    clearTries: 12,             // 구조물에 막히지 않는 방향을 찾는 횟수
     heatRatio: 0.25,
     maxWaitingPerSource: 4,     // 화로 하나 곁에 쌓이는 안 건드린 눈덩이 수
     maxWaitingShare: 0.25,      // 전체 한도 중 불똥이 차지할 수 있는 몫 (사출기·분열 몫을 남긴다)
@@ -666,7 +707,7 @@ export const BALANCE = Object.freeze({
     burstPopupMinL: 1,
   },
 
-  // v73: 거점 보일러 (현 단계에서는 중앙 화로가 투입구를 겸한다)
+  // v73: 거점 보일러 (중앙 지열 보일러, 앞쪽 융해수 투입구)
   boiler: {
     rangeM: 4.5,
     baseConversionRate: 1.0,
@@ -680,8 +721,14 @@ export const BALANCE = Object.freeze({
     baseCarryLimit: 1,
     pickupRangeM: 2.4,
     dropForwardM: 0.9,
-    thawBaseSec: 6.0,
-    thawTierGrowth: 1.22,
+    thawBaseSec: 8.0,           // v74: 가장 낮은 종류 8초, 가장 높은 종류 약 15초
+    thawTierGrowth: 1.134,
+    thawSpeedPerLevel: 0.15,    // 해동로 강화 1레벨당 속도
+    thawSpeedPerDegree: 0.01,   // 계곡이 1°C 따뜻해질 때마다 속도
+    iceScaleMin: 0.5,           // 다 녹기 직전 얼음 껍질 크기 비율
+    iceOpacity: 0.62,
+    bellRangeM: 45,             // 해동 완료 종소리가 들리는 거리
+    deliverSec: 0.9,            // 완성품이 자재 랙으로 날아가는 시간
     partsPerChunk: 1,
     partsPerToolLevel: 0.2,
     doneNoticeSec: 3.2,
@@ -910,6 +957,12 @@ export function getInitialSnowDepthAt(x, z, hearthX = 0, hearthZ = 0) {
     if (mDist < mn.radiusM + mn.blendMarginM) {
       const mMask = _smoothstep(mn.radiusM * 0.72, mn.radiusM + mn.blendMarginM, mDist);
       depth = mn.maxDepthM + (depth - mn.maxDepthM) * mMask;
+    }
+
+    const op = cz.outpost;
+    for (const f of BALANCE.outpost.layout.floors) {
+      const fDist = Math.hypot(Math.max(0, Math.abs(x - f.x) - f.w * 0.5), Math.max(0, Math.abs(z - f.z) - f.d * 0.5));
+      if (fDist < op.blendMarginM) depth = op.maxDepthM + (depth - op.maxDepthM) * _smoothstep(0, op.blendMarginM, fDist);
     }
   }
 
@@ -1896,10 +1949,59 @@ export function getHandCarryLimit(carryLevel = 0) {
   return BALANCE.frozenChunk.baseCarryLimit + Math.max(0, carryLevel);
 }
 
-/** 해동 시간 (초): thawBaseSec * thawTierGrowth ^ tierIndex */
-export function getThawDurationSec(tierIndex = 0) {
+/** 해동 시간 (초): thawBaseSec * thawTierGrowth ^ tierIndex / (1 + 0.15 * 해동로 강화) / 온도 보너스 */
+export function getThawDurationSec(chunkTier = 0, furnaceSpeedLv = 0, temperatureBonus = 1) {
   const c = BALANCE.frozenChunk;
-  return c.thawBaseSec * Math.pow(c.thawTierGrowth, Math.max(0, tierIndex));
+  const base = c.thawBaseSec * Math.pow(c.thawTierGrowth, Math.max(0, chunkTier));
+  return base / (1 + c.thawSpeedPerLevel * Math.max(0, furnaceSpeedLv)) / Math.max(1, temperatureBonus);
+}
+
+/** 계곡이 따뜻할수록 해동이 빨라진다: 1 + 0.01 * (기온 - 시작 기온) */
+export function getThawTemperatureBonus(valleyTempC = BALANCE.temperature.baseC) {
+  return 1 + BALANCE.frozenChunk.thawSpeedPerDegree * Math.max(0, valleyTempC - BALANCE.temperature.baseC);
+}
+
+/** 해동 중 얼음 껍질: 남은 비율(1 -> 0)에 따른 크기와 불투명도 */
+export function getIceShellState(remainingRatio) {
+  const c = BALANCE.frozenChunk;
+  const r = Math.min(1, Math.max(0, remainingRatio));
+  return { scale: c.iceScaleMin + (1 - c.iceScaleMin) * Math.sqrt(r), opacity: c.iceOpacity * r };
+}
+
+/** 거점 작업대 상호작용 거리: 손이 닿는 거리 + 작업대 반폭 */
+export function getStationRangeM(station) {
+  return BALANCE.outpost.interactReachM + Math.max(station.w, station.d) * 0.5;
+}
+
+/** 작업대 중심까지의 거리와 방향 (바닥 평면) */
+export function getStationApproach(station, x, z) {
+  const dx = station.x - x;
+  const dz = station.z - z;
+  const distM = Math.hypot(dx, dz) || 1e-4;
+  return { distM, dirX: dx / distM, dirZ: dz / distM };
+}
+
+/** 여러 작업대가 겹칠 때의 우선순위 점수. 범위 밖이거나 딴 곳을 보면 -Infinity */
+export function getStationAimScore(distM, rangeM, aimDot) {
+  const o = BALANCE.outpost;
+  return distM > rangeM || aimDot < o.aimDotMin ? -Infinity : aimDot - o.aimDistancePenalty * distM;
+}
+
+/** 보일러 압력계 바늘 (0~1): 저장 동력이 늘수록 차오르되 끝에 닿지 않는다 */
+export function getBoilerGaugeRatio(steamPower = 0) {
+  return 1 - Math.exp(-Math.max(0, steamPower) / BALANCE.boilerGauge.refSteam);
+}
+
+function getRackStackCount(amount, def) {
+  return amount > 0 ? Math.min(def.cap, Math.ceil(Math.pow(amount / def.unit, def.exponent) - 1e-9)) : 0;
+}
+
+/** 자재 랙에 보이는 3D 묶음 수 (종류마다 상한이 있다) */
+export function getRackDisplayCounts(resources) {
+  const d = BALANCE.rackDisplay;
+  const counts = { scrap: getRackStackCount(Math.floor(resources.scrap), d.scrap) };
+  for (const p of PART_DEFS) counts[p.id] = getRackStackCount(resources.parts[p.id] || 0, d.part);
+  return counts;
 }
 
 /** 덩어리 하나에서 나오는 기계 부품 수: 1 + floor(0.2 * 발굴 도구 레벨) */

@@ -13,9 +13,9 @@ import {
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
   getZoneAtPosition,
-} from '../data/balance.js?v=73';
-import { WORLD, getGroundElevation } from '../config.js?v=73';
-import { findBlockingLandmark } from '../data/worldColliders.js?v=73';
+} from '../data/balance.js?v=74';
+import { WORLD, getGroundElevation } from '../config.js?v=74';
+import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=74';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -41,7 +41,7 @@ function generateScrapLayout() {
 
   const isValidSpot = (x, z) => {
     if (Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) < 9.2) return false;
-    if (findBlockingLandmark(x, z, 2.2)) return false;
+    if (findBlockingLandmark(x, z, 2.2) || isOnOutpostFloor(x, z, 1.5)) return false;
     for (let i = 0; i < list.length; i++) {
       if (Math.hypot(x - list[i].x, z - list[i].z) < minSpacing) return false;
     }
@@ -389,10 +389,11 @@ function buildFrozenChunkMesh(THREE, tierId, mats) {
   // 부품을 감싼 반투명 얼음 + 군데군데 엉겨 붙은 서리
   const size = ICE_SIZE[tierIndex];
   const shell = addPart(THREE, g, new THREE.IcosahedronGeometry(size, 0), ice, [0, 0.26, 0], [0.3, 0.5, 0.1]);
+  shell.name = 'ice';
   shell.scale.set(1.18, 0.98, 1.05);
   for (let i = 0; i < 3; i++) {
     const a = i * 2.1 + tierIndex;
-    addPart(THREE, g, new THREE.OctahedronGeometry(size * 0.42, 0), frost, [Math.cos(a) * size * 0.85, 0.08 + i * 0.06, Math.sin(a) * size * 0.8], [a, i, 0.4]);
+    addPart(THREE, g, new THREE.OctahedronGeometry(size * 0.42, 0), frost, [Math.cos(a) * size * 0.85, 0.08 + i * 0.06, Math.sin(a) * size * 0.8], [a, i, 0.4]).name = 'frost';
   }
   return g;
 }
@@ -401,7 +402,7 @@ function buildFrozenChunkMesh(THREE, tierId, mats) {
 export function createFrozenChunkFactory(THREE) {
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const mats = {
-    rust: std({ color: 0x7a3f22, roughness: 0.86, metalness: 0.45 }),
+    rust: std({ name: 'rust', color: 0x7a3f22, roughness: 0.86, metalness: 0.45 }),
     copper: std({ color: 0xb8683a, roughness: 0.42, metalness: 0.78 }),
     brass: std({ color: 0xc2923f, roughness: 0.38, metalness: 0.8 }),
     iron: std({ color: 0x3c4148, roughness: 0.62, metalness: 0.7 }),
