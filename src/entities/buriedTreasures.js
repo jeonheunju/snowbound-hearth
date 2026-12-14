@@ -1,10 +1,9 @@
 ﻿/**
- * SNOWBOUND HEARTH — Phase 3 Buried Treasures (18 Total) & Autonomous Thermal Roll-Bot (3 Units)
+ * SNOWBOUND HEARTH — Phase 3 Buried Treasures (8 Total) & Autonomous Thermal Roll-Bot (3 Units)
  *
  * - 눈 표면 위로 15~25%만 삐져나와 은은히 반짝이며, 주변 반경 눈이 70% 이상 해빙되면 봉인 해제:
- *   1) 얼어붙은 고대 열기 코어 (10개, Zone 1~3): 대량 증기 결정 + 영구 해빙 배율 +8% 누적
- *   2) 얼어붙은 지열 간헐천 (5개, Zone 1~3): 주기적 증기 분출 + 지나가는 눈덩이 heat 즉시 100% 재충전
- *   3) 얼어붙은 미니 열기 오토마톤 Thermal Roll-Bot (3대, Zone 1·2·3 각 1대):
+ *   1) 얼어붙은 지열 간헐천 (5개, Zone 1~3): 주기적 증기 분출 + 지나가는 눈덩이 heat 즉시 100% 재충전
+ *   2) 얼어붙은 미니 열기 오토마톤 Thermal Roll-Bot (3대, Zone 1·2·3 각 1대):
  *      구버전 비버 자산 없이 새로 제작한 1륜 바퀴형 증기 오토마톤.
  *      해동 시 점프·경적 후 식거나 멈춘 눈덩이를 찾아 재점화 화로/분열 게이트/플레이어 쪽으로 자율 굴림 보조.
  */
@@ -14,12 +13,12 @@ import {
   getZoneAtPosition,
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
-} from '../data/balance.js?v=72';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=72';
-import { SNOWBALL_STATES } from './snowball.js?v=72';
-import { getSteampunkMaterials, buildPressureGauge } from '../art/steampunkMaterials.js?v=72';
+} from '../data/balance.js?v=73';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=73';
+import { SNOWBALL_STATES } from './snowball.js?v=73';
+import { getSteampunkMaterials, buildPressureGauge } from '../art/steampunkMaterials.js?v=73';
 
-/** 결정론적 8개 지열/오토마톤 좌표 (지열 간헐천 5 + Thermal Roll-Bot 3 = 8; 고대 코어는 fossilMounds.js 화석 지층으로 대체) */
+/** 결정론적 8개 지열/오토마톤 좌표 (지열 간헐천 5 + Thermal Roll-Bot 3 = 8; 고대 코어는 폐기) */
 export const TREASURE_LAYOUT = Object.freeze([
   // 1) 얼어붙은 지열 간헐천 (5개: Zone 1 x1, Zone 2 x2, Zone 3 x2)
   { id: 'geyser_z1_1', type: 'geothermal_geyser', x: -18, z: -22 },

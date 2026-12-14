@@ -3,7 +3,7 @@
  *
  * - 단축키: [1~4] 장치 선택, [Q/E] 15도 단위 회전, [좌클릭] 배치, [우클릭/ESC] 취소, 조준 대상 [X] 철거
  * - 프리뷰: 설치 가능(초록 반투명) / 불가(빨강 반투명) 홀로그램 + 바닥 발사·진행 방향 화살표 가이드
- * - 철거 시 건설 비용(증기 결정) 100% 환급
+ * - 철거 시 건설 비용(증기 동력) 100% 환급
  */
 
 import {
@@ -14,9 +14,9 @@ import {
   getSplitGateCount,
   getSplitGateFanAnglesRad,
   isContraptionUnlocked,
-} from '../data/balance.js?v=72';
-import { PLAYER, getGroundElevation } from '../config.js?v=72';
-import { buildContraptionModel, getCollectorRingScale } from '../entities/contraptions.js?v=72';
+} from '../data/balance.js?v=73';
+import { PLAYER, getGroundElevation } from '../config.js?v=73';
+import { buildContraptionModel, getCollectorRingScale } from '../entities/contraptions.js?v=73';
 
 const STEP_RAD = (BALANCE.contraptions.rotateStepDeg * Math.PI) / 180; // 15도
 
@@ -141,7 +141,7 @@ export class BuildModeController {
       this.selectedType,
       px,
       pz,
-      sim.state.resources.cash,
+      sim.state.resources.steamPower,
       sim.state.upgrades
     );
 
@@ -170,7 +170,7 @@ export class BuildModeController {
     }
 
     const paidCost = pv.cost;
-    sim.state.resources.cash = Math.max(0, sim.state.resources.cash - paidCost);
+    sim.state.resources.steamPower = Math.max(0, sim.state.resources.steamPower - paidCost);
     const item = sim.contraptions.place(this.selectedType, pv.x, pv.z, pv.yaw, paidCost, { y: pv.y, sim });
     sim.state.stats.totalPlaced = (sim.state.stats.totalPlaced || 0) + 1;
     sim.events.push({
@@ -185,7 +185,7 @@ export class BuildModeController {
     return { placed: true, item, cost: paidCost };
   }
 
-  /** [X] 조준 중인 장치 철거 및 건설 비용(증기 결정) 100% 환급 */
+  /** [X] 조준 중인 장치 철거 및 건설 비용(증기 동력) 100% 환급 */
   tryDemolish(sim) {
     const p = sim.state.player;
     const { dx, dy, dz } = sim.getLookDirection();
@@ -195,7 +195,7 @@ export class BuildModeController {
     const res = sim.contraptions.remove(target.item.id);
     if (!res) return { demolished: false };
 
-    sim.state.resources.cash += res.refund;
+    sim.state.resources.steamPower += res.refund;
     sim.events.push({
       type: 'contraption_demolished',
       item: res.item,

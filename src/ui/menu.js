@@ -1,7 +1,7 @@
 /**
  * SNOWBOUND HEARTH — Phase 4 Clean Onboarding Hints & ESC Settings / Save Menu (src/ui/menu.js)
  *
- * - 좌측 하단 최소 아이콘+단축키 힌트 6종: 각 동작을 1회 수행하면 자연스럽게 접힘(장문 튜토리얼 0%)
+ * - 좌측 하단 최소 아이콘+단축키 힌트: 각 동작을 1회 수행하면 자연스럽게 접힘(장문 튜토리얼 0%)
  * - ESC 설정 메뉴: 마우스 감도, 마스터/효과음 볼륨, 파티클 품질(하/중/상), 30초 자동 저장 및 수동 초기화
  */
 
@@ -11,7 +11,8 @@ const ONBOARDING_KEY = 'snowbound_hearth_onboarding_v1';
 export const ONBOARDING_STEPS = Object.freeze([
   { id: 'roll', key: 'LMB 홀드', label: '화로 불똥 굴리기' },
   { id: 'strike', key: 'LMB 연타', label: '최대 크기 깨기' },
-  { id: 'dig', key: '흙무덤', label: '삽질' },
+  { id: 'drain', key: 'E', label: '화로에 탱크 비우기' },
+  { id: 'dig', key: '흙무덤', label: '부품 캐기' },
   { id: 'shop', key: 'Tab', label: '망치 해금' },
 ]);
 

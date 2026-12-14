@@ -5,11 +5,11 @@
  * 1) 맨손 모드 (unlockThermalHammer === 0): 방한 장갑 양손, 굴리기/맨손 밀기 포즈
  * 2) 최대치 공 파쇄용 왼손 잽/오른손 스트레이트 (공통)
  * 3) 열기 망치 모드 (unlockThermalHammer >= 1): 스팀펑크 열기 망치 + 스윙 궤적(Trail)
- * 4) 자동 발굴 도구 전환: EXPOSED 화석 흙무덤 타격 시 Lv0 삽 -> Lv1~2 곡괭이 -> Lv3~5 회전 증기 드릴 자동 장착 후 1.1초 뒤 복귀
+ * 4) 자동 발굴 도구 전환: EXPOSED 동결 고철 더미 타격 시 Lv0 삽 -> Lv1~2 곡괭이 -> Lv3~5 회전 증기 드릴 자동 장착 후 1.1초 뒤 복귀
  */
 
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=72';
-import { BALANCE, clampEmissiveIntensity, getRollCycleRate, getRollHandSpread, getRollContact, getRollStroke, getRollStrokeScale, getSmallBallClearance, getStrainTremor } from '../data/balance.js?v=72';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=73';
+import { BALANCE, clampEmissiveIntensity, getRollCycleRate, getRollHandSpread, getRollContact, getRollStroke, getRollStrokeScale, getSmallBallClearance, getStrainTremor } from '../data/balance.js?v=73';
 
 const TRAIL_SEGMENTS = 14;
 const LONG_SLEEVE = 0.8; // 팔을 뻗어도 소매 끝 단면이 보이지 않는 길이

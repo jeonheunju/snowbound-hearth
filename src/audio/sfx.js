@@ -10,7 +10,7 @@
  * - 업그레이드/보물 해동/마일스톤 따뜻한 화음 팡파르
  */
 
-import { BALANCE, getRollSoundMix } from '../data/balance.js?v=72';
+import { BALANCE, getRollSoundMix } from '../data/balance.js?v=73';
 
 const PENTATONIC_HZ = [
   523.25, // C5
@@ -46,7 +46,7 @@ export class ProceduralSfxEngine {
     this._rollSquashGain = null;
     this._rollSquashFilter = null;
     this._lastTickAt = 0;
-    this._lastCashChimeAt = 0;
+    this._lastWaterGainAt = 0;
     this._lastFragLandAt = 0;
   }
 
@@ -474,7 +474,7 @@ export class ProceduralSfxEngine {
     }
   }
 
-  playFossilFound(tierIndex = 0) {
+  playScrapFound(tierIndex = 0) {
     this.init();
     const scale = [523.25, 659.25, 783.99, 987.77, 1174.66];
     const count = Math.min(5, Math.max(3, 3 + Math.floor(tierIndex / 2)));
@@ -494,22 +494,45 @@ export class ProceduralSfxEngine {
     }
   }
 
-  playCashChime(amount = 0) {
-    if (amount < 100) return;
+  /** v73: 큰 물이 한 번에 담길 때의 또로롱 소리 */
+  playWaterGain(liters = 0) {
+    if (liters < 8) return;
     this.init();
     const nowMs = performance.now();
-    if (nowMs - this._lastCashChimeAt < 350) return;
-    this._lastCashChimeAt = nowMs;
-    this._tone('sine', 1318.51, 1567.98, 0.12, 0.18);
-    this._tone('sine', 1975.53, 2093.0, 0.16, 0.14, 0.055);
+    if (nowMs - this._lastWaterGainAt < 350) return;
+    this._lastWaterGainAt = nowMs;
+    this._tone('sine', 620, 980, 0.1, 0.16);
+    this._tone('sine', 880, 1320, 0.12, 0.12, 0.06);
   }
 
-  playFossilDig(excavated = false) {
-    this.playDigHit(0, excavated);
+  /** v73: 탱크가 가득 찼다는 밸브 경고 */
+  playTankFull() {
+    this.init();
+    this._noise(0.3, 0.16, 5200, 2600, 1.6);
+    this._tone('triangle', 540, 520, 0.12, 0.14);
+    this._tone('triangle', 540, 520, 0.12, 0.14, 0.18);
   }
 
-  playRadarPing(count = 0) {
-    this.playSonarPing(count);
+  /** v73: 치이익 — 보일러로 물이 쏟아져 들어가며 증기가 터진다 */
+  playBoilerVent(liters = 0) {
+    this.init();
+    const amt = Math.min(1, liters / 60);
+    this._noise(0.75 + amt * 0.35, 0.22 + amt * 0.08, 6200, 1400, 1.1);
+    this._tone('sine', 96, 62, 0.4, 0.24);
+    this._tone('sine', 1046.5, 1174.66, 0.14, 0.14, 0.16);
+    this._tone('sine', 1567.98, 1760, 0.2, 0.12, 0.26);
+  }
+
+  playFurnaceLoad() {
+    this.init();
+    this._tone('triangle', 210, 92, 0.14, 0.26);
+    this._noise(0.45, 0.14, 4200, 1600, 1.4, 0.06);
+  }
+
+  playChunkPickup() {
+    this.init();
+    this._noise(0.08, 0.14, 3800, 2400, 1.8);
+    this._tone('triangle', 520, 760, 0.1, 0.16);
   }
 
   playMilestone() {

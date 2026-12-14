@@ -18,9 +18,9 @@ import {
   getRockRumbleWave,
   getStrainTremor,
   stepRollMomentum,
-} from '../data/balance.js?v=72';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=72';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=72';
+} from '../data/balance.js?v=73';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=73';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=73';
 
 export function createPlayerState() {
   return {
@@ -537,7 +537,7 @@ export class PlayerController {
           break;
         case 'KeyV':
           e.preventDefault();
-          if (!e.repeat) handlers.onFossilRadar?.();
+          if (!e.repeat) handlers.onScrapRadar?.();
           break;
         case 'KeyR':
           e.preventDefault();

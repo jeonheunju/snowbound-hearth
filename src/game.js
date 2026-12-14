@@ -1,7 +1,7 @@
 ﻿/**
  * SNOWBOUND HEARTH — New Phase 1 Core Simulation & First-Person Three.js Scene Controller
  *
- * - GameSimulation: 순수 시뮬레이션/물리/오브젝트 풀/희소 청크 해빙/증기 결정 엔진 (Node.js QA 직접 실행 가능)
+ * - GameSimulation: 순수 시뮬레이션/물리/오브젝트 풀/희소 청크 해빙/융해수·고철 엔진 (Node.js QA 직접 실행 가능)
  * - bootGame(canvas): 브라우저 Three.js 1인칭 씬, 조명, 파티클, 청크 스트리머, 화로/망치/눈덩이 뷰, 롤러 HUD 루프
  */
 
@@ -25,19 +25,34 @@ import {
   getSnowballRollMeltDepth,
   getHammerLaunchSpeed,
   getGentlePushSpeed,
-  getFossilRadarRadius,
+  getScrapRadarRadius,
   getMagnetPullRange,
   getSnowballExplodeRadius,
   getSnowballExplodeMeltDepth,
   shouldSnowballSplit,
   getSnowballSplitCount,
   getZoneAtPosition,
-  getZoneCashMultiplier,
-  getSnowClearPayout,
+  getWaterYieldFactor,
+  getMeltwaterGain,
+  getPortableTankCapacity,
+  getBoilerConversion,
+  getHandCarryLimit,
+  getThawDurationSec,
+  getThawedPartCount,
+  getScrapReward,
+  getValleyTemperatureC,
+  getZoneMeltProgress,
+  getZoneDef,
+  getContraptionBuildCost,
+  convertLegacyCash,
+  convertLegacyDigResource,
+  FROZEN_TIERS,
+  PART_DEFS,
+  formatAmount,
   getImpactHitstopSec,
   getOverchargeDurationSec,
   getOverchargeMeltMultiplier,
-  getOverchargeCashMultiplier,
+  getOverchargeWaterMultiplier,
   getRemoteOverdriveParams,
   getMeteorImpactRadius,
   getMeteorImpactMeltDepth,
@@ -75,36 +90,64 @@ import {
   getEmberWaitingCap,
   getRollPushSpeedFactor,
   getRollStrain,
-  formatCash,
-} from './data/balance.js?v=72';
-import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=72';
-import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=72';
-import { SparseSnowField } from './snowField.js?v=72';
-import { PlayerController, createPlayerState } from './core/player.js?v=72';
-import { HearthView, isNearHearth } from './entities/hearth.js?v=72';
+} from './data/balance.js?v=73';
+import { PALETTE, PLAYER, WORLD, getGroundElevation, getGroundSlope } from './config.js?v=73';
+import { resolveCircleAgainstLandmarks } from './data/worldColliders.js?v=73';
+import { SparseSnowField } from './snowField.js?v=73';
+import { PlayerController, createPlayerState } from './core/player.js?v=73';
+import { HearthView, isNearHearth } from './entities/hearth.js?v=73';
 import {
   SnowballPool,
   SnowballView,
   ShatterFragment,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from './entities/snowball.js?v=72';
-import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=72';
-import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=72';
-import { FossilMoundManager, FossilMoundView, MOUND_STATES } from './entities/fossilMounds.js?v=72';
-import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=72';
+} from './entities/snowball.js?v=73';
+import { ContraptionManager, ContraptionView } from './entities/contraptions.js?v=73';
+import { BuriedTreasureManager, BuriedTreasureView } from './entities/buriedTreasures.js?v=73';
+import { ScrapMoundManager, ScrapMoundView, DroppedChunkView, MOUND_STATES } from './entities/scrapMounds.js?v=73';
+import { BuildModeController, BuildModeView } from './systems/buildMode.js?v=73';
 
 const SAVE_KEY = 'snowbound_hearth_clean_v3';
+const SAVE_VERSION = 5; // v73: 융해수·증기 동력·고철 체계
+
+const TIER_BY_ID = new Map(FROZEN_TIERS.map((t) => [t.id, t]));
+
+function createEmptyParts() {
+  return Object.fromEntries(PART_DEFS.map((p) => [p.id, 0]));
+}
+
+function createIdleFurnace() {
+  return { status: 'IDLE', chunk: null, remainingSec: 0, totalSec: 0 };
+}
+
+const toAmount = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
+
+/** 저장된 덩어리 하나를 검사한다. 알 수 없는 종류면 버린다 */
+function readSavedChunk(raw) {
+  const tier = TIER_BY_ID.get(raw?.tierId);
+  if (!tier) return null;
+  const chunk = { id: String(raw.id ?? tier.id), tierId: tier.id, tierIndex: tier.tierIndex, zone: tier.zone };
+  if (Number.isFinite(raw.x) && Number.isFinite(raw.z)) return { ...chunk, x: raw.x, z: raw.z };
+  return chunk;
+}
+
+const readSavedChunks = (list) => (Array.isArray(list) ? list.map(readSavedChunk).filter(Boolean) : []);
 
 export function createInitialState() {
   return {
-    version: '3.1.0-v58',
+    version: '4.0.0-v73',
     elapsedSec: 0,
     player: createPlayerState(),
     resources: {
-      cash: 0,
-      fossils: 0,
+      steamPower: 0,          // 보일러에 저장된 증기 동력
+      scrap: 0,               // 정제 고철
+      parts: createEmptyParts(),
+      portableWater: 0,       // 휴대 응축 탱크 (L)
     },
+    carriedFrozenChunks: [],  // 들고 있는 얼음 덩어리
+    droppedChunks: [],        // 손이 꽉 차 바닥에 떨어진 덩어리 { ...chunk, x, z }
+    furnaceState: createIdleFurnace(),
     world: {
       currentZone: 1,
       maxZoneReached: 1,
@@ -112,6 +155,9 @@ export function createInitialState() {
       meltedAreaM2: 0,
       remainingSnowAreaM2: TOTAL_AREA_M2,
       totalSnowAreaM2: TOTAL_AREA_M2,
+      zoneMeltedM2: BALANCE.zones.map(() => 0),
+      zoneGoalsDone: [],
+      restoredMachines: 0,    // 다음 개편에서 복구할 챕터 기계 수
     },
     upgrades: {
       // Tab A: 열기 망치
@@ -120,7 +166,7 @@ export function createInitialState() {
       pressureBlast: 0,
       overchargeChain: 0,
       magnetPull: 0,
-      fossilRadar: 0,
+      scrapRadar: 0,
       // Tab B: 눈덩이 물리
       maxSnowballSize: 0,
       edgeMeltConduction: 0,
@@ -133,19 +179,23 @@ export function createInitialState() {
       unlockLaunchRamp: 0,
       unlockCollector: 0,
       unlockDispenser: 0,
-      // Tab D: 이동 & 개척
+      // Tab D: 이동 & 운반
       excavationTool: 0,
       snowBoots: 0,
       thermalSkiDash: 0,
-      payoutMagnet: 0,
+      tankCapacity: 0,
+      boilerEfficiency: 0,
+      handCarry: 0,
       remoteOverdrive: 0,
     },
-    fossilCodex: {},
     milestones: [],
     stats: {
-      totalCash: 0,
-      totalFossils: 0,
-      excavatedFossils: 0,
+      totalSteamPower: 0,
+      totalWaterL: 0,
+      totalOverflowL: 0,
+      totalScrap: 0,
+      totalThawed: 0,
+      excavatedMounds: 0,
       totalSummons: 0,
       totalStrikes: 0,
       totalRebounds: 0,
@@ -184,11 +234,12 @@ export class GameSimulation {
     this.snowballPool = new SnowballPool();
     this.contraptions = new ContraptionManager(this.snowGrid);
     this.treasures = new BuriedTreasureManager();
-    this.fossils = new FossilMoundManager();
+    this.scrapMounds = new ScrapMoundManager();
     this.buildMode = new BuildModeController();
     this.events = [];
     this.shatterFragments = []; // v66: 비산 중인 파쇄 파편 (저장하지 않음)
     this._trailAccum = 0;
+    this._resetTankNotice();
     this._resetEdgeMelt();
     this._resetEmbers();
     const initSnow = this.snowGrid.getDepthAtWorld(this.state.player.x, this.state.player.z);
@@ -203,6 +254,8 @@ export class GameSimulation {
     this.state.world.meltedAreaM2 = meltedAreaM2;
     this.state.world.remainingSnowAreaM2 = getRemainingSnowAreaM2(meltedAreaM2);
     this.state.world.totalSnowAreaM2 = totalAreaM2;
+    const byZone = this.state.world.zoneMeltedM2;
+    for (let i = 0; i < byZone.length; i++) byZone[i] = this.snowGrid.zoneMeltedM2[i];
     const p = this.state.player;
     const curZone = getZoneAtPosition(p.x, p.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
     if (curZone !== this.state.world.currentZone) {
@@ -229,6 +282,175 @@ export class GameSimulation {
         });
       }
     }
+    const done = this.state.world.zoneGoalsDone;
+    for (const z of BALANCE.zones) {
+      if (!done.includes(z.id) && this.getZoneProgress(z.id).done) {
+        done.push(z.id);
+        this.events.push({ type: 'zone_goal_reached', zone: z.id, name: z.name, goalM2: z.meltGoalM2 });
+      }
+    }
+  }
+
+  getZoneProgress(zone = this.state.world.currentZone) {
+    return getZoneMeltProgress(zone, this.state.world.zoneMeltedM2[getZoneDef(zone).id - 1]);
+  }
+
+  /** 복구한 설비 수: 챕터 기계 + 깨어난 지열 간헐천·오토마톤 */
+  getRestoredMachineCount() {
+    return this.state.world.restoredMachines + this.treasures.getUnlockedCounts().total;
+  }
+
+  getValleyTemperature() {
+    return getValleyTemperatureC(this.state.world.meltedAreaM2, this.getRestoredMachineCount());
+  }
+
+  // ── v73 융해수 탱크 · 보일러 · 동결 부품 · 해동로 ─────────────────────────
+
+  getTankCapacity() {
+    return getPortableTankCapacity(this.state.upgrades.tankCapacity || 0);
+  }
+
+  getCarryLimit() {
+    return getHandCarryLimit(this.state.upgrades.handCarry || 0);
+  }
+
+  _resetTankNotice() {
+    this._tank = { fullNoticeAt: -Infinity, puffAt: -Infinity };
+  }
+
+  /** 녹인 면적만큼 휴대 탱크에 융해수를 담는다. 넘친 물은 증기로 날아간다. 실제로 담긴 양(L)을 돌려준다 */
+  _collectMeltwater(areaM2, x, z, { y = null, hitCount = 0, isOver = false, burst = false } = {}) {
+    if (!(areaM2 > 0)) return 0;
+    const zone = getZoneAtPosition(x, z, WORLD.hearthPos.x, WORLD.hearthPos.z);
+    const overMult = getOverchargeWaterMultiplier(isOver, this.state.upgrades.overchargeChain || 0);
+    const gain = getMeltwaterGain(areaM2, getWaterYieldFactor(zone, hitCount, overMult));
+    const res = this.state.resources;
+    const cap = this.getTankCapacity();
+    const stored = Math.min(gain, Math.max(0, cap - res.portableWater));
+    res.portableWater = gain > stored ? Math.max(cap, res.portableWater) : res.portableWater + stored;
+    this.state.stats.totalWaterL += stored;
+
+    const spilled = gain - stored;
+    if (spilled > 1e-9) {
+      this.state.stats.totalOverflowL += spilled;
+      const now = this.state.elapsedSec;
+      if (now - this._tank.fullNoticeAt >= BALANCE.water.fullNoticeRepeatSec) {
+        this._tank.fullNoticeAt = now;
+        this.events.push({ type: 'tank_full', capacity: cap });
+      }
+      if (now - this._tank.puffAt >= BALANCE.water.overflowPuffSec) {
+        this._tank.puffAt = now;
+        this.events.push({ type: 'tank_overflow', liters: spilled, x: this.state.player.x, y: this.state.player.y, z: this.state.player.z });
+      }
+    }
+    if (burst && stored >= BALANCE.water.burstPopupMinL) {
+      this.events.push({ type: 'water_popup', liters: stored, deltaAreaM2: areaM2, x, y: y ?? this.getSnowSurfaceY(x, z), z });
+    }
+    return stored;
+  }
+
+  /** 거점 보일러에 휴대 탱크를 비운다 */
+  drainTankToBoiler() {
+    const res = this.state.resources;
+    const p = this.state.player;
+    if (!isNearHearth(p.x, p.z, BALANCE.boiler.rangeM)) return { drained: false, reason: 'too_far' };
+    if (res.portableWater < BALANCE.boiler.minDrainL) return { drained: false, reason: 'empty' };
+    const liters = res.portableWater;
+    const steam = getBoilerConversion(liters, this.state.upgrades.boilerEfficiency || 0);
+    res.portableWater = 0;
+    res.steamPower += steam;
+    this.state.stats.totalSteamPower += steam;
+    this._resetTankNotice();
+    const { x, z } = WORLD.hearthPos;
+    this.events.push({ type: 'boiler_drained', liters, steam, x, y: getGroundElevation(x, z) + 1.1, z });
+    return { drained: true, liters, steam };
+  }
+
+  /** 캐낸 얼음 덩어리를 손에 든다. 손이 꽉 찼으면 그 자리에 떨어뜨린다 */
+  _takeFrozenChunk(mound) {
+    const chunk = { id: mound.id, tierId: mound.tierId, tierIndex: mound.tierIndex, zone: mound.zone };
+    if (this.state.carriedFrozenChunks.length < this.getCarryLimit()) {
+      this.state.carriedFrozenChunks.push(chunk);
+      return { chunk, carried: true };
+    }
+    const a = mound.yaw;
+    const d = BALANCE.frozenChunk.dropForwardM;
+    this.state.droppedChunks.push({ ...chunk, x: mound.x + Math.sin(a) * d, z: mound.z + Math.cos(a) * d });
+    return { chunk, carried: false };
+  }
+
+  /** 손이 비어 있고 앞에 떨어진 덩어리가 있으면 그 순번 (없으면 -1) */
+  _findDroppedChunk() {
+    if (this.state.carriedFrozenChunks.length >= this.getCarryLimit()) return -1;
+    const p = this.state.player;
+    let best = -1;
+    let bestD = BALANCE.frozenChunk.pickupRangeM;
+    this.state.droppedChunks.forEach((c, i) => {
+      const dx = c.x - p.x;
+      const dz = c.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > bestD) return;
+      if (d > 1.2 && (dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw)) / d < 0.5) return;
+      best = i;
+      bestD = d;
+    });
+    return best;
+  }
+
+  pickUpDroppedChunk() {
+    const i = this._findDroppedChunk();
+    if (i < 0) return null;
+    const { x, z, ...chunk } = this.state.droppedChunks.splice(i, 1)[0];
+    this.state.carriedFrozenChunks.push(chunk);
+    this.events.push({ type: 'chunk_picked', tierId: chunk.tierId, tierName: TIER_BY_ID.get(chunk.tierId).name, x, y: this.getSnowSurfaceY(x, z) + 0.3, z });
+    return chunk;
+  }
+
+  /** 들고 있는 덩어리 하나를 해동로에 넣는다. 한 번에 하나만 녹일 수 있다 */
+  loadFurnace() {
+    const p = this.state.player;
+    const f = this.state.furnaceState;
+    if (!isNearHearth(p.x, p.z, BALANCE.boiler.rangeM)) return { loaded: false, reason: 'too_far' };
+    if (f.status !== 'IDLE') return { loaded: false, reason: 'busy' };
+    const chunk = this.state.carriedFrozenChunks.shift();
+    if (!chunk) return { loaded: false, reason: 'empty' };
+    const totalSec = getThawDurationSec(chunk.tierIndex);
+    this.state.furnaceState = { status: 'THAWING', chunk, remainingSec: totalSec, totalSec };
+    const { x, z } = WORLD.hearthPos;
+    this.events.push({ type: 'furnace_loaded', tierId: chunk.tierId, tierName: TIER_BY_ID.get(chunk.tierId).name, totalSec, x, y: getGroundElevation(x, z) + 1.1, z });
+    return { loaded: true, chunk, totalSec };
+  }
+
+  _updateFurnace(dt) {
+    const f = this.state.furnaceState;
+    if (f.status !== 'THAWING') return;
+    f.remainingSec = Math.max(0, f.remainingSec - dt);
+    if (f.remainingSec > 1e-9) return;
+    const tier = TIER_BY_ID.get(f.chunk.tierId);
+    const tool = this.state.upgrades.excavationTool || 0;
+    const scrap = getScrapReward(tier.tierIndex, tier.zone, tool);
+    const partCount = getThawedPartCount(tool);
+    const res = this.state.resources;
+    res.scrap += scrap;
+    res.parts[tier.partId] += partCount;
+    this.state.stats.totalScrap += scrap;
+    this.state.stats.totalThawed += 1;
+    this.state.furnaceState = createIdleFurnace();
+    const { x, z } = WORLD.hearthPos;
+    this.events.push({ type: 'furnace_done', tierId: tier.id, tierIndex: tier.tierIndex, tierName: tier.name, scrap, partId: tier.partId, partCount, x, y: getGroundElevation(x, z) + 1.3, z });
+  }
+
+  /** 거점 [E]가 지금 할 일: 'drain' | 'thaw' | null */
+  _getBoilerAction() {
+    const p = this.state.player;
+    const b = BALANCE.boiler;
+    if (!isNearHearth(p.x, p.z, b.rangeM)) return null;
+    const water = this.state.resources.portableWater;
+    if (water >= b.minDrainL) {
+      const grabFirst = water < this.getTankCapacity() * b.grabFirstTankRatio && this.findTargetSnowball(BALANCE.snowball.grabRangeM, false);
+      if (!grabFirst) return 'drain';
+    }
+    return this.state.furnaceState.status === 'IDLE' && this.state.carriedFrozenChunks.length > 0 ? 'thaw' : null;
   }
 
   /** 강화소 업그레이드 구매 (원본 수식 getUpgradeCostById + getUpgradeCurrency + 선행 조건 검사) */
@@ -244,7 +466,7 @@ export class GameSimulation {
     const currency = getUpgradeCurrency(def, curLvl);
     const balance = this.state.resources[currency] || 0;
     if (balance + 1e-6 < cost) {
-      return { purchased: false, reason: currency === 'fossils' ? 'insufficient_fossils' : 'insufficient_cash', cost, level: curLvl, currency };
+      return { purchased: false, reason: currency === 'scrap' ? 'insufficient_scrap' : 'insufficient_steam', cost, level: curLvl, currency };
     }
     this.state.resources[currency] = Math.max(0, balance - cost);
     this.state.upgrades[id] = curLvl + 1;
@@ -675,20 +897,19 @@ export class GameSimulation {
     return null;
   }
 
-  /** [E] 상호작용: 굴리기 해제 -> 3.2m 눈덩이 굴리기 토글 -> 중앙 화로 근처 소환 */
-  /** [V] 화석 음파 탐지 핑 (쿨타임 4초) */
-  performFossilRadar(ox = null, oz = null, ballRadius = R_MIN, heatRatio = 0, ignoreCooldown = false) {
+  /** [V] 잔해 음파 탐지 핑 (쿨타임 4초) */
+  performScrapRadar(ox = null, oz = null, ballRadius = R_MIN, heatRatio = 0, ignoreCooldown = false) {
     const p = this.state.player;
     if (!ignoreCooldown) {
       if (p.radarCooldown > 0) return { pinged: false, count: 0 };
-      p.radarCooldown = BALANCE.fossils.radarCooldownSec;
+      p.radarCooldown = BALANCE.scrapMounds.radarCooldownSec;
     }
     const cx = ox ?? p.x;
     const cz = oz ?? p.z;
-    const radius = getFossilRadarRadius(this.state.upgrades.fossilRadar || 0, ballRadius, heatRatio);
-    const found = this.fossils.triggerRadarPing(cx, cz, radius);
+    const radius = getScrapRadarRadius(this.state.upgrades.scrapRadar || 0, ballRadius, heatRatio);
+    const found = this.scrapMounds.triggerRadarPing(cx, cz, radius);
     this.events.push({
-      type: 'fossil_radar_ping',
+      type: 'scrap_radar_ping',
       x: cx,
       y: p.y + 0.2,
       z: cz,
@@ -698,17 +919,17 @@ export class GameSimulation {
     return { pinged: true, radius, count: found.length, mounds: found };
   }
 
-  /** 시선 내 EXPOSED 화석 흙무덤 발굴 타격 */
+  /** 시선 안에 드러난 동결 고철 더미 발굴 타격 */
   _tryExcavateAimedMound() {
     const p = this.state.player;
     const { dx, dy, dz } = this.getLookDirection();
-    const target = this.fossils.getExposedTarget(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz);
+    const target = this.scrapMounds.getExposedTarget(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz);
     if (!target) return null;
     p.swingCooldown = 0.26;
-    const res = this.fossils.hitMound(target.id, this);
+    const res = this.scrapMounds.hitMound(target.id, this);
     if (res) {
       this.events.push({
-        type: 'fossil_excavate_swing',
+        type: 'scrap_excavate_swing',
         toolLevel: this.state.upgrades.excavationTool || 0,
         excavated: res.excavated,
       });
@@ -716,6 +937,7 @@ export class GameSimulation {
     return res;
   }
 
+  /** [E] 상호작용: 굴리기 해제 -> 발굴 -> 거점 배출·해동 -> 떨어진 덩어리 줍기 -> 눈덩이 잡기 -> 화로 소환 */
   performInteract() {
     const p = this.state.player;
     if (p.heldSnowballId) {
@@ -724,7 +946,14 @@ export class GameSimulation {
     }
 
     const digRes = this._tryExcavateAimedMound();
-    if (digRes) return { action: 'excavate_fossil', ...digRes };
+    if (digRes) return { action: 'excavate_scrap', ...digRes };
+
+    const boiler = this._getBoilerAction();
+    if (boiler === 'drain') return { action: 'drain_tank', ...this.drainTankToBoiler() };
+    if (boiler === 'thaw') return { action: 'load_furnace', ...this.loadFurnace() };
+
+    const picked = this.pickUpDroppedChunk();
+    if (picked) return { action: 'pick_up_chunk', chunk: picked };
 
     const grabbed = this.tryGrabSnowball('toggle');
     if (grabbed) return { action: 'grab_snowball', id: grabbed.id };
@@ -736,15 +965,15 @@ export class GameSimulation {
     return null;
   }
 
-  /** [좌클릭 단타] 화석 자동 발굴 -> 맨손 밀기(미해금) / 열기 망치 횡스윙(해금) */
+  /** [좌클릭 단타] 동결 부품 자동 발굴 -> 맨손 밀기(미해금) / 열기 망치 횡스윙(해금) */
   performHammerSwing() {
     const p = this.state.player;
     if (p.swingCooldown > 0) return null;
 
-    // 1) 3.8m 이내 EXPOSED 화석 흙무덤 조준 시 자동 발굴 도구 전환 타격
+    // 1) 3.8m 이내 EXPOSED 동결 고철 더미 조준 시 자동 발굴 도구 전환 타격
     if (!p.heldSnowballId) {
       const digRes = this._tryExcavateAimedMound();
-      if (digRes) return { hit: true, action: 'excavate_fossil', ...digRes };
+      if (digRes) return { hit: true, action: 'excavate_scrap', ...digRes };
     }
 
     p.swingCooldown = BALANCE.hammer.swingCooldownSec;
@@ -854,7 +1083,7 @@ export class GameSimulation {
         overcharged: true,
         overchargeSec: ball.overchargeTimer,
         overchargeMeltMult: getOverchargeMeltMultiplier(true, ocLvl),
-        overchargeCashMult: getOverchargeCashMultiplier(true, ocLvl),
+        overchargeWaterMult: getOverchargeWaterMultiplier(true, ocLvl),
         x: ball.position.x,
         y: ball.position.y + ball.radius + 0.35,
         z: ball.position.z,
@@ -951,20 +1180,14 @@ export class GameSimulation {
     return { hit: true, action: 'shatter', isRebound: false, shattered: isFinal, progress, ball, burst };
   }
 
-  /** 원형 해빙 + 제설 수당 정산 공통 처리 */
-  _meltAndPay(x, z, radius, depth, hitCount = 0, isOver = false) {
-    const up = this.state.upgrades;
+  /** 원형 해빙 + 융해수 회수 공통 처리 */
+  _meltAndCollect(x, z, radius, depth, hitCount = 0, isOver = false) {
     const area = this.snowGrid.meltCircle(x, z, radius, depth);
-    if (area <= 0) return { area: 0, cash: 0 };
-    const zone = getZoneAtPosition(x, z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-    const overCashMult = getOverchargeCashMultiplier(isOver, up.overchargeChain || 0);
-    const cash = getSnowClearPayout(area, hitCount, getZoneCashMultiplier(zone) * overCashMult, up.payoutMagnet || 0, 1);
-    this._awardCash(cash);
-    return { area, cash };
+    return { area, liters: this._collectMeltwater(area, x, z, { hitCount, isOver }) };
   }
 
   _resetEdgeMelt() {
-    this._edge = { accumSec: 0, queue: [], cell: 0, scan: null, wisps: 0, cash: 0, area: 0, settleSec: 0, x: 0, z: 0 };
+    this._edge = { accumSec: 0, queue: [], cell: 0, scan: null, wisps: 0, liters: 0, area: 0, settleSec: 0, x: 0, z: 0 };
   }
 
   /** v72: 잔설 열전도 — passSec마다 주변의 덜 녹은 청크를 모아, 프레임당 정해진 셀 수만큼만 훑는다 */
@@ -991,10 +1214,8 @@ export class GameSimulation {
     }
 
     const cells = this.snowGrid.n * this.snowGrid.n;
-    const payoutLvl = this.state.upgrades.payoutMagnet || 0;
     const onMelt = (x, z, area, gone) => {
-      const zone = getZoneAtPosition(x, z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-      s.cash += this._awardCash(getSnowClearPayout(area, 0, getZoneCashMultiplier(zone), payoutLvl, 1));
+      s.liters += this._collectMeltwater(area, x, z);
       s.area += area;
       s.x = x;
       s.z = z;
@@ -1015,15 +1236,15 @@ export class GameSimulation {
       }
     }
 
-    // 수당은 바로 들어오고, 팝업만 모아서 한 번 띄운다
+    // 융해수는 바로 담기고, 팝업만 모아서 한 번 띄운다
     s.settleSec += dt;
-    if (s.settleSec >= e.settleSec && s.cash >= e.popupMinCash) {
+    if (s.settleSec >= e.settleSec && s.liters >= e.popupMinLiters) {
       this.events.push({
-        type: 'cash_popup', quiet: true, amount: Math.max(1, Math.round(s.cash)), exactAmount: s.cash, deltaAreaM2: s.area,
+        type: 'water_popup', quiet: true, liters: s.liters, deltaAreaM2: s.area,
         x: s.x, y: this.getSnowSurfaceY(s.x, s.z) + 0.4, z: s.z,
       });
       s.settleSec = 0;
-      s.cash = 0;
+      s.liters = 0;
       s.area = 0;
     }
   }
@@ -1079,11 +1300,11 @@ export class GameSimulation {
     const isOver = ball.isOvercharged();
     const meltDepth = getShatterMeltDepth(radius, ball.getHeatRatio(), blastLvl, this.treasures.getUnlockedCoreCount());
     const coreRadius = getShatterCoreMeltRadius(radius);
-    const core = this._meltAndPay(bx, bz, coreRadius, meltDepth, hitCount, isOver);
+    const core = this._meltAndCollect(bx, bz, coreRadius, meltDepth, hitCount, isOver);
 
     const count = Math.min(getShatterFragmentCount(radius, blastLvl), h.fragmentPoolCap - this.shatterFragments.length);
     const meltRadius = getShatterFragmentMeltRadius(radius, blastLvl);
-    const volley = { remaining: count, area: core.area, cash: core.cash, x: bx, y: by, z: bz };
+    const volley = { remaining: count, area: core.area, liters: core.liters, x: bx, y: by, z: bz };
     const fwd = Math.atan2(dirZ, dirX);
     const bound = PLAYER.worldBound - 0.5;
 
@@ -1168,11 +1389,11 @@ export class GameSimulation {
       f.landings += 1;
       const first = f.landings === 1;
       const meltR = first ? f.meltRadius : f.meltRadius * h.bounceRetention;
-      const res = this._meltAndPay(f.position.x, f.position.z, meltR, f.meltDepth, f.hitCount, f.isOver);
+      const res = this._meltAndCollect(f.position.x, f.position.z, meltR, f.meltDepth, f.hitCount, f.isOver);
       f.position.y = this.getSnowSurfaceY(f.position.x, f.position.z) + f.radius * 0.6;
       const v = f.volley;
       v.area += res.area;
-      v.cash += res.cash;
+      v.liters += res.liters;
       if (first) {
         this.events.push({ type: 'fragment_land', x: f.position.x, y: f.position.y, z: f.position.z, meltRadius: meltR, deltaAreaM2: res.area, seek: Boolean(f.seekTarget) });
         f.velocity.x *= h.bounceRetention;
@@ -1182,15 +1403,15 @@ export class GameSimulation {
         f.velocity.set(0, 0, 0);
         f.residueTimer = h.residueSec;
         v.remaining -= 1;
-        if (v.remaining === 0 && v.cash >= 0.5) {
-          this.events.push({ type: 'cash_popup', amount: Math.max(1, Math.round(v.cash)), exactAmount: v.cash, deltaAreaM2: v.area, x: v.x, y: v.y, z: v.z });
+        if (v.remaining === 0 && v.liters >= BALANCE.water.burstPopupMinL) {
+          this.events.push({ type: 'water_popup', liters: v.liters, deltaAreaM2: v.area, x: v.x, y: v.y, z: v.z });
         }
       }
     }
     this.shatterFragments = list.filter((f) => !f.done);
   }
 
-  /** [우클릭] 망치 내려찍기 — 해금 시 압력 폭발 & 화석 음파 탐지 */
+  /** [우클릭] 망치 내려찍기 — 해금 시 압력 폭발 & 잔해 음파 탐지 */
   performHammerSlam() {
     const p = this.state.player;
     if ((this.state.upgrades.unlockThermalHammer || 0) < 1) {
@@ -1215,7 +1436,7 @@ export class GameSimulation {
 
     const res = this._explodeSnowball(ball, true);
     if (res && res.exploded) {
-      this.performFossilRadar(ball.position.x, ball.position.z, ball.radius, ball.getHeatRatio(), true);
+      this.performScrapRadar(ball.position.x, ball.position.z, ball.radius, ball.getHeatRatio(), true);
     }
     return res;
   }
@@ -1243,10 +1464,7 @@ export class GameSimulation {
     );
     const deltaAreaM2 = this.snowGrid.meltCircle(bx, bz, explodeRadius, meltDepth);
 
-    const zone = getZoneAtPosition(bx, bz, WORLD.hearthPos.x, WORLD.hearthPos.z);
-    const overCashMult = getOverchargeCashMultiplier(isOver, up.overchargeChain || 0);
-    const cashGain = getSnowClearPayout(deltaAreaM2, hitCount, getZoneCashMultiplier(zone) * overCashMult, up.payoutMagnet || 0, 1);
-    this._awardCash(cashGain, { x: bx, y: by, z: bz, isExplosion: true, deltaAreaM2 });
+    const waterGainL = this._collectMeltwater(deltaAreaM2, bx, bz, { y: by, hitCount, isOver, burst: true });
 
     // 폭발 당시 radius >= 기준 체급 * 2.2이면 잔열로 소형 불구슬(generation + 1) 분열
     let childCount = 0;
@@ -1302,42 +1520,14 @@ export class GameSimulation {
       radius,
       explodeRadius,
       deltaAreaM2,
-      cashGain,
+      waterGainL,
       hitCount,
       generation,
       childCount,
       hitstopSec: byPlayer ? BALANCE.hammer.slamHitstopSec : 0,
     });
 
-    return { hit: true, exploded: true, explodeRadius, deltaAreaM2, cashGain, childCount };
-  }
-
-  _awardCash(amount, { x = 0, y = 1, z = 0, isExplosion = false, deltaAreaM2 = 0 } = {}) {
-    if (amount <= 0) return 0;
-    this.state.resources.cash += amount;
-    this.state.stats.totalCash += amount;
-    if (isExplosion && amount >= 0.5) {
-      this.events.push({
-        type: 'cash_popup',
-        amount: Math.max(1, Math.round(amount)),
-        exactAmount: amount,
-        deltaAreaM2,
-        x,
-        y,
-        z,
-      });
-    }
-    return amount;
-  }
-
-  _awardFossil(amount, tierId, tierName, { x = 0, y = 1, z = 0 } = {}) {
-    if (amount <= 0) return 0;
-    this.state.resources.fossils += amount;
-    this.state.stats.totalFossils += amount;
-    if (tierId) {
-      this.state.fossilCodex[tierId] = (this.state.fossilCodex[tierId] || 0) + 1;
-    }
-    return amount;
+    return { hit: true, exploded: true, explodeRadius, deltaAreaM2, waterGainL, childCount };
   }
 
   _applyRollGrowthAndMelt(ball, ds, dt, growthDs = ds) {
@@ -1360,16 +1550,7 @@ export class GameSimulation {
 
     if (deltaAreaM2 > 0) {
       ball.totalMeltedM2 += deltaAreaM2;
-      const zone = getZoneAtPosition(ball.position.x, ball.position.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-      const overCashMult = getOverchargeCashMultiplier(isOver, up.overchargeChain || 0);
-      this._awardCash(
-        getSnowClearPayout(deltaAreaM2, ball.hitCount, getZoneCashMultiplier(zone) * overCashMult, up.payoutMagnet || 0, 1),
-        {
-          x: ball.position.x,
-          y: ball.position.y,
-          z: ball.position.z,
-        }
-      );
+      this._collectMeltwater(deltaAreaM2, ball.position.x, ball.position.z, { hitCount: ball.hitCount, isOver });
 
       this._trailAccum += dt;
       if (this._trailAccum >= 0.045) {
@@ -1470,10 +1651,7 @@ export class GameSimulation {
           const onSnow = snowDepth >= 0.05;
           if (onSnow) {
             const dArea = this.snowGrid.meltCircle(ball.position.x, ball.position.z, tc.impactMeltRadiusM, tc.impactMeltDepthM);
-            if (dArea > 0) {
-              const zone = getZoneAtPosition(ball.position.x, ball.position.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-              this._awardCash(getSnowClearPayout(dArea, 0, getZoneCashMultiplier(zone), up.payoutMagnet || 0, 1));
-            }
+            this._collectMeltwater(dArea, ball.position.x, ball.position.z);
           }
           ball.state = SNOWBALL_STATES.CORE_FORMING;
           ball.formTimer = tc.formDurationSec;
@@ -1569,18 +1747,11 @@ export class GameSimulation {
             const impactDepth = getMeteorImpactMeltDepth(ball.radius, airTimeSec, ball.hitCount, rampLvl, unlockedCores);
             const deltaAreaM2 = this.snowGrid.meltCircle(ball.position.x, ball.position.z, impactRadius, impactDepth);
 
-            let cashGain = 0;
+            let waterGainL = 0;
             if (deltaAreaM2 > 0) {
               ball.totalMeltedM2 += deltaAreaM2;
-              const zone = getZoneAtPosition(ball.position.x, ball.position.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-              const overCashMult = getOverchargeCashMultiplier(isOver, up.overchargeChain || 0);
-              cashGain = getSnowClearPayout(deltaAreaM2, ball.hitCount, getZoneCashMultiplier(zone) * overCashMult, up.payoutMagnet || 0, 1);
-              this._awardCash(cashGain, {
-                x: ball.position.x,
-                y: ball.position.y,
-                z: ball.position.z,
-                isExplosion: deltaAreaM2 >= 6,
-                deltaAreaM2,
+              waterGainL = this._collectMeltwater(deltaAreaM2, ball.position.x, ball.position.z, {
+                y: ball.position.y, hitCount: ball.hitCount, isOver, burst: deltaAreaM2 >= 6,
               });
             }
 
@@ -1603,7 +1774,7 @@ export class GameSimulation {
               impactRadius,
               airTime: airTimeSec,
               deltaAreaM2,
-              cashGain,
+              waterGainL,
               isOvercharged: isOver,
             });
           } else if (ball.state === SNOWBALL_STATES.AIRBORNE && Math.abs(ball.velocity.y) > 1.8) {
@@ -1621,11 +1792,7 @@ export class GameSimulation {
               splashR,
               getSnowballRollMeltDepth(Math.max(1.0, impactSpd * 0.22), ball.radius, ball.heat, ball.maxHeat, ball.hitCount, unlockedCores)
             );
-            if (splashArea > 0) {
-              const zone = getZoneAtPosition(ball.position.x, ball.position.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-              const overCashMult = getOverchargeCashMultiplier(isOver, up.overchargeChain || 0);
-              this._awardCash(getSnowClearPayout(splashArea, ball.hitCount, getZoneCashMultiplier(zone) * overCashMult, up.payoutMagnet || 0, 1));
-            }
+            this._collectMeltwater(splashArea, ball.position.x, ball.position.z, { hitCount: ball.hitCount, isOver });
             this.events.push({
               type: 'snowball_bounce',
               id: ball.id,
@@ -1680,11 +1847,7 @@ export class GameSimulation {
           const isOver = ball.isOvercharged();
           const popR = getSnowballMeltRadius(ball.radius, ball.heat, ball.maxHeat, isOver, up.overchargeChain || 0, unlockedCores) * 1.4;
           const popArea = this.snowGrid.meltCircle(ball.position.x, ball.position.z, popR, 1.8 * getPermanentMeltMultiplier(unlockedCores));
-          if (popArea > 0) {
-            const zone = getZoneAtPosition(ball.position.x, ball.position.z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-            const overCashMult = getOverchargeCashMultiplier(isOver, up.overchargeChain || 0);
-            this._awardCash(getSnowClearPayout(popArea, ball.hitCount, getZoneCashMultiplier(zone) * overCashMult, up.payoutMagnet || 0, 1));
-          }
+          this._collectMeltwater(popArea, ball.position.x, ball.position.z, { hitCount: ball.hitCount, isOver });
           this.snowballPool.release(ball);
           continue;
         }
@@ -1754,7 +1917,7 @@ export class GameSimulation {
           kind: 'contraption',
           id: cHit.item.id,
           critReady: false,
-          prompt: `${def?.name || '장치'} · [X] 철거 (100% 환급 +${cHit.item.paidCost})`,
+          prompt: `${def?.name || '장치'} · [X] 철거 (100% 환급 +${cHit.item.paidCost} ⚡)`,
         };
         return;
       }
@@ -1783,16 +1946,34 @@ export class GameSimulation {
       p.heldSnowballMode = null;
     }
 
-    // 3.8m 이내 EXPOSED 화석 흙무덤 조준 시 자동 발굴 프롬프트
-    const fossilTarget = this.fossils.getExposedTarget(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz);
-    if (fossilTarget) {
-      const rem = this.fossils.getRemainingHits(fossilTarget, this.state.upgrades.excavationTool || 0);
+    // 드러난 동결 고철 더미 조준 시 발굴 안내
+    const scrapTarget = this.scrapMounds.getExposedTarget(p.x, p.y + PLAYER.eyeHeight, p.z, dx, dy, dz);
+    if (scrapTarget) {
+      const rem = this.scrapMounds.getRemainingHits(scrapTarget, this.state.upgrades.excavationTool || 0);
       p.targetInfo = {
-        kind: 'fossil',
-        id: fossilTarget.id,
+        kind: 'scrap',
+        id: scrapTarget.id,
         critReady: true,
-        prompt: `${fossilTarget.tierName} · [LMB / E] 파내기 (남은 타수 ${rem})`,
+        prompt: `${scrapTarget.tierName} · [LMB / E] 파내기 (남은 타수 ${rem})`,
       };
+      return;
+    }
+
+    const boiler = this._getBoilerAction();
+    if (boiler === 'drain') {
+      const liters = this.state.resources.portableWater;
+      const steam = getBoilerConversion(liters, this.state.upgrades.boilerEfficiency || 0);
+      p.targetInfo = { kind: 'boiler', critReady: true, prompt: `[E] 보일러에 배출 (${liters.toFixed(1)} L → +${steam} ⚡)` };
+      return;
+    }
+    if (boiler === 'thaw') {
+      const tier = TIER_BY_ID.get(this.state.carriedFrozenChunks[0].tierId);
+      p.targetInfo = { kind: 'furnace', critReady: true, prompt: `[E] ${tier.name} 해동하기 (${getThawDurationSec(tier.tierIndex).toFixed(1)}초)` };
+      return;
+    }
+    const dropped = this._findDroppedChunk();
+    if (dropped >= 0) {
+      p.targetInfo = { kind: 'chunk', critReady: true, prompt: `[E] ${TIER_BY_ID.get(this.state.droppedChunks[dropped].tierId).name} 줍기` };
       return;
     }
 
@@ -1837,7 +2018,7 @@ export class GameSimulation {
     }
 
     if (this.snowballPool.getActiveCount() === 0 && this.contraptions.items.length === 0) {
-      p.targetInfo = { kind: 'hint', critReady: false, prompt: '화로에서 튄 불똥 눈덩이를 [E/좌홀드]로 굴리기 · [V] 화석 탐지' };
+      p.targetInfo = { kind: 'hint', critReady: false, prompt: '화로에서 튄 불똥 눈덩이를 [E/좌홀드]로 굴리기 · [V] 잔해 탐지' };
       return;
     }
     p.targetInfo = null;
@@ -1857,10 +2038,7 @@ export class GameSimulation {
     const walkFromZ = this.state.player.z;
     this.playerCtrl.update(clampedDt, inputOverride, this.snowGrid, this.events, up, (x, z, r, depth) => {
       const dArea = this.snowGrid.meltCircle(x, z, r, depth * getPermanentMeltMultiplier(unlockedCores));
-      if (dArea > 0) {
-        const zId = getZoneAtPosition(x, z, WORLD.hearthPos.x, WORLD.hearthPos.z);
-        this._awardCash(getSnowClearPayout(dArea, 0, getZoneCashMultiplier(zId), up.payoutMagnet || 0, 1));
-      }
+      this._collectMeltwater(dArea, x, z);
     }, pushFactor);
     this._blockByMaxedBalls();
     this._walkDx = this.state.player.x - walkFromX;
@@ -1869,9 +2047,10 @@ export class GameSimulation {
     this._updateSnowballs(clampedDt);
     this._updateShatterFragments(clampedDt);
     this._updateEdgeMelt(clampedDt);
+    this._updateFurnace(clampedDt);
     this.contraptions.update(clampedDt, this);
     this.treasures.update(clampedDt, this);
-    this.fossils.update(clampedDt, this);
+    this.scrapMounds.update(clampedDt, this);
     if (this.buildMode.active) this.buildMode.updatePreview(this);
     this._syncSnowStats();
     this._checkMilestones();
@@ -1881,13 +2060,13 @@ export class GameSimulation {
   saveToStorage() {
     try {
       const excavatedMoundIds = [];
-      for (let i = 0; i < this.fossils.mounds.length; i++) {
-        if (this.fossils.mounds[i].state === MOUND_STATES.EXCAVATED) {
-          excavatedMoundIds.push(this.fossils.mounds[i].id);
+      for (let i = 0; i < this.scrapMounds.mounds.length; i++) {
+        if (this.scrapMounds.mounds[i].state === MOUND_STATES.EXCAVATED) {
+          excavatedMoundIds.push(this.scrapMounds.mounds[i].id);
         }
       }
       const payload = {
-        v: 4,
+        v: SAVE_VERSION,
         state: {
           ...this.state,
           player: { ...this.state.player, heldSnowballId: null, heldSnowballMode: null, targetInfo: null, rollMomentum: 0 },
@@ -1910,55 +2089,84 @@ export class GameSimulation {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      if (!parsed || (parsed.v !== 3 && parsed.v !== 4) || !parsed.state) return false;
+      if (!parsed || !(parsed.v >= 3 && parsed.v <= SAVE_VERSION) || !parsed.state) return false;
       const fresh = createInitialState();
       const oldRes = parsed.state.resources || {};
       const oldUp = parsed.state.upgrades || {};
       const oldStats = parsed.state.stats || {};
 
-      // 구버전(steamCrystal / crystalMagnet) -> 현금(cash / payoutMagnet) & 화석(fossils) 안전 마이그레이션
-      const migratedCash = oldRes.cash ?? oldRes.steamCrystal ?? 0;
-      const migratedFossils = oldRes.fossils ?? 0;
-      const migratedUpgrades = { ...fresh.upgrades, ...oldUp };
-      if (oldUp.crystalMagnet !== undefined && oldUp.payoutMagnet === undefined) {
-        migratedUpgrades.payoutMagnet = oldUp.crystalMagnet;
+      // v73: 옛 세이브(현금·발굴물·결정)는 새 자원으로 환산한다. 얼음 덩어리·해동로·탱크는 빈 상태로 시작
+      const isLegacy = parsed.v < SAVE_VERSION;
+      const resources = isLegacy
+        ? {
+            ...fresh.resources,
+            steamPower: convertLegacyCash(oldRes.cash ?? oldRes.steamCrystal ?? oldRes.crystals),
+            scrap: convertLegacyDigResource(oldRes.fossils),
+          }
+        : {
+            steamPower: toAmount(oldRes.steamPower),
+            scrap: toAmount(oldRes.scrap),
+            portableWater: toAmount(oldRes.portableWater),
+            parts: Object.fromEntries(PART_DEFS.map((d) => [d.id, toAmount(oldRes.parts?.[d.id])])),
+          };
+      const migratedUpgrades = { ...fresh.upgrades };
+      for (const id of Object.keys(migratedUpgrades)) migratedUpgrades[id] = Math.min(UPGRADE_MAP[id].maxLevel, toAmount(oldUp[id]));
+      if (isLegacy) {
+        migratedUpgrades.boilerEfficiency = Math.min(UPGRADE_MAP.boilerEfficiency.maxLevel, toAmount(oldUp.payoutMagnet ?? oldUp.crystalMagnet));
+        migratedUpgrades.scrapRadar = Math.min(UPGRADE_MAP.scrapRadar.maxLevel, toAmount(oldUp.fossilRadar));
       }
-      delete migratedUpgrades.crystalMagnet;
-      delete migratedUpgrades.thermalCoreThrow; // v68: 주머니 투척 폐기
+      const savedFurnace = parsed.state.furnaceState;
+      const furnaceChunk = savedFurnace?.status === 'THAWING' ? readSavedChunk(savedFurnace.chunk) : null;
+      const furnaceTotal = furnaceChunk ? getThawDurationSec(furnaceChunk.tierIndex) : 0;
       const savedPlayer = { ...fresh.player };
       for (const k of Object.keys(savedPlayer)) savedPlayer[k] = parsed.state.player?.[k] ?? savedPlayer[k];
 
       this.state = {
         ...fresh,
-        ...parsed.state,
+        elapsedSec: toAmount(parsed.state.elapsedSec),
         player: { ...savedPlayer, heldSnowballId: null, heldSnowballMode: null, targetInfo: null, rollMomentum: 0 },
-        resources: { cash: migratedCash, fossils: migratedFossils },
-        world: { ...fresh.world, ...(parsed.state.world || {}) },
-        upgrades: migratedUpgrades,
-        fossilCodex: { ...(parsed.state.fossilCodex || {}) },
-        milestones: Array.isArray(parsed.state.milestones) ? parsed.state.milestones.slice() : [],
-        stats: {
-          ...fresh.stats,
-          ...oldStats,
-          totalCash: oldStats.totalCash ?? oldStats.totalSteamCrystals ?? 0,
+        resources,
+        carriedFrozenChunks: readSavedChunks(parsed.state.carriedFrozenChunks),
+        droppedChunks: readSavedChunks(parsed.state.droppedChunks).filter((c) => c.x !== undefined),
+        furnaceState: furnaceChunk
+          ? { status: 'THAWING', chunk: furnaceChunk, remainingSec: Math.min(furnaceTotal, toAmount(savedFurnace.remainingSec)), totalSec: furnaceTotal }
+          : createIdleFurnace(),
+        world: {
+          ...fresh.world,
+          ...(parsed.state.world || {}),
+          zoneMeltedM2: fresh.world.zoneMeltedM2,
+          zoneGoalsDone: Array.isArray(parsed.state.world?.zoneGoalsDone) ? parsed.state.world.zoneGoalsDone.slice() : [],
         },
+        upgrades: migratedUpgrades,
+        milestones: Array.isArray(parsed.state.milestones) ? parsed.state.milestones.slice() : [],
+        stats: Object.fromEntries(Object.entries(fresh.stats).map(([k, v]) => [k, Number.isFinite(oldStats[k]) ? oldStats[k] : v])),
       };
       this.playerCtrl.state = this.state.player;
       if (parsed.snowChunks) this.snowGrid.deserialize(parsed.snowChunks);
       this.shatterFragments.length = 0;
       this.snowballPool.deserialize(parsed.snowballs || [], this.state.upgrades);
       this.contraptions.deserialize(parsed.contraptions || []);
+      if (isLegacy) {
+        // 옛 현금 가격이 그대로 환급되지 않게 새 가격표로 다시 매긴다
+        const seen = {};
+        for (const item of this.contraptions.items) {
+          item.paidCost = getContraptionBuildCost(item.type, seen[item.type] || 0);
+          seen[item.type] = (seen[item.type] || 0) + 1;
+        }
+      }
       this.treasures.deserialize(parsed.treasures || []);
-      this.fossils.reset();
+      this.scrapMounds.reset();
       if (Array.isArray(parsed.excavatedMoundIds)) {
-        const set = new Set(parsed.excavatedMoundIds);
-        for (const m of this.fossils.mounds) {
+        const set = new Set(parsed.excavatedMoundIds.map((id) => String(id).replace(/^fossil_/, 'scrap_')));
+        for (const m of this.scrapMounds.mounds) {
           if (set.has(m.id)) m.state = MOUND_STATES.EXCAVATED;
         }
       }
       this.buildMode.cancel();
       this._resetEdgeMelt();
       this._resetEmbers();
+      this._resetTankNotice();
+      this.state.stats.excavatedMounds = this.scrapMounds.getExcavatedCount();
       this._syncSnowStats();
       return true;
     } catch {
@@ -1974,10 +2182,11 @@ export class GameSimulation {
     this.snowballPool.clear();
     this._resetEdgeMelt();
     this._resetEmbers();
+    this._resetTankNotice();
     this.shatterFragments.length = 0;
     this.contraptions.clear();
     this.treasures.reset();
-    this.fossils.reset();
+    this.scrapMounds.reset();
     this.buildMode.cancel();
     const resetSnow = this.snowGrid.getDepthAtWorld(this.state.player.x, this.state.player.z);
     this.state.player.y = getGroundElevation(this.state.player.x, this.state.player.z) + getPlayerFloorOffset(resetSnow);
@@ -2006,15 +2215,15 @@ export async function bootGame(canvas) {
   ] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./core/renderer.js?v=72'),
-    import('./snowChunks.js?v=72'),
-    import('./entities/environment.js?v=72'),
-    import('./entities/viewmodel.js?v=72'),
-    import('./entities/thawFoliage.js?v=72'),
-    import('./ui/topHud.js?v=72'),
-    import('./ui/upgradeShop.js?v=72'),
-    import('./ui/menu.js?v=72'),
-    import('./audio/sfx.js?v=72'),
+    import('./core/renderer.js?v=73'),
+    import('./snowChunks.js?v=73'),
+    import('./entities/environment.js?v=73'),
+    import('./entities/viewmodel.js?v=73'),
+    import('./entities/thawFoliage.js?v=73'),
+    import('./ui/topHud.js?v=73'),
+    import('./ui/upgradeShop.js?v=73'),
+    import('./ui/menu.js?v=73'),
+    import('./audio/sfx.js?v=73'),
   ]);
 
   const sim = new GameSimulation();
@@ -2035,7 +2244,8 @@ export async function bootGame(canvas) {
   Object.assign(snowMaterial.userData.scorch, snowballView.scorchUniforms); // 첫 렌더(셰이더 컴파일) 전에 연결
   const contraptionView = new ContraptionView(THREE, scene, sim.contraptions);
   const treasureView = new BuriedTreasureView(THREE, scene, sim);
-  const fossilView = new FossilMoundView(THREE, scene, sim);
+  const scrapView = new ScrapMoundView(THREE, scene, sim);
+  const droppedChunkView = new DroppedChunkView(scene, sim, scrapView.createChunkMesh);
   const foliageView = new ThawFoliageView(THREE, scene, sim);
   const buildModeView = new BuildModeView(THREE, scene, sim);
   const hammerView = new ThermalHammerView(THREE, camera);
@@ -2169,7 +2379,7 @@ export async function bootGame(canvas) {
     onBuildPlace: () => sim.buildMode.tryPlace(sim),
     onBuildCancel: () => sim.buildMode.cancel(),
     onBuildDemolish: () => sim.buildMode.tryDemolish(sim),
-    onFossilRadar: () => sim.performFossilRadar(),
+    onScrapRadar: () => sim.performScrapRadar(),
     onInteract: () => sim.performInteract(),
     canGrabSlowSnowball: () => sim.canGrabSlowSnowball(),
     onGrabHold: () => sim.tryGrabSnowball('hold'),
@@ -2316,14 +2526,56 @@ export async function bootGame(canvas) {
       if (!ev.hit) sfx.playFootstep('snow');
     } else if (ev.type === 'hammer_slam_start') {
       hammerView.triggerSlam();
-    } else if (ev.type === 'fossil_excavate_swing') {
+    } else if (ev.type === 'scrap_excavate_swing') {
       hammerView.triggerExcavate(ev.toolLevel || 0);
     } else if (ev.type === 'edge_melt_wisp') {
       const e = BALANCE.edgeMelt;
       snowballView.spawnWisp(ev.x, ev.y, ev.z, e.wispSizeM, e.wispOpacity);
-    } else if (ev.type === 'cash_popup') {
-      if (!ev.quiet) sfx.playCashChime(ev.amount || 0);
-    } else if (ev.type === 'fossil_hit') {
+    } else if (ev.type === 'water_popup') {
+      if (!ev.quiet) sfx.playWaterGain(ev.liters || 0);
+    } else if (ev.type === 'tank_full') {
+      sfx.playTankFull();
+    } else if (ev.type === 'tank_overflow') {
+      // 넘친 융해수가 등 뒤 탱크 밸브에서 하얀 증기로 빠져나간다
+      const yaw = sim.state.player.yaw;
+      for (const side of [-1, 1]) {
+        snowballView.spawnSteamBillboard(
+          ev.x - Math.sin(yaw) * 0.2 + Math.cos(yaw) * side * 1.1,
+          ev.y + 0.5,
+          ev.z - Math.cos(yaw) * 0.2 - Math.sin(yaw) * side * 1.1,
+          0.5
+        );
+      }
+    } else if (ev.type === 'boiler_drained') {
+      sfx.playBoilerVent(ev.liters);
+      menu.completeOnboarding('drain');
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2;
+        snowballView.spawnSteamBillboard(ev.x + Math.cos(a) * 0.8, ev.y + (i % 3) * 0.35, ev.z + Math.sin(a) * 0.8, 0.9);
+      }
+      const n = scaledCount(22);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 0.6 + Math.random() * 1.8;
+        spawnParticle({
+          x: ev.x + Math.cos(a) * 0.6, y: ev.y, z: ev.z + Math.sin(a) * 0.6,
+          vx: Math.cos(a) * spd, vy: 2.6 + Math.random() * 2.6, vz: Math.sin(a) * spd,
+          gravity: 0.6, scale: 0.6 + Math.random() * 0.5, maxLife: 0.8,
+          color: i % 4 === 0 ? PALETTE.goldEmber : 0xeaf9ff,
+        });
+      }
+    } else if (ev.type === 'furnace_loaded') {
+      sfx.playFurnaceLoad();
+      menu.completeOnboarding('drain');
+      snowballView.spawnSteamBillboard(ev.x, ev.y + 0.2, ev.z, 0.8);
+    } else if (ev.type === 'furnace_done') {
+      sfx.playScrapFound(ev.tierIndex || 0);
+      spawnWorldFloat(ev.x, ev.y + 0.5, ev.z, `+${formatAmount(ev.scrap)} ⚙️`, 'is-treasure');
+      snowballView.spawnBlastRing(ev.x, ev.y - 0.9, ev.z, 1.8, true);
+    } else if (ev.type === 'chunk_picked') {
+      sfx.playChunkPickup();
+      spawnWorldFloat(ev.x, ev.y + 0.4, ev.z, `🧊 ${ev.tierName}`);
+    } else if (ev.type === 'scrap_hit') {
       sfx.playDigHit(ev.toolLevel || 0, false);
       menu.completeOnboarding('dig');
       sim.playerCtrl.addTrauma(0.14);
@@ -2338,12 +2590,12 @@ export async function bootGame(canvas) {
           color: i % 2 === 0 ? 0x4d3a2c : 0x7b7e84,
         });
       }
-    } else if (ev.type === 'fossil_excavated') {
+    } else if (ev.type === 'scrap_excavated') {
       sfx.playDigHit(ev.toolLevel || 0, true);
-      sfx.playFossilFound(ev.tierIndex || 0);
+      sfx.playScrapFound(ev.tierIndex || 0);
       menu.completeOnboarding('dig');
       sim.playerCtrl.addTrauma(0.28);
-      spawnWorldFloat(ev.x, ev.y + 0.5, ev.z, `+${ev.fossilGain} 🦴 · +${formatCash(ev.bonusCash)}`, 'is-treasure');
+      spawnWorldFloat(ev.x, ev.y + 0.5, ev.z, ev.carried ? `🧊 ${ev.tierName}` : '손이 꽉 참 — 바닥에 떨어짐', ev.carried ? 'is-treasure' : '');
       const n = scaledCount(26);
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2;
@@ -2352,10 +2604,10 @@ export async function bootGame(canvas) {
           x: ev.x, y: ev.y, z: ev.z,
           vx: Math.cos(a) * spd, vy: 2.2 + Math.random() * 3.0, vz: Math.sin(a) * spd,
           gravity: -8.5, scale: 0.42 + Math.random() * 0.3, maxLife: 0.56,
-          color: i % 3 === 0 ? 0xf2e4c8 : (i % 3 === 1 ? PALETTE.goldEmber : 0x5c4433),
+          color: i % 3 === 0 ? 0xbfe6fa : (i % 3 === 1 ? 0x8a4a28 : 0x5c4433),
         });
       }
-    } else if (ev.type === 'fossil_radar_ping') {
+    } else if (ev.type === 'scrap_radar_ping') {
       sfx.playSonarPing(ev.count || 0);
       menu.completeOnboarding('radar');
       snowballView.spawnBlastRing(ev.x, ev.y, ev.z, Math.min(28, ev.radius * 0.65), true);
@@ -2411,7 +2663,7 @@ export async function bootGame(canvas) {
       }
     } else if (ev.type === 'contraption_demolished') {
       sfx.playContraptionDemolish();
-      spawnWorldFloat(ev.x, ev.y + 0.4, ev.z, `+${ev.refund} 환급`, 'is-refund');
+      spawnWorldFloat(ev.x, ev.y + 0.4, ev.z, `+${ev.refund} ⚡ 환급`, 'is-refund');
       const n = scaledCount(16);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
@@ -2661,7 +2913,8 @@ export async function bootGame(canvas) {
     snowballView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
     contraptionView.update(Math.max(0, worldDt), sim.state.elapsedSec, sim.state.upgrades);
     treasureView.update(Math.max(0, worldDt), sim.state.elapsedSec, spawnParticle);
-    fossilView.update(Math.max(0, worldDt), sim.state.elapsedSec);
+    scrapView.update(Math.max(0, worldDt), sim.state.elapsedSec);
+    droppedChunkView.update(sim.state.elapsedSec);
     foliageView.update(Math.max(0, worldDt), sim.state.elapsedSec);
     buildModeView.update(sim.state.elapsedSec);
 
@@ -2824,7 +3077,7 @@ export async function bootGame(canvas) {
     valleyEnv,
     contraptionView,
     treasureView,
-    fossilView,
+    scrapView,
     foliageView,
     buildModeView,
     hammerView,

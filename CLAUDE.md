@@ -11,7 +11,7 @@ Three.js + Vanilla JavaScript(ESM) 1인칭 3D 웹 게임. 목표는 스팀 30분
 1. **원본 수식 원칙**: 크기·열기·비용·보상·타수·높이·배율 등 모든 밸런스·물리 수치는 사전 계산한 고정 숫자로 하드코딩하지 않는다. 반드시 `src/data/balance.js`의 원본 수식 함수로 선언하고 호출한다.
 2. **ESM 캐시 버스팅**: 소스를 수정할 때마다 프로젝트의 모든 `?v=N`을 일괄 +1로 통일한다. `src/config.js`의 `VERSION`, `index.html`, `src/`, `test/`(QA의 버전 검사 포함)가 모두 같아야 한다.
 3. **Node Headless QA 호환**: `src/data/balance.js`, `src/data/worldColliders.js`, 시뮬레이션 코어는 DOM/WebGL 없이 실행되는 순수 JS 경계를 유지한다.
-4. **폐기 요소 재유입 금지**: 벌목/나무 HP, 비버 AI, 블리자드 생존 페널티, 증기 결정(Steam Crystal / crystals), 만화 집중선(`#comic-speedlines`).
+4. **폐기 요소 재유입 금지**: 벌목/나무 HP, 비버 AI, 블리자드 생존 페널티, 증기 결정(Steam Crystal / crystals), 현금(`$`, cash)·화석(fossils)·화석 도감(v73에서 폐기), 만화 집중선(`#comic-speedlines`).
 5. **완료 검증**: 코드를 바꾼 뒤에는 항상 QA와 밸런스 시뮬을 실행해 PASS를 확인하고 보고한다.
 
 ## 절대 훼손 금지 자산
@@ -30,14 +30,14 @@ npm start                  # http://localhost:4173
 ## 코어 루프
 
 1. 화로 불똥(v68): 중앙 화로와 설치한 재점화 화로에서 불똥이 저절로 튀어나와 2.4~5.5m 안에 떨어지고 `R_MIN` 눈덩이로 뭉친다 (`CORE_THROWN` → `CORE_FORMING` → `FREE_ROLLING`). 활성 수가 한도 미만일 때만 나온다. 화로 곁 `[E]`로 직접 꺼낼 수도 있다. 주머니 `[F]` 투척은 폐기했으니 되살리지 않는다.
-2. 맨손으로 시작 → 굴릴수록 무거워지고 느려짐 → 최대치(`isMaxed`)에 닿으면 자동으로 손에서 놓임 → 좌클릭 주먹 연타로 파쇄 → 파편(`ShatterFragment`)이 흩어져 눈을 녹임 → 2~3분 안에 화석 발굴(망치 해금 55개) → 강화소에서 `unlockThermalHammer` → 망치 날리기·리바운드 오버차지·우클릭 압력 폭발·음파 탐지.
-3. 눈 75% 이상 해빙 → 화석 흙무덤 `EXPOSED` → 좌클릭/[E] → 삽→곡괭이→증기 드릴 자동 스왑, 3~5회 발굴 (3구역 약 190개, 6티어).
-4. 이중 재화
-   - 현금(`cash`): 해빙 면적(m²) 수당. 눈덩이·이동·망치 체급, 장치 2레벨 이상.
-   - 화석(`fossils`): 발굴 획득. 망치 해금, 발굴 도구·탐지기 강화, 장치 4종 최초 1레벨.
+2. 맨손으로 시작 → 굴릴수록 무거워지고 느려짐 → 최대치(`isMaxed`)에 닿으면 자동으로 손에서 놓임 → 좌클릭 주먹 연타로 파쇄 → 파편(`ShatterFragment`)이 흩어져 눈을 녹임 → 2~3분 안에 동결 부품을 캐서 해동(망치 해금 고철 55) → 강화소에서 `unlockThermalHammer` → 망치 날리기·리바운드 오버차지·우클릭 압력 폭발·음파 탐지.
+3. 눈 75% 이상 해빙 → 동결 고철 더미 `EXPOSED` → 좌클릭/[E] → 삽→곡괭이→증기 드릴 자동 스왑, 3~5회 발굴 (3구역 약 190개, 6티어).
+4. 자원 (v73)
+   - 융해수(`portableWater`, L): 눈을 녹이면 휴대 탱크에 쌓인다. 화로 곁 `[E]`로 비우면 증기 동력(`steamPower`, ⚡)이 된다. 눈덩이·이동·망치 체급, 장치 2레벨 이상에 쓴다.
+   - 동결 부품(`carriedFrozenChunks`): 발굴하면 손에 든다(Lv0 1개, 넘치면 `droppedChunks`로 바닥에). 화로 곁 `[E]`로 해동로(`furnaceState`, 한 번에 1개)에 넣으면 고철(`scrap`, ⚙️)과 부품(`parts`)이 나온다. 고철은 망치 해금, 발굴 도구·탐지기·운반 강화, 장치 4종 최초 1레벨에 쓴다.
 5. 코스 장치 4종: 분열 게이트, 점프 램프, 재점화 회수 화로, 자동 사출기 (철거 시 100% 환급).
 
-그 밖에: 시각 적설 높이는 `getVisualSnowHeight` / `getTerrainSurfaceOffset` 단일 원본, 충돌은 `src/data/worldColliders.js`, 제자리 마우스 흔들기 성장 차단, `mousedown` 즉시 망치 스윙, 업그레이드 21종, 화석 도감, 절차적 사운드 `src/audio/sfx.js`.
+그 밖에: 시각 적설 높이는 `getVisualSnowHeight` / `getTerrainSurfaceOffset` 단일 원본, 충돌은 `src/data/worldColliders.js`, 제자리 마우스 흔들기 성장 차단, `mousedown` 즉시 망치 스윙, 업그레이드 23종, 절차적 사운드 `src/audio/sfx.js`.
 
 ### v66~v68 수식 (전부 `src/data/balance.js`)
 
@@ -69,6 +69,16 @@ npm start                  # http://localhost:4173
 - 밸런스 시뮬의 `EDGE_MELT_SHARE`는 실제 게임 로직을 봇으로 돌려 잰 값이다. 열전도 수치를 바꾸면 다시 잰다.
 - 해빙 단계 전환 구간과 흙 색은 `BALANCE.thawShader`. 이미 녹은 땅 위 궤적의 슬러시 고리는 뜨거운 동안만 보인다.
 
+### 융해수·해동·HUD (v73, 대동결 개편 1/4)
+
+- 녹인 면적의 정산은 `GameSimulation._collectMeltwater` 한 곳만 지난다. 새 해빙 수단도 이 함수를 부른다. `steamPower`를 직접 올리지 않는다.
+- 첫 탱크는 실제 게임 로직을 봇으로 돌려 약 30초에 차도록 `BALANCE.water.baseLitersPerM2`를 맞췄다(10회 평균 31.8초). 굴리기·파쇄 해빙 수치를 바꾸면 다시 잰다.
+- `[E]` 순서: 굴리기 해제 → 발굴 → 탱크 배출 → 해동 투입 → 덩어리 줍기 → 눈덩이 잡기 → 불똥 꺼내기. 화면 안내(`_updateTargetPrompt`)도 같은 순서를 지킨다.
+- 해동로는 지금 중앙 화로가 임시로 맡는다. 본체는 개편 2/4에서 만든다. HUD 휴대 칸은 `state.sled`(`connected`, `chunks`, `capacity`)가 생기면 썰매 적재량도 보여 준다.
+- 구역별 해빙 면적은 `snowField.zoneMeltedM2`에 쌓이고 목표는 `zones[].meltGoalM2`. 온도계는 `getValleyTemperatureC(녹인 면적, 복구한 설비 수)`이며, 챕터 기계는 `world.restoredMachines`를 올린다.
+- 밸런스 시뮬은 탱크 용량·거점 왕복·해동 1칸까지 계산한다. 강화 비용은 이 수입에 맞춘 값이라 물 수치를 바꾸면 같이 본다.
+- 세이브는 `v: 5`. v3~4 세이브는 `BALANCE.legacySave` 환산으로 옮긴다.
+
 ## 폴더 구조
 
 ```
@@ -79,7 +89,7 @@ src/
   snowChunks.js, snowField.js, scorchTrail.js
   data/                balance.js, worldColliders.js
   core/                player.js, renderer.js
-  entities/            snowball, hammer, hearth, fossilMounds, buriedTreasures,
+  entities/            snowball, hammer, hearth, scrapMounds, buriedTreasures,
                        contraptions, environment, thawFoliage, viewmodel
   systems/buildMode.js
   ui/                  topHud, upgradeShop, menu, frameImage
@@ -98,4 +108,4 @@ assets/                models/hearth_stage2.glb, ui/ui_top_center_hud.png
 
 - 버전 이력이 한 번 거꾸로 갔다 (v64 커밋 다음이 v59 커밋). `?v=59`~`?v=64`는 이전에 다른 내용으로 쓰인 적이 있다. 그래서 60~64를 건너뛰고 65로 올렸다 (사용자 결정, 2026-12-13). 그 뒤로는 +1.
 - 테스트가 하나라도 FAIL이면 푸시하지 않고 먼저 보고한다 (푸시 = 실서비스 배포).
-- 남아 있는 `crystal` 이름은 UI의 CSS 클래스/ID, 옛 주석, `game.js`의 구버전 세이브 변환 코드다. 세이브 변환 코드는 유지한다.
+- 남아 있는 `cash`·`fossils`·`crystals` 이름은 `game.js`와 `balance.js`의 구버전 세이브 변환 코드뿐이다. 이 코드는 유지한다.

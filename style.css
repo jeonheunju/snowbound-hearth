@@ -1,7 +1,8 @@
-/* SNOWBOUND HEARTH — Clean Phase 1 Stylesheet (Mechanical Roller HUD + Steam Crystal HUD) */
+/* SNOWBOUND HEARTH — Clean Phase 1 Stylesheet (Mechanical Roller HUD + Steam Power & Scrap HUD) */
 :root {
   --top-center-w: clamp(340px, 31vw, 460px);
   --top-center-h: calc(var(--top-center-w) * 0.306);
+  --hud-stack-h: calc(var(--top-center-h) + 48px); /* 카운터 + 구역 명판 */
   --text-main: #fff3dc;
   --text-sub: #d8c8b4;
   --gold: #ffbe5c;
@@ -425,7 +426,119 @@ body {
   box-shadow: 0 0 8px rgba(255, 130, 30, 0.85);
 }
 
-/* 우상단 이중 재화 HUD: 상단 롤러 카운터와 통일된 주철 프레임 + 황동 테두리 + 리벳 + 웜아이보리(#FFF5DF) 숫자 */
+/* v73: 카운터 아래 구역 해빙 명판 */
+.zone-plate {
+  position: fixed;
+  top: calc(var(--top-center-h) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(var(--top-center-w) * 0.8);
+  z-index: 12;
+  pointer-events: none;
+  padding: 5px 14px 7px;
+  border: 1.5px solid #4d3514;
+  border-radius: 4px 4px 8px 8px;
+  background:
+    radial-gradient(circle at 7px 50%, #4d3514 0 1.6px, #f3d79e 1.7px 2.5px, transparent 2.8px),
+    radial-gradient(circle at calc(100% - 7px) 50%, #4d3514 0 1.6px, #f3d79e 1.7px 2.5px, transparent 2.8px),
+    linear-gradient(180deg, #c9984e 0%, #a87530 55%, #80551f 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 205, 0.6), 0 3px 9px rgba(0, 0, 0, 0.5);
+  color: #221305;
+  font-variant-numeric: tabular-nums;
+  transition: top 0.25s ease-out;
+}
+
+.zone-plate-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  white-space: nowrap;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.zone-plate-count {
+  font-size: 0.8rem;
+  font-weight: 900;
+}
+
+.zone-plate-bar {
+  height: 5px;
+  margin-top: 3px;
+  border-radius: 3px;
+  background: #2a1a0a;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
+  overflow: hidden;
+}
+
+.zone-plate-bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: linear-gradient(180deg, #fff0b8, #ffb63e);
+  transition: width 0.3s ease-out;
+}
+
+/* v73: 카운터 오른쪽에 붙은 소형 황동 온도계 */
+.valley-thermometer {
+  position: fixed;
+  top: 12px;
+  left: calc(50% + var(--top-center-w) / 2 + 2px);
+  z-index: 11;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 58px;
+  height: calc(var(--top-center-w) * 0.29);
+  padding: 8px 4px 6px;
+  border: 2px solid #b88944;
+  border-left-width: 1px;
+  border-radius: 3px 9px 9px 3px;
+  background: linear-gradient(180deg, #2d3035, #15171a);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 185, 0.34), 0 4px 12px rgba(0, 0, 0, 0.5);
+  font-variant-numeric: tabular-nums;
+}
+
+.valley-thermometer b {
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: #cfeaff;
+  white-space: nowrap;
+}
+
+.thermo-tube {
+  position: relative;
+  flex: 1;
+  width: 11px;
+  border: 1.5px solid #d9a148;
+  border-radius: 6px;
+  background: repeating-linear-gradient(180deg, transparent 0 18%, rgba(255, 232, 185, 0.4) 18% 20%), #0c0e10;
+  overflow: hidden;
+}
+
+.thermo-tube i {
+  position: absolute;
+  inset: auto 1px 1px;
+  height: 0;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #ff8a4a, #d8321c);
+  transition: height 0.5s ease-out;
+}
+
+.valley-thermometer.is-rising b {
+  animation: thermoRise 0.5s ease-out;
+}
+
+@keyframes thermoRise {
+  0% { color: #ffd27a; transform: translateY(2px); }
+  100% { color: #cfeaff; transform: none; }
+}
+
+/* 우상단 자원 HUD: 상단 롤러 카운터와 통일된 주철 프레임 + 황동 테두리 + 리벳 + 웜아이보리(#FFF5DF) 숫자 */
 .currency-hud {
   position: fixed;
   top: 12px;
@@ -438,7 +551,7 @@ body {
   gap: 8px;
 }
 
-.crystal-hud {
+.resource-hud {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -459,23 +572,130 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.slot-cash {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 900;
-  color: #f3c46b;
-  margin-right: 2px;
+.parts-hud {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 200px;
 }
 
-.crystal-icon {
+.parts-hud span {
+  padding: 2px 8px;
+  border: 1px solid rgba(184, 137, 68, 0.7);
+  border-radius: 5px;
+  background: rgba(22, 24, 28, 0.84);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #e9dcc4;
+  white-space: nowrap;
+}
+
+.parts-hud b {
+  color: #ffd57e;
+}
+
+/* v73: 좌측 하단 휴대 탱크 · 얼음 덩어리 · 해동로 */
+.carry-hud {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 15;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.carry-row {
+  display: flex;
+  gap: 6px;
+}
+
+.tank-gauge,
+.carry-chip {
+  position: relative;
+  height: 30px;
+  border: 2px solid #b88944;
+  border-radius: 7px;
+  background: rgba(18, 21, 25, 0.88);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 26px;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #000;
+}
+
+.tank-gauge {
+  width: 190px;
+  overflow: hidden;
+  text-align: center;
+}
+
+.tank-gauge i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: linear-gradient(180deg, #6fe6e0 0%, #2a9fc4 45%, #1a6a96 100%);
+  transition: width 0.15s linear;
+}
+
+.tank-gauge span {
+  position: relative;
+}
+
+.tank-gauge.is-warn {
+  border-color: #ffa63a;
+}
+
+.tank-gauge.is-warn i {
+  background: linear-gradient(180deg, #ffd08a 0%, #ff9224 45%, #c8560c 100%);
+  animation: tankWarn 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes tankWarn {
+  from { opacity: 1; }
+  to { opacity: 0.45; }
+}
+
+.carry-chip {
+  padding: 0 10px;
+  opacity: 0.72;
+}
+
+.carry-chip.has-chunk {
+  opacity: 1;
+  border-color: #8fdcff;
+}
+
+.furnace-chip {
+  display: none;
+  opacity: 1;
+  border-color: #ff9a3c;
+  color: #ffe0b0;
+}
+
+.furnace-chip.is-visible {
+  display: block;
+}
+
+.furnace-chip.is-done {
+  border-color: #6fe08e;
+  background: rgba(28, 74, 44, 0.92);
+  color: #d4ffdf;
+}
+
+.resource-icon {
   width: 24px;
   height: 24px;
   flex: none;
   filter: drop-shadow(0 0 7px rgba(255, 168, 46, 0.85));
 }
 
-.crystal-value {
+.resource-value {
   font-size: 1.32rem;
   font-weight: 900;
   line-height: 1;
@@ -486,7 +706,7 @@ body {
 }
 
 /* 대량 폭발·착탄 시 화면 중앙 하단 "+NNN" 경쾌한 팝업 (4슬롯 핫바 상단에 깔끔히 분리) */
-.bottom-crystal-popup-layer {
+.bottom-gain-popup-layer {
   position: fixed;
   bottom: 132px;
   left: 50%;
@@ -499,7 +719,7 @@ body {
   gap: 6px;
 }
 
-.bottom-crystal-popup {
+.bottom-gain-popup {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -514,15 +734,19 @@ body {
   color: #fff2b2;
   text-shadow: 0 2px 6px #000, 0 0 12px rgba(255, 140, 20, 0.85);
   white-space: nowrap;
-  animation: bottomCrystalPop 1.15s cubic-bezier(0.18, 1.25, 0.32, 1) forwards;
+  animation: bottomGainPop 1.15s cubic-bezier(0.18, 1.25, 0.32, 1) forwards;
 }
 
-.bottom-crystal-popup svg {
-  width: 22px;
-  height: 22px;
+.bottom-gain-popup.is-water {
+  padding: 3px 13px;
+  border-color: #6fd0ea;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55);
+  font-size: 1.05rem;
+  color: #d8f6ff;
+  text-shadow: 0 1px 4px #000;
 }
 
-@keyframes bottomCrystalPop {
+@keyframes bottomGainPop {
   0% { opacity: 0; transform: translateY(22px) scale(0.55); }
   18% { opacity: 1; transform: translateY(-6px) scale(1.16); }
   36% { opacity: 1; transform: translateY(-2px) scale(1.0); }
@@ -533,7 +757,7 @@ body {
 /* 리바운드 "+N COMBO!" 배너 */
 .combo-banner {
   position: fixed;
-  top: calc(var(--top-center-h) + 18px);
+  top: calc(var(--hud-stack-h) + 10px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -873,7 +1097,7 @@ body {
 /* Phase 3: 상단 비차단 마일스톤 & 매립 보물 토스트 */
 .milestone-toast {
   position: fixed;
-  top: calc(var(--top-center-h) + 14px);
+  top: calc(var(--hud-stack-h) + 8px);
   left: 50%;
   transform: translateX(-50%) translateY(-10px);
   z-index: 22;
@@ -976,7 +1200,7 @@ body {
   color: #ffd57e;
 }
 
-.shop-crystal-pill {
+.shop-resource-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1184,7 +1408,7 @@ body {
 .onboarding-hints {
   position: fixed;
   left: 14px;
-  bottom: 14px;
+  bottom: 92px;
   z-index: 15;
   pointer-events: none;
   display: flex;
@@ -1309,13 +1533,13 @@ body {
   border-color: rgba(140, 110, 80, 0.35);
 }
 
-.shop-buy-btn.is-cash-btn:not(:disabled) {
+.shop-buy-btn.is-steam-btn:not(:disabled) {
   background: linear-gradient(180deg, #4b8f5c, #2f6640);
   border-color: #c8a252;
   color: #fff8e4;
 }
 
-.shop-buy-btn.is-fossil-btn:not(:disabled) {
+.shop-buy-btn.is-scrap-btn:not(:disabled) {
   background: linear-gradient(180deg, #d6963e, #9a601b);
   border-color: #f3d79e;
   color: #1f1104;
@@ -1325,52 +1549,4 @@ body {
   font-size: 0.74rem;
   color: #d6a47a;
   background: rgba(38, 28, 22, 0.9);
-}
-
-.shop-fossil-codex {
-  margin-top: 12px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: rgba(18, 16, 15, 0.78);
-  border: 1.5px solid rgba(184, 137, 68, 0.42);
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.codex-summary {
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: #e8d8bc;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.codex-summary b {
-  color: #ffd57a;
-}
-
-.codex-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.codex-badge {
-  padding: 3px 8px;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  border: 1px solid rgba(184, 137, 68, 0.35);
-}
-
-.codex-badge.is-found {
-  background: rgba(184, 137, 68, 0.2);
-  color: #fff2d6;
-}
-
-.codex-badge.is-unknown {
-  background: rgba(24, 24, 26, 0.65);
-  color: #7c766d;
 }

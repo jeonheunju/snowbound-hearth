@@ -36,15 +36,15 @@ import {
   getTerrainSurfaceOffset,
   clampEmissiveIntensity,
   clampLightPool,
-} from '../data/balance.js?v=72';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=72';
-import { findBlockingLandmark } from '../data/worldColliders.js?v=72';
-import { SNOWBALL_STATES } from './snowball.js?v=72';
+} from '../data/balance.js?v=73';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=73';
+import { findBlockingLandmark } from '../data/worldColliders.js?v=73';
+import { SNOWBALL_STATES } from './snowball.js?v=73';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=72';
+} from '../art/steampunkMaterials.js?v=73';
 
 /** 재점화 화로 바닥 흡입 링 스케일 배율 (Lv 1: 7m -> 1.0×, Lv 5: 14m -> 2.0×) */
 export function getCollectorRingScale(unlockCollectorLevel = 1) {
@@ -104,7 +104,7 @@ export class ContraptionManager {
   }
 
   /** 설치 가능 여부 검사 (해금 여부, 사출기 한도, 경계, 중앙 화로 겹침, 기존 장치 겹침, 총 상한, 비용) */
-  validatePlacement(type, x, z, cash = Infinity, upgrades = null) {
+  validatePlacement(type, x, z, steamPower = Infinity, upgrades = null) {
     const def = getContraptionDef(type);
     if (!def) return { valid: false, reason: 'invalid_type', cost: Infinity };
 
@@ -148,8 +148,8 @@ export class ContraptionManager {
       }
     }
 
-    if (cash + 1e-6 < cost) {
-      return { valid: false, reason: 'insufficient_cash', cost };
+    if (steamPower + 1e-6 < cost) {
+      return { valid: false, reason: 'insufficient_steam', cost };
     }
 
     return { valid: true, reason: 'ok', cost };

@@ -12,8 +12,8 @@ import {
   getInitialSnowDepthAt,
   getMeltResistanceAt,
   getWorldSize,
-} from './data/balance.js?v=72';
-import { WORLD } from './config.js?v=72';
+} from './data/balance.js?v=73';
+import { WORLD } from './config.js?v=73';
 
 const MELT_EPS = 1e-7;
 const BARE_INIT = 0.001;
@@ -67,6 +67,7 @@ export class SparseSnowField {
     this._cacheKey = -1;
     this._cacheChunk = null;
     this.meltedAreaM2 = 0;
+    this.zoneMeltedM2 = BALANCE.zones.map(() => 0); // v73: 구역별 누적 해빙 면적
     this.revision++;
 
     const pr = BALANCE.world.playableRadiusM;
@@ -114,20 +115,28 @@ export class SparseSnowField {
     const { n } = this;
     const depth = new Float32Array(n * n);
     const init = new Float32Array(n * n);
+    const zone = new Int8Array(n * n);
     let alive = 0;
     for (let lz = 0; lz < n; lz++) {
       for (let lx = 0; lx < n; lx++) {
         const d0 = this.initialAt(cx * n + lx, cz * n + lz);
         init[lz * n + lx] = d0;
         depth[lz * n + lx] = d0;
+        zone[lz * n + lx] = this._zoneIndexAt(cx * n + lx, cz * n + lz);
         if (d0 > 0) alive++;
       }
     }
-    const chunk = { cx, cz, key: this.key(cx, cz), depth, init, alive };
+    const chunk = { cx, cz, key: this.key(cx, cz), depth, init, zone, alive };
     this.chunks.set(chunk.key, chunk);
     this._cacheKey = chunk.key;
     this._cacheChunk = chunk;
     return chunk;
+  }
+
+  /** 칸이 속한 구역 순번 (3구역 밖은 -1) */
+  _zoneIndexAt(ix, iz) {
+    const d = Math.hypot(ix * this.cellSize - this.hx, iz * this.cellSize - this.hz);
+    return BALANCE.zones.findIndex((z) => d <= z.radiusBound);
   }
 
   _inWorld(ix, iz) {
@@ -181,6 +190,7 @@ export class SparseSnowField {
     if (init > BARE_INIT) {
       const meltedFrac = (prev - next) / init;
       this.meltedAreaM2 += meltedFrac * this.cellAreaM2;
+      if (chunk.zone[li] >= 0) this.zoneMeltedM2[chunk.zone[li]] += meltedFrac * this.cellAreaM2;
       if (this._isPlayable(ix, iz)) this.playableMeltSum += meltedFrac;
     }
     if (prev > 0 && next <= 0) chunk.alive--;
