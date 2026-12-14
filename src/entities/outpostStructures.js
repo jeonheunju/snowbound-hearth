@@ -6,10 +6,10 @@
  * 좌표는 outpost.layout의 중심 기준이며 정면은 +Z(스폰 쪽), 벙커 해치만 -Z(보일러 쪽)를 본다.
  */
 
-import { OUTPOST, getGroundElevation } from '../config.js?v=77';
-import { getSteampunkMaterials, buildPressureGauge, buildSnowDriftCap } from '../art/steampunkMaterials.js?v=77';
-import { PartBatch } from '../art/partBatch.js?v=77';
-import { loadDecal } from '../art/textureLibrary.js?v=77';
+import { OUTPOST, getGroundElevation } from '../config.js?v=78';
+import { getSteampunkMaterials, buildPressureGauge, buildSnowDriftCap } from '../art/steampunkMaterials.js?v=78';
+import { PartBatch } from '../art/partBatch.js?v=78';
+import { loadDecal } from '../art/textureLibrary.js?v=78';
 
 export const BASKET_Y = 1.08;                  // 해동로 바스켓 바닥 높이
 export const SHELF_Y = [0.66, 1.2, 1.74];      // 자재 랙 선반 윗면 높이

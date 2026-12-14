@@ -418,6 +418,30 @@ body {
   font-weight: 900;
 }
 
+.ball-bar {
+  width: 64px;
+  height: 8px;
+  overflow: hidden;
+  border: 1px solid #7a5c30;
+  border-radius: 4px;
+  background: #0b0c0e;
+}
+
+.ball-bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #d9571a, #ffc04a);
+}
+
+.ball-pill.is-paused .ball-bar i {
+  background: #5fae68;
+}
+
+.ball-pill b {
+  font-variant-numeric: tabular-nums;
+}
+
 .mini-ball-dot {
   width: 10px;
   height: 10px;
@@ -658,7 +682,6 @@ body {
   height: 28px;
 }
 
-.tank-gauge,
 .carry-chip {
   position: relative;
   height: 36px;
@@ -673,13 +696,41 @@ body {
   text-shadow: 0 1px 3px #000;
 }
 
+/* v78: 핫바 위 응축 탱크 압력계 — 막대와 숫자판을 떼어 놓아 물빛에 글자가 묻히지 않는다 */
 .tank-gauge {
-  width: 190px;
-  overflow: hidden;
-  text-align: center;
+  position: fixed;
+  bottom: 100px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: min(460px, calc(100vw - 28px));
+  height: 50px;
+  padding: 0 7px;
+  border: 2px solid #9e7538;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(34, 37, 42, 0.96), rgba(13, 15, 18, 0.97));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 228, 176, 0.28),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.72),
+    0 5px 16px rgba(0, 0, 0, 0.6);
 }
 
-.tank-gauge i {
+.tank-track {
+  position: relative;
+  flex: 1;
+  height: 24px;
+  overflow: hidden;
+  border: 2px solid #6b5230;
+  border-radius: 5px;
+  background: #07090b;
+  box-shadow: inset 0 2px 5px #000;
+}
+
+.tank-track i {
   position: absolute;
   inset: 0 auto 0 0;
   width: 0;
@@ -687,22 +738,110 @@ body {
   transition: width 0.15s linear;
 }
 
-.tank-gauge span {
-  position: relative;
+.tank-over-zone {
+  position: absolute;
+  inset: 0 0 0 var(--over-start);
+  background: repeating-linear-gradient(-45deg, rgba(255, 92, 26, 0.72) 0 5px, rgba(58, 16, 6, 0.72) 5px 10px);
 }
 
-.tank-gauge.is-warn {
-  border-color: #ffa63a;
+.tank-mark {
+  position: absolute;
+  inset: 0 auto 0 var(--over-start);
+  width: 2px;
+  margin-left: -1px;
+  background: #ffe2a6;
 }
 
-.tank-gauge.is-warn i {
+.tank-digits {
+  flex: none;
+  min-width: 152px;
+  padding: 5px 10px;
+  border: 1.5px solid #6b5230;
+  border-radius: 5px;
+  background: #08090b;
+  color: #ffffff;
+  font-size: 1.2rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  text-align: center;
+  text-shadow: 0 0 3px #000, 0 1px 2px #000;
+  white-space: nowrap;
+}
+
+.tank-gauge.is-over {
+  border-color: #ff7a2a;
+  box-shadow: inset 0 -2px 5px rgba(0, 0, 0, 0.72), 0 0 18px rgba(255, 92, 26, 0.6);
+}
+
+.tank-gauge.is-over .tank-track i {
   background: linear-gradient(180deg, #ffd08a 0%, #ff9224 45%, #c8560c 100%);
-  animation: tankWarn 0.7s ease-in-out infinite alternate;
 }
 
-@keyframes tankWarn {
-  from { opacity: 1; }
-  to { opacity: 0.45; }
+.tank-gauge.is-over .tank-over-zone {
+  opacity: 0.6;
+}
+
+.tank-gauge.is-over .tank-digits {
+  border-color: #ff7a2a;
+  color: #ffd9a8;
+}
+
+.tank-gauge.is-blocked .tank-digits {
+  background: #6d1608;
+  color: #ffffff;
+}
+
+.pressure-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse at center, transparent 56%, rgba(236, 226, 214, 0.2) 82%, rgba(236, 226, 214, 0.3) 100%),
+    radial-gradient(ellipse at center, transparent 60%, rgba(214, 66, 16, 0.5) 108%);
+  transition: opacity 0.35s ease;
+}
+
+.pressure-badge {
+  position: fixed;
+  top: calc(var(--hud-stack-h) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 21;
+  pointer-events: none;
+  display: none;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 16px;
+  border: 2px solid #ff8a3a;
+  border-radius: 7px;
+  background: linear-gradient(180deg, rgba(112, 28, 8, 0.96), rgba(62, 14, 5, 0.97));
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.6);
+  color: #fff4e2;
+  font-size: 1.02rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000;
+}
+
+.pressure-badge.is-visible {
+  display: flex;
+}
+
+.pressure-arrow {
+  width: 20px;
+  height: 22px;
+  background: #ffd25a;
+  clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%);
+}
+
+/* 경고 배지가 떠 있으면 같은 자리를 쓰는 알림은 그 아래로 */
+.pressure-badge.is-visible ~ .combo-banner,
+.pressure-badge.is-visible ~ .milestone-toast {
+  margin-top: 54px;
 }
 
 .carry-chip {
@@ -756,7 +895,7 @@ body {
 /* 대량 폭발·착탄 시 화면 중앙 하단 "+NNN" 경쾌한 팝업 (4슬롯 핫바 상단에 깔끔히 분리) */
 .bottom-gain-popup-layer {
   position: fixed;
-  bottom: 132px;
+  bottom: 192px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;
@@ -769,7 +908,7 @@ body {
 
 /* v74: 라디오 자막이 떠 있는 동안 팝업은 그 위로 비켜난다 */
 body.has-radio-log .bottom-gain-popup-layer {
-  bottom: 262px;
+  bottom: 310px;
 }
 
 .rack-tip {
@@ -815,7 +954,7 @@ body.has-radio-log .bottom-gain-popup-layer {
 
 .radio-log {
   position: fixed;
-  bottom: 152px;
+  bottom: 198px;
   left: 50%;
   transform: translate(-50%, 8px);
   z-index: 18;
@@ -1075,7 +1214,7 @@ body.has-radio-log .bottom-gain-popup-layer {
 /* 하단 중앙 소형 기계 6칸 핫바 & 배치 모드 스트립 */
 .build-mode-strip {
   position: fixed;
-  bottom: 98px;
+  bottom: 158px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 16;
@@ -1741,7 +1880,7 @@ body.has-radio-log .bottom-gain-popup-layer {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  max-width: 440px;
+  max-width: min(440px, calc(50vw - 256px)); /* 가운데 탱크 압력계와 겹치지 않게 */
 }
 
 .hint-chip {
@@ -1999,7 +2138,7 @@ body.has-radio-log .bottom-gain-popup-layer {
   padding: clamp(28px, 7vh, 84px) clamp(28px, 4.5vw, 92px);
   background:
     radial-gradient(ellipse 62% 105% at 0% 22%, rgba(9, 13, 21, 0.86) 0%, rgba(9, 13, 21, 0.5) 46%, transparent 100%),
-    url('./assets/keyart/key_art_main.webp?v=77') center / cover no-repeat,
+    url('./assets/keyart/key_art_main.webp?v=78') center / cover no-repeat,
     #1c2531;
 }
 

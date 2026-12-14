@@ -12,9 +12,9 @@ import {
   getMachineDef,
   getUpgradeCostById,
   isMachineUnlocked,
-} from '../data/balance.js?v=77';
-import { iconHtml } from './icons.js?v=77';
-import { StationPanel, canBuyUpgrade, renderUpgradeCard } from './stationPanel.js?v=77';
+} from '../data/balance.js?v=78';
+import { iconHtml } from './icons.js?v=78';
+import { StationPanel, canBuyUpgrade, renderUpgradeCard } from './stationPanel.js?v=78';
 
 export class MachineStationUI extends StationPanel {
   constructor(sim, onPurchased = null) {

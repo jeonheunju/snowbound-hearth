@@ -12,9 +12,9 @@
  */
 
 import * as THREE from 'three';
-import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset, getThawBlendBand } from './data/balance.js?v=77';
-import { getGroundElevation } from './config.js?v=77';
-import { loadTiledTexture } from './art/textureLibrary.js?v=77';
+import { BALANCE, getInitialSnowDepthAt, getTerrainSurfaceOffset, getThawBlendBand } from './data/balance.js?v=78';
+import { getGroundElevation } from './config.js?v=78';
+import { loadTiledTexture } from './art/textureLibrary.js?v=78';
 
 const glsl = (v) => Number(v).toFixed(4);
 const glslVec3 = (c) => `vec3(${c.map(glsl).join(', ')})`;
@@ -257,14 +257,16 @@ export function createSteampunkSnowMaterial(threeLib = THREE) {
         // v72) 맨땅 위의 궤적은 뜨거운 동안만 슬러시가 끓고, 식으면 젖은 흙으로 스며든다
         float slushKeep = mix(1.0, clamp(max(trailHeat * 1.6, ${glsl(BALANCE.thawShader.coldRimKeep)}), 0.0, 1.0), ${glslBand('wetSoil')});
         colTrailSlush = mix(colWetSoil * 0.82, colTrailSlush, slushKeep);
-        vec3 colTrailMud = mix(vec3(0.026, 0.017, 0.011), vec3(0.060, 0.038, 0.024), nMicro * 0.6 + nFine * 0.4);
-        vec3 colTrailChar = mix(vec3(0.003, 0.0026, 0.0023), vec3(0.012, 0.0092, 0.0076), charGrain * 0.7 + nFine * 0.3);
+        vec3 colTrailMud = mix(${glslVec3(BALANCE.thawShader.mudDark)}, ${glslVec3(BALANCE.thawShader.mudLight)}, nMicro * 0.6 + nFine * 0.4);
+        vec3 colTrailChar = mix(${glslVec3(BALANCE.thawShader.charDark)}, ${glslVec3(BALANCE.thawShader.charLight)}, charGrain * 0.7 + nFine * 0.3);
         terrainCol = mix(terrainCol, colTrailSlush, trailSlush * 0.9);
         terrainCol = mix(terrainCol, colTrailMud, trailMud);
         terrainCol = mix(terrainCol, colTrailChar, trailChar * 0.92);
         terrainCol = mix(terrainCol, colTrailSlush * 0.9, hotRim * 0.55);
         terrainCol += vec3(0.24, 0.28, 0.33) * hotRim * (bubble * 0.75 + pow(boil, 4.0) * 1.5);
         terrainCol += vec3(0.15, 0.042, 0.008) * trailHeat * trailMud * (1.0 - trailChar * 0.92) * boil;
+        // v78) 이미 풀이 돋은 땅은 흙으로 돌아가지 않고, 공이 지나간 동안만 은은히 달아오른다
+        terrainCol += vec3(0.16, 0.052, 0.012) * trailHeat * (1.0 - trailMud) * (0.45 + 0.55 * boil);
 
         diffuseColor.rgb = terrainCol;
         `

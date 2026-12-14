@@ -19,9 +19,9 @@ import {
   getRelayLinkRange,
   getSweeperRadius,
   isMachineUnlocked,
-} from '../data/balance.js?v=77';
-import { PLAYER } from '../config.js?v=77';
-import { buildMachineModel } from '../entities/ch1MachineViews.js?v=77';
+} from '../data/balance.js?v=78';
+import { PLAYER } from '../config.js?v=78';
+import { buildMachineModel } from '../entities/ch1MachineViews.js?v=78';
 
 const STEP_RAD = (BALANCE.machines.rotateStepDeg * Math.PI) / 180;
 

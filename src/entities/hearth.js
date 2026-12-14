@@ -1,17 +1,17 @@
 ﻿/**
  * SNOWBOUND HEARTH — 중앙 지열 보일러 (구리·주철 원통 + 융해수 투입구 + 압력계 + 굴뚝)
  *
- * - 열기 눈덩이 소환 거점([E])이자 융해수 정산소. 꼭대기 화구에서 불똥이 튀어나온다.
+ * - 융해수 정산소이자 열탄이 나오는 유일한 곳. 앞쪽 배출대가 시간마다 열탄을 대기 받침에 내놓는다.
  * - 화구 불꽃은 c2b325c GLSL 스타일라이즈드 화염(4방위 교차 셸 + 내부 코어 + 마름모 불티)을 그대로 쓴다.
  * - vent(): 배출할 때 굴뚝에서 하얀 증기 기둥이 솟고 압력계 바늘이 튄다.
  */
 
-import { BALANCE, getBoilerGaugeRatio } from '../data/balance.js?v=77';
-import { OUTPOST, PALETTE, WORLD, getGroundElevation } from '../config.js?v=77';
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=77';
-import { PartBatch } from '../art/partBatch.js?v=77';
+import { BALANCE, getBoilerGaugeRatio, getDispenserSlot } from '../data/balance.js?v=78';
+import { OUTPOST, PALETTE, WORLD, getGroundElevation } from '../config.js?v=78';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=78';
+import { PartBatch } from '../art/partBatch.js?v=78';
 
-export function isNearHearth(x, z, range = BALANCE.hearth.summonRangeM) {
+export function isNearHearth(x, z, range = BALANCE.hearth.nearRangeM) {
   return Math.hypot(x - WORLD.hearthPos.x, z - WORLD.hearthPos.z) <= range;
 }
 
@@ -73,6 +73,7 @@ export class HearthView {
     this.group.position.set(WORLD.hearthPos.x, getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z), WORLD.hearthPos.z);
 
     this._buildBoiler(THREE);
+    this._buildDispenser(THREE);
     this._createStylizedFlameSystem(THREE);
 
     // 화로 열기 충전 영역 바닥 링
@@ -167,6 +168,111 @@ export class HearthView {
     this.gauge.group.position.set(0, 1.5, 1.08);
     this.gauge.group.rotation.x = -0.08;
     this.group.add(this.gauge.group);
+  }
+
+  /** v78: 열탄 배출대 — 몸통의 출구 · 원호로 늘어선 대기 받침 · 머리 위 재가열 고리 */
+  _buildDispenser(THREE) {
+    const m = getSteampunkMaterials(THREE);
+    const d = BALANCE.ballDispenser;
+    const a = d.outletAngleRad;
+    const at = (r, y) => [Math.sin(a) * r, y, Math.cos(a) * r];
+    const b = new PartBatch(THREE);
+    b.box(m.darkIron, 0.5, 0.56, 0.3, at(1.1, d.outletHeightM), [0, a, 0]);
+    b.add(new THREE.TorusGeometry(0.19, 0.04, 8, 22), m.agedBrass, at(1.26, d.outletHeightM), [0, a, 0]);
+    b.cyl(this.emberMat, 0.16, 0.16, 0.03, at(1.26, d.outletHeightM), [Math.PI * 0.5, 0, -a], 18);
+    b.box(m.castIron, 0.34, 0.04, 0.5, at(1.46, d.outletHeightM - 0.27), [0.45, a, 0]);
+    b.build(this.group);
+
+    // 받침은 지금 한도만큼만 보인다
+    const cap = BALANCE.snowball.maxActiveBallsCap;
+    const cradleGeom = new THREE.TorusGeometry(0.25, 0.05, 8, 24);
+    cradleGeom.rotateX(Math.PI * 0.5);
+    this.cradles = new THREE.InstancedMesh(cradleGeom, m.darkIron, cap);
+    this.slotLamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.065, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), cap);
+    const mat4 = new THREE.Matrix4();
+    for (let i = 0; i < cap; i++) {
+      const s = getDispenserSlot(i);
+      this.cradles.setMatrixAt(i, mat4.makeTranslation(s.x, 0.07, s.z));
+      const out = 1 + 0.42 / d.slotRadiusM;
+      this.slotLamps.setMatrixAt(i, mat4.makeTranslation(s.x * out, 0.16, s.z * out));
+      this.slotLamps.setColorAt(i, new THREE.Color(0x3a2a20));
+    }
+    this.cradles.receiveShadow = true;
+    this.group.add(this.cradles, this.slotLamps);
+    this._lampOn = new THREE.Color(0xff9a2e);
+    this._lampOff = new THREE.Color(0x33261d);
+    this._slotKey = '';
+
+    // 언제나 카메라를 향하는 고리: 차오르는 재가열 진행도 + 가운데에 열탄 수만큼 점등
+    this.ringUniforms = { uProgress: { value: 0 }, uPaused: { value: 0 }, uActive: { value: 0 }, uCap: { value: 1 }, uFlash: { value: 0 } };
+    const size = d.ringRadiusM * 2.3;
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.ShaderMaterial({
+      uniforms: this.ringUniforms,
+      vertexShader: /* glsl */ `
+        varying vec2 vP;
+        void main() {
+          vP = (uv - 0.5) * 2.3;
+          vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          mv.xy += position.xy;
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uProgress, uPaused, uActive, uCap, uFlash;
+        varying vec2 vP;
+        void main() {
+          float r = length(vP);
+          float aa = fwidth(r);
+          float plate = 1.0 - smoothstep(1.06, 1.06 + aa, r);
+          float band = smoothstep(0.72 - aa, 0.72, r) * (1.0 - smoothstep(0.96, 0.96 + aa, r));
+          float turn = fract(atan(vP.x, vP.y) / 6.2831853 + 1.0);
+          float fill = max(step(turn, uProgress), uPaused);
+          vec3 col = vec3(0.045, 0.036, 0.030);
+          col = mix(col, vec3(0.16, 0.12, 0.09), band);
+          col = mix(col, mix(vec3(1.0, 0.50, 0.10), vec3(0.36, 0.72, 0.40), uPaused), band * fill);
+          // 열탄 수: 한 줄에 4개까지
+          float rows = ceil(uCap / 4.0);
+          for (float i = 0.0; i < 8.0; i++) {
+            if (i >= uCap) break;
+            float row = floor(i / 4.0);
+            float inRow = min(4.0, uCap - row * 4.0);
+            vec2 c = vec2((mod(i, 4.0) - (inRow - 1.0) * 0.5) * 0.29, ((rows - 1.0) * 0.5 - row) * 0.32);
+            float dotMask = 1.0 - smoothstep(0.11, 0.11 + aa, length(vP - c));
+            col = mix(col, i < uActive ? vec3(1.0, 0.64, 0.18) : vec3(0.24, 0.19, 0.16), dotMask);
+          }
+          col += vec3(1.0, 0.6, 0.2) * uFlash * band;
+          gl_FragColor = vec4(col, plate * 0.94);
+          #include <colorspace_fragment>
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+    }));
+    const s0 = getDispenserSlot(0.5);
+    ring.position.set(s0.x * 0.82, d.ringHeightM, s0.z * 0.82);
+    ring.frustumCulled = false;
+    this.group.add(ring);
+  }
+
+  /** 열탄이 나오는 순간: 고리가 번쩍인다 */
+  dispense() {
+    this.ringUniforms.uFlash.value = 1;
+  }
+
+  _updateDispenser(dt, d) {
+    const u = this.ringUniforms;
+    u.uProgress.value = d.progress;
+    u.uPaused.value = d.isPaused ? 1 : 0;
+    u.uActive.value = d.active;
+    u.uCap.value = d.cap;
+    u.uFlash.value *= Math.exp(-5 * dt);
+    const key = `${d.cap}|${d.waitingSlots.join()}`;
+    if (key === this._slotKey) return;
+    this._slotKey = key;
+    this.cradles.count = this.slotLamps.count = d.cap;
+    for (let i = 0; i < d.cap; i++) this.slotLamps.setColorAt(i, d.waitingSlots[i] ? this._lampOn : this._lampOff);
+    this.slotLamps.instanceColor.needsUpdate = true;
   }
 
   /** 굴뚝 끝의 월드 좌표 */
@@ -368,7 +474,8 @@ export class HearthView {
   }
 
   /** spawnSteam(x, y, z, r): 굴뚝 증기 덩어리 */
-  update(dt, elapsedSec, steamPower, spawnParticle, spawnSteam) {
+  update(dt, elapsedSec, steamPower, dispenser, spawnParticle, spawnSteam) {
+    this._updateDispenser(dt, dispenser);
     const pulse = 1 + 0.12 * Math.sin(elapsedSec * 9.4) + 0.06 * Math.cos(elapsedSec * 16.2);
 
     this.emberMat.emissiveIntensity = (1.7 + 0.3 * Math.sin(elapsedSec * 5.2)) * pulse;

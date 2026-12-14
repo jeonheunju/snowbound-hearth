@@ -9,9 +9,10 @@
 import {
   BALANCE,
   R_MIN,
-  getSnowballMaxActive,
   getSnowballMaxHeat,
+  getInitialSnowDepthAt,
   getMaxBallRadius,
+  isGroundThawed,
   clampEmissiveIntensity,
   clampLightPool,
   getSteamNearFade,
@@ -22,10 +23,10 @@ import {
   getScorchRadius,
   getScorchStrength,
   getWakeNearFade,
-} from '../data/balance.js?v=77';
-import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=77';
-import { PLAYER } from '../config.js?v=77';
-import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=77';
+} from '../data/balance.js?v=78';
+import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=78';
+import { PLAYER } from '../config.js?v=78';
+import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=78';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',
@@ -320,18 +321,19 @@ export class ShatterFragment {
  */
 export class SnowballPool {
   constructor() {
-    this.capacity = BALANCE.snowball.maxActiveBallsCap;
+    this.capacity = BALANCE.snowball.poolCapacity;
     this.slots = Array.from({ length: this.capacity }, (_, i) => new ThermalSnowball(i));
     this.activeList = [];
     this.nextId = 1;
   }
 
-  getMaxActive(capLevel = 0) {
-    return getSnowballMaxActive(capLevel);
-  }
-
   getActiveCount() {
     return this.activeList.length;
+  }
+
+  /** v78: 열탄 한도에 드는 공의 수. 쪼개진 새끼 눈덩이와 이미 터진 공은 세지 않는다 */
+  getCoreCount() {
+    return this.activeList.filter((b) => b.generation === 0 && b.state !== SNOWBALL_STATES.EXPLODING).length;
   }
 
   getById(id) {
@@ -350,11 +352,11 @@ export class SnowballPool {
   }
 
   /**
-   * 풀에서 비활성 슬롯을 획득. 한도 초과 시 가장 오래된 비-HELD 구체(분열 세대 우선)를 재활용.
+   * 풀에서 비활성 슬롯을 획득. 풀이 가득 차면 가장 오래된 새끼 눈덩이(없으면 비-HELD 구체)를 재활용.
+   * 열탄 개수 한도(getSnowballMaxActive)는 배출대가 지킨다.
    */
-  acquire(opts = {}, capLevel = 0) {
-    const limit = this.getMaxActive(capLevel);
-    if (this.activeList.length >= limit) {
+  acquire(opts = {}) {
+    if (this.activeList.length >= this.capacity) {
       let victim = null;
       // 1순위: 가장 오래된 분열 세대 구체(generation >= 1) 중 HELD가 아닌 것
       for (let i = 0; i < this.activeList.length; i++) {
@@ -427,7 +429,6 @@ export class SnowballPool {
   deserialize(list, upgrades = {}) {
     this.clear();
     if (!Array.isArray(list)) return;
-    const capLevel = upgrades.maxActiveBalls ?? upgrades.snowballCap ?? 0;
     const maxRadius = getMaxBallRadius(upgrades.maxBallSize ?? upgrades.snowballSize ?? 0);
     const maxHeat = getSnowballMaxHeat(upgrades.coreHeat ?? upgrades.snowballHeat ?? 0);
     for (const item of list) {
@@ -451,9 +452,8 @@ export class SnowballPool {
           launchedByHammer: Boolean(item.launchedByHammer),
           overchargeTimer: Number(item.overchargeTimer) || 0,
           fromCourse: Boolean(item.fromCourse),
-          emberSource: item.emberSource ?? null,
-        },
-        capLevel
+          emberSource: item.emberSource === 'hearth' ? 'hearth' : null,
+        }
       );
     }
     this._rebuildActiveList();
@@ -631,7 +631,7 @@ export class SnowballView {
     this.nearGeom = createBoulderGeometry(THREE, 112, 72);
     this.farGeom = createBoulderGeometry(THREE, 36, 24);
     // 지나간 자리의 그을음: 지면 셰이더가 읽는 월드 격자 텍스처
-    this.scorch = new ScorchTrailField();
+    this.scorch = new ScorchTrailField((x, z) => isGroundThawed(game.snowGrid.getDepthAtWorld(x, z), getInitialSnowDepthAt(x, z)));
     this.scorchTex = new THREE.DataTexture(this.scorch.data, this.scorch.size, this.scorch.size, THREE.RGFormat, THREE.UnsignedByteType);
     this.scorchTex.wrapS = this.scorchTex.wrapT = THREE.RepeatWrapping;
     this.scorchTex.magFilter = this.scorchTex.minFilter = THREE.LinearFilter;
@@ -694,7 +694,7 @@ export class SnowballView {
     this._fragDummy = new THREE.Object3D();
 
     // 최대 40슬롯 PBR 용암 눈덩이 + 열탄 코어 + 바닥 접촉 그림자 사전 할당
-    const cap = BALANCE.snowball.maxActiveBallsCap;
+    const cap = BALANCE.snowball.poolCapacity;
     this.meshSlots = [];
     for (let i = 0; i < cap; i++) {
       const mat = createBoulderMaterial(THREE, this.textures);
@@ -866,7 +866,7 @@ export class SnowballView {
     const spread = point.radius * 0.55;
     const x = point.x + (Math.random() * 2 - 1) * spread;
     const z = point.z + (Math.random() * 2 - 1) * spread;
-    if (this.scorch.sample(x, z) < w.minScorch) return;
+    if (Math.max(this.scorch.sample(x, z), this.scorch.sampleHeat(x, z)) < w.minScorch) return;
     const y = this.game.getSnowSurfaceY(x, z);
 
     if (spawnParticle && Math.random() < w.emberChance * (0.4 + fade)) {

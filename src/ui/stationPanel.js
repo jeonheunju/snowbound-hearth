@@ -10,9 +10,8 @@ import {
   BALANCE,
   getRollTopSpeedFactor,
   UPGRADE_MAP,
-  getHammerLaunchSpeed,
-  R_MIN,
-  getHammerReboundMultiplier,
+  getBurstReachScale,
+  getBallSpawnIntervalSec,
   getSnowballExplodeRadius,
   getOverchargeDurationSec,
   getOverchargeMeltMultiplier,
@@ -62,8 +61,8 @@ import {
   getUpgradeCostById,
   getUpgradeCurrency,
   isUpgradePrereqMet,
-} from '../data/balance.js?v=77';
-import { ICON_SVG, UPGRADE_ICON_IMAGE, iconHtml } from './icons.js?v=77';
+} from '../data/balance.js?v=78';
+import { ICON_SVG, UPGRADE_ICON_IMAGE, iconHtml } from './icons.js?v=78';
 
 // v66: 밀기 힘 강화 표기 — 강화 0단계 밀기 힘 / 강화 0단계 최대치 공을 미는 속도를 기준으로 비교
 const topRollSpeedPct = (lvl) => Math.round(getRollTopSpeedFactor(lvl) * 100);
@@ -86,13 +85,13 @@ export function formatUpgradeStatDelta(id, lvl, maxLvl = UPGRADE_MAP[id].maxLeve
     }
     case 'hammerForce':
       return pair(
-        `${getHammerLaunchSpeed(R_MIN, lvl, false).toFixed(1)}m/s · ${getHammerReboundMultiplier(lvl).toFixed(2)}×`,
-        `${getHammerLaunchSpeed(R_MIN, next, false).toFixed(1)}m/s · ${getHammerReboundMultiplier(next).toFixed(2)}×`
+        `파쇄·폭발 범위 ${pct(getBurstReachScale(0, lvl) / getBurstReachScale())}%`,
+        `${pct(getBurstReachScale(0, next) / getBurstReachScale())}%`
       );
     case 'pressureBlast':
       return pair(
-        `폭발 ${getSnowballExplodeRadius(1.0, 100, 100, 0, false, lvl).toFixed(1)}m`,
-        `${getSnowballExplodeRadius(1.0, 100, 100, 0, false, next).toFixed(1)}m`
+        `폭발 ${getSnowballExplodeRadius(1.0, 100, 100, 0, false, lvl).toFixed(1)}m · 범위 ${pct(getBurstReachScale(lvl) / getBurstReachScale())}%`,
+        `${getSnowballExplodeRadius(1.0, 100, 100, 0, false, next).toFixed(1)}m · ${pct(getBurstReachScale(next) / getBurstReachScale())}%`
       );
     case 'overchargeChain':
       return pair(
@@ -130,6 +129,8 @@ export function formatUpgradeStatDelta(id, lvl, maxLvl = UPGRADE_MAP[id].maxLeve
       return pair(`열기 ${getSnowballMaxHeat(lvl)}`, `${getSnowballMaxHeat(next)}`);
     case 'maxActiveBalls':
       return pair(`최대 ${getSnowballMaxActive(lvl)}개`, `${getSnowballMaxActive(next)}개`);
+    case 'ballSpawnSpeed':
+      return pair(`재가열 ${getBallSpawnIntervalSec(lvl).toFixed(1)}초`, `${getBallSpawnIntervalSec(next).toFixed(1)}초`);
     case 'sprintBoots':
       return pair(`${getWalkSpeed(lvl).toFixed(1)}m/s`, `${getWalkSpeed(next).toFixed(1)}m/s`);
     case 'skiDash':

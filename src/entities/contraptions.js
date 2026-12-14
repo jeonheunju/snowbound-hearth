@@ -4,7 +4,7 @@
  * 1. 분열 게이트 (split_gate)       [키 1]: 3.2m 열선 아치, 부채꼴 분열(±18°~±32°), radius*0.72, speed*1.15, hitCount+1, gen+1
  * 2. 점프 램프 (launch_ramp)        [키 2]: 30° 가열 철제 도약대, 포물선 AIRBORNE 발사 -> 착탄 시 운석 크레이터 해빙 + 65% 속도 유지 구름
  * 3. 재점화 화로 (collector_hearth) [키 3]: 7~14m 느린 구슬(<3.5m/s) 흡입 -> 0.8초 재가열(heat=max, r>=기준 체급*1.5) -> 배출구 고속 재발사
- * 4. 자동 사출기 (dispenser)        [키 4]: dispenseInterval마다 지정 방향 자동 사출 (활성 수 < maxActiveBalls 엄격 준수)
+ * 4. 자동 사출기 (dispenser)        [키 4]: dispenseInterval마다 지정 방향 자동 사출 (열탄 수 < maxActiveBalls 엄격 준수)
  */
 
 import {
@@ -36,15 +36,15 @@ import {
   getTerrainSurfaceOffset,
   clampEmissiveIntensity,
   clampLightPool,
-} from '../data/balance.js?v=77';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=77';
-import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=77';
-import { SNOWBALL_STATES } from './snowball.js?v=77';
+} from '../data/balance.js?v=78';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=78';
+import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=78';
+import { SNOWBALL_STATES } from './snowball.js?v=78';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=77';
+} from '../art/steampunkMaterials.js?v=78';
 
 /** 재점화 화로 바닥 흡입 링 스케일 배율 (Lv 1: 7m -> 1.0×, Lv 5: 14m -> 2.0×) */
 export function getCollectorRingScale(unlockCollectorLevel = 1) {
@@ -330,7 +330,7 @@ export class ContraptionManager {
         const interval = getDispenserIntervalSec(dispenserLvl);
         c.timer -= dt;
         if (c.timer <= 0) {
-          if (pool.getActiveCount() < maxActive) {
+          if (pool.getCoreCount() < maxActive) {
             const r = Math.min(maxRadius, getDispenserSpawnRadius(dispenserLvl));
             const spd = getDispenserLaunchSpeed(dispenserLvl);
             const sx = c.x + fwdX * dDef.outletDistM;
@@ -352,8 +352,7 @@ export class ContraptionManager {
                 state: SNOWBALL_STATES.FREE_ROLLING,
                 launchedByHammer: true,
                 fromCourse: true,
-              },
-              up.maxActiveBalls || 0
+              }
             );
             if (spawned) {
               c.timer = interval;
@@ -444,9 +443,9 @@ export class ContraptionManager {
           ball.fromCourse = true;
           ball.launchedByHammer = true;
 
-          // 자식 #1..(splitCount-1): 활성 한도(maxActive) 이내에서만 풀 획득하여 무한 증식 원천 차단
+          // 자식 #1..(splitCount-1): 풀 용량 이내에서만 풀 획득하여 무한 증식 원천 차단
           for (let k = 1; k < splitCount; k++) {
-            if (pool.getActiveCount() >= maxActive) break;
+            if (pool.getActiveCount() >= pool.capacity) break;
             const ak = baseYaw + angles[k];
             const spreadT = splitCount > 1 ? (k / (splitCount - 1)) * 2 - 1 : 0;
             const cx = originX + latX * (spreadT * 0.42);
@@ -473,8 +472,7 @@ export class ContraptionManager {
                 overchargeTimer: parentOver,
                 gateCooldown: gDef.cooldownSec,
                 fromCourse: true,
-              },
-              up.maxActiveBalls || 0
+              }
             );
             if (child) spawnedTotal++;
           }

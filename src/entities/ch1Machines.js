@@ -34,10 +34,10 @@ import {
   getSledSkidTrail,
   getSweeperPulseThinDepth,
   getSweeperRadius,
-} from '../data/balance.js?v=77';
-import { PLAYER, WORLD } from '../config.js?v=77';
-import { SNOWBALL_STATES } from './snowball.js?v=77';
-import { findBlockingLandmark, isOnOutpostFloor, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=77';
+} from '../data/balance.js?v=78';
+import { PLAYER, WORLD } from '../config.js?v=78';
+import { SNOWBALL_STATES } from './snowball.js?v=78';
+import { findBlockingLandmark, isOnOutpostFloor, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=78';
 
 const MACHINE_TYPES = CH1_MACHINES.map((m) => m.id);
 
@@ -242,7 +242,7 @@ export class Ch1MachineManager {
     m.skidAccumM += moved;
     if (m.skidAccumM < s.skidStepM) return;
     m.skidAccumM = 0;
-    const area = sim.snowGrid.meltCircle(m.x, m.z, trail.widthM * 0.5, trail.meltDepth);
+    const area = sim.meltForTank(m.x, m.z, trail.widthM * 0.5, trail.meltDepth);
     sim._collectMeltwater(area, m.x, m.z);
   }
 
@@ -347,6 +347,7 @@ export class Ch1MachineManager {
   _updateKicker(m, dt, sim) {
     const s = BALANCE.machines.spring_kicker;
     m.kickSec = Math.max(0, m.kickSec - dt);
+    if (sim.getTankPressure().isBlocked) return; // 착탄한 물을 담을 자리가 없다
     for (const ball of sim.snowballPool.activeList.slice()) {
       const state = ball.state;
       if (state !== SNOWBALL_STATES.FREE_ROLLING && state !== SNOWBALL_STATES.AIRBORNE && state !== SNOWBALL_STATES.HELD_ROLLING) continue;
@@ -381,7 +382,7 @@ export class Ch1MachineManager {
     const { id } = ball;
     sim.snowballPool.release(ball);
     for (const a of getKickerFanAnglesRad(count)) {
-      sim.snowballPool.acquire({ ...shot, vx: Math.sin(m.yaw + a) * horiz, vz: Math.cos(m.yaw + a) * horiz }, up.maxActiveBalls || 0);
+      sim.snowballPool.acquire({ ...shot, vx: Math.sin(m.yaw + a) * horiz, vz: Math.cos(m.yaw + a) * horiz });
     }
     m.kickSec = s.kickSec;
     sim.events.push({ type: 'kicker_launched', id: m.id, ballId: id, splitCount: count, radius, yaw: m.yaw, x: m.x, y: m.y + s.launchHeightM, z: m.z });

@@ -29,8 +29,8 @@ npm start                  # http://localhost:4173
 
 ## 코어 루프
 
-1. 화로 불똥(v68): 거점 보일러 꼭대기 화구와 설치한 재점화 화로에서 불똥이 저절로 튀어나와 2.4~5.5m 안에 떨어지고 `R_MIN` 눈덩이로 뭉친다 (`CORE_THROWN` → `CORE_FORMING` → `FREE_ROLLING`). 활성 수가 한도 미만일 때만 나온다. 화로 곁 `[E]`로 직접 꺼낼 수도 있다. 주머니 `[F]` 투척은 폐기했으니 되살리지 않는다.
-2. 맨손으로 시작 → 굴릴수록 무거워지고 느려짐 → 최대치(`isMaxed`)에 닿으면 자동으로 손에서 놓임 → 좌클릭 주먹 연타로 파쇄 → 파편(`ShatterFragment`)이 흩어져 눈을 녹임 → 2~3분 안에 동결 부품을 캐서 해동(망치 해금 고철 55) → 생존자 정비대에서 `unlockThermalHammer` → 망치 날리기·리바운드 오버차지·우클릭 압력 폭발·음파 탐지.
+1. 열탄 배출대(v78): 공은 거점 보일러 앞 배출대에서만, 재가열 시간마다 저절로 나온다. 클릭·`[E]`로 공을 만드는 길은 없고 되살리지 않는다. 출구 → 받침 착지 → `CORE_FORMING` → `FREE_ROLLING`(`R_MIN`). 주머니 `[F]` 투척도 폐기.
+2. [E]/좌홀드로 굴려 키우고, 좌클릭으로 금을 내 깨뜨려(파쇄) 둘레를 녹인다. 이동은 굴리기, 주먹·망치는 균열·파쇄·리바운드(오버차지) 몫이다. 망치 해금 뒤 우클릭은 압력 폭발.
 3. 눈 75% 이상 해빙 → 동결 고철 더미 `EXPOSED` → 좌클릭/[E] → 삽→곡괭이→증기 드릴 자동 스왑, 3~5회 발굴 (3구역 약 210개, 6티어).
 4. 자원 (v73)
    - 융해수(`portableWater`, L): 눈을 녹이면 휴대 탱크에 쌓인다. 보일러 앞 `[E]`로 비우면 증기 동력(`steamPower`, ⚡)이 된다. 눈덩이·이동·망치 체급과 기계 성능 강화에 쓴다.
@@ -42,11 +42,11 @@ npm start                  # http://localhost:4173
 
 ### v66~v68 수식 (전부 `src/data/balance.js`)
 
-- 밀기 힘(`maxBallSize`) 하나로 한계 크기·최고 속도·가속이 같이 정해진다: `getPushCapacity` → `getBallPushSpeedFactor`(한계 반지름에서 정확히 0) → `getMaxBallRadius`(부하 1.0 지점 역산). 최대 크기를 따로 적지 않는다.
+- 밀기 힘(`maxBallSize`) 하나로 한계 크기·최고 속도·가속이 같이 정해진다: `getPushCapacity` → `getBallPushSpeedFactor`(최대 크기에서도 `minSpeedFactor` 보장) → `getMaxBallRadius`(밀기 힘 역산). 최대 크기를 따로 적지 않는다.
 - 굴리기 속도 = `getRollPushSpeedFactor` = 최고 속도 상한 × 탄력(`player.rollMomentum`, `stepRollMomentum`) × 크기 감속. 손동작도 같은 탄력을 쓴다(`getRollStroke`, `getRollStrokeScale`).
 - `R_MIN`은 0.24. 발사력·해빙 깊이·장치 수식은 `refRadiusM`(0.45)을 기준으로 한다. `R_MIN`으로 바꾸면 밸런스가 틀어진다.
-- 불똥 수치는 `BALANCE.ember`. `ball.emberSource`가 있으면 아직 건드리지 않은 불똥이고, 재점화 화로는 이를 빨아들이지 않는다. 기다리는 불똥은 전체 한도의 1/4까지만, 가까운 화로끼리 나눠 쌓인다(`getEmberWaitingCap`). 이 몫을 늘리면 자동 사출기 연쇄가 막힌다.
-- 망치로 날린 움직이는 최대치 공은 리바운드, 멈춘 최대치 공만 파쇄 타격.
+- `ball.emberSource`가 있으면 아직 건드리지 않은 열탄이고, 재점화 화로는 이를 빨아들이지 않는다.
+- 움직이는 공을 망치로 때리면 리바운드(오버차지), 멈춘 공은 균열만 쌓인다.
 
 ### 열기 구체 겉모습 (v69)
 
@@ -73,8 +73,8 @@ npm start                  # http://localhost:4173
 ### 융해수·해동·HUD (v73, 대동결 개편 1/4)
 
 - 녹인 면적의 정산은 `GameSimulation._collectMeltwater` 한 곳만 지난다. 새 해빙 수단도 이 함수를 부른다. `steamPower`를 직접 올리지 않는다.
-- 첫 탱크는 실제 게임 로직을 봇으로 돌려 약 30초에 차도록 `BALANCE.water.baseLitersPerM2`를 맞췄다(10회 평균 31.8초). 굴리기·파쇄 해빙 수치를 바꾸면 다시 잰다.
-- `[E]` 순서: 굴리기 해제 → 발굴 → 바라보는 거점 작업대(배출·해동·강화·무전기) → 소형 기계(태엽·썰매) → 덩어리 줍기 → 눈덩이 잡기 → 불똥 꺼내기. 화면 안내(`_updateTargetPrompt`)도 같은 순서를 지킨다.
+- 첫 탱크는 실제 게임 로직을 봇으로 돌려 30초 안팎에 차도록 `BALANCE.water.baseLitersPerM2`를 맞췄다(v78 봇 1회 25초, 밸런스 시뮬 33초). 굴리기·파쇄 해빙 수치를 바꾸면 다시 잰다.
+- `[E]` 순서: 굴리기 해제 → 발굴 → 바라보는 거점 작업대(배출·해동·강화·무전기) → 소형 기계(태엽·썰매) → 덩어리 줍기 → 눈덩이 잡기. 과압이면 굴리던 중에도 보일러 앞 `[E]`가 배출을 먼저 한다. 화면 안내(`_updateTargetPrompt`)도 같은 순서를 지킨다.
 - HUD 휴대 칸은 `getSledInfo()`로 썰매 적재량도 보여 준다.
 - 구역별 해빙 면적은 `snowField.zoneMeltedM2`에 쌓이고 목표는 `zones[].meltGoalM2`. 온도계는 `getValleyTemperatureC(녹인 면적, 복구한 설비 수)`이다. `world.restoredMachines`는 앞으로 나올 지열 설비용이며 소형 기계는 올리지 않는다.
 - 밸런스 시뮬은 탱크 용량·거점 왕복·해동 1칸까지 계산한다. 강화 비용은 이 수입에 맞춘 값이라 물 수치를 바꾸면 같이 본다.
@@ -84,7 +84,7 @@ npm start                  # http://localhost:4173
 
 - 통나무 산장과 장작 창고는 폐기했다. 되살리지 않는다. `WORLD.outpostPos`는 북동쪽 산림 관리소이며 거점과 다르다.
 - 거점 배치는 `BALANCE.outpost.layout` 한 곳(`config.js`의 `OUTPOST`). 3D 뷰와 충돌(`outpost01_*`)이 같은 값을 읽는다. 보일러 몸통만 `hearth.colliderRadiusM` 원으로 막는다.
-- `layout.floors` 위에는 눈이 거의 없고 고철 더미·코스 장치·풀·불똥이 놓이지 않는다(`isOnOutpostFloor`). 거점이 선 반경 16m 안은 평지다.
+- `layout.floors` 위에는 눈이 거의 없고 고철 더미·코스 장치·풀이 놓이지 않는다(`isOnOutpostFloor`). 거점이 선 반경 16m 안은 평지다.
 - 작업대 선택은 `_findStation()`: 거리(`getStationRangeM`)와 바라보는 방향(`getStationAimScore`). 정비대·공학대 `[E]`는 `station_opened` 이벤트를 보내고 전용 화면이 열린다.
 - 해동 시간은 `getThawDurationSec(종류, 해동로 강화, 온도 보너스)`. 해동로 강화는 `upgrades.furnaceSpeed`.
 - 움직이지 않는 구조물은 `PartBatch`로 재질별 메시 하나로 합친다. 랙 자재는 InstancedMesh이고 표시 수는 `getRackDisplayCounts`(상한 있음).
@@ -144,6 +144,14 @@ scripts/               dev-server.mjs, process-assets.py(그림 변환), deploy-
 assets/                models/hearth_stage2.glb, ui/ui_top_center_hud.png,
                        textures/, decals/, icons/, story/, keyart/ (.webp)
 ```
+
+## v78 리밸런싱 규칙
+
+- 배출대: `BALANCE.ballDispenser`, `getBallSpawnIntervalSec`(강화 `ballSpawnSpeed`), `getSnowballMaxActive`(Lv0 2개). 한도는 원본 열탄(`generation 0`)만 센다(`pool.getCoreCount`). 한도면 타이머가 멈추고 깨지면 이어서 돈다. 화면과 3D 고리는 `getDispenserStatus()` 하나를 읽는다.
+- 속도: 크기 70%까지 완만, 그 뒤 급격(`heavyCurvePow`), 최대 크기에서도 `minSpeedFactor`. 타격 추진(`getStrikeNudgeSpeed`)은 같은 공을 굴리는 속도의 `impulseRollCap`을 넘지 못한다. **항상 굴리기 > 주먹질**.
+- 파쇄·폭발 범위는 `getBurstReachScale(압력 폭발, 열기 망치)` 배율 하나로 줄이고 키운다(기본 0.5).
+- 지면 단계는 눈 → 흙 → 풀 한 방향이다. `isGroundThawed`인 칸에는 그을음을 찍지 않고, 처음 찍힌 그을음도 `sootFadeSec` 동안 사라진다.
+- 탱크: 100~130%는 과압(`getTankPressure`): 이동·밀기 감속, 안전 밸브 김, 가장자리 비네트, 보일러 방향 배지. 130%면 굴리기·타격·녹이기를 막는다. 그때 이미 날아가던 파편의 물은 `resources.waterReserve`에 남겨 다음 배출에 함께 정산한다(유실 0). 플레이어가 눈을 녹이는 새 수단은 `meltForTank`를 거친다.
 
 ## Git · 배포
 

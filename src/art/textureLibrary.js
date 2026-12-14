@@ -7,7 +7,7 @@
  * - 브라우저 전용. 시뮬레이션 코어에서 부르지 않는다.
  */
 
-import { VERSION } from '../config.js?v=77';
+import { VERSION } from '../config.js?v=78';
 
 const TEXTURE_DIR = 'assets/textures';
 const DECAL_DIR = 'assets/decals';

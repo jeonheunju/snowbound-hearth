@@ -11,7 +11,7 @@ export const BLACKBOX_LOGS = Object.freeze([
     id: 'log_01_wake',
     title: '기상',
     photoPath: 'assets/story/log_bunker_seal.webp',
-    lines: ['…치직. 여기는 제1 지열 대피소. 벙커 해치 개방 확인.', '보일러는 아직 살아 있다. 불똥을 굴려 주변 눈부터 치워 주기 바란다.'],
+    lines: ['…치직. 여기는 제1 지열 대피소. 벙커 해치 개방 확인.', '보일러는 아직 살아 있다. 열탄을 굴려 주변 눈부터 치워 주기 바란다.'],
     clue: '주파수를 맞추는 중. 잠시 기다린다',
     target: null,
   },

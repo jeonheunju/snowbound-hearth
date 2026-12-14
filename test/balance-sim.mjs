@@ -1,5 +1,5 @@
 ﻿/**
- * SNOWBOUND HEARTH — v76 Ch.1 전체 성장 흐름 밸런스 시뮬레이션
+ * SNOWBOUND HEARTH — v78 Ch.1 전체 성장 흐름 밸런스 시뮬레이션
  * 실행: node test/balance-sim.mjs
  *
  * 처음 눈을 굴릴 때부터 Ch.1 완주(정비 구역 8,000 m² + 소형 기계 6종 + 기계별 핵심 강화)까지를 1초 단위로 돌린다.
@@ -40,7 +40,9 @@ import {
   getRollMomentumFactor,
   getRollMomentumRampSec,
   getSnowballRadiusDelta,
-  getMaxBallShatterHits,
+  getBallShatterHits,
+  getBallSpawnIntervalSec,
+  getOverpressureSpeedMult,
   getShatterFragmentCount,
   getShatterFragmentRange,
   getShatterFragmentMeltRadius,
@@ -87,8 +89,8 @@ import {
   getRelayPressureMult,
   getRelayWarmLineSpeedMult,
   getScrapRequiredHits,
-} from '../src/data/balance.js?v=77';
-import { SCRAP_LAYOUT } from '../src/entities/scrapMounds.js?v=77';
+} from '../src/data/balance.js?v=78';
+import { SCRAP_LAYOUT } from '../src/entities/scrapMounds.js?v=78';
 
 // 지열 간헐천 5 + Thermal Roll-Bot 3 중 1·2구역 앞부분의 자연 해동 임계 해빙 면적
 const TREASURE_DISCOVERY_SCHEDULE = [
@@ -209,7 +211,7 @@ function integrateRollCycle({ up, moveSpd, snowDepth, maxR, maxSec = Infinity })
 }
 
 /** 파쇄 1회의 기대 해빙 면적: 중심 원 + 파편 원들의 무작위 겹침 보정 */
-function getShatterAreaM2({ radius, heatRatio, blastLevel, seekLevel, meltResistance, snowDepth }) {
+function getShatterAreaM2({ radius, heatRatio, blastLevel, hammerLevel, seekLevel, meltResistance, snowDepth }) {
   const depth = getShatterMeltDepth(radius, heatRatio, blastLevel, 0);
   const clear = Math.min(1, depth / meltResistance / snowDepth);
   const count = getShatterFragmentCount(radius, blastLevel);
@@ -218,9 +220,9 @@ function getShatterAreaM2({ radius, heatRatio, blastLevel, seekLevel, meltResist
     count * Math.PI * Math.pow(getShatterFragmentMeltRadius(radius, blastLevel), 2) *
     (1 - seekRatio + seekRatio * Math.pow(getShatterSeekMeltBonus(seekLevel), 2));
   const fresh = SHATTER_FRESH_SNOW_RATIO + (1 - SHATTER_FRESH_SNOW_RATIO) * seekRatio * seekRatio;
-  const fieldArea = Math.PI * Math.pow(getShatterFragmentRange(radius, blastLevel), 2);
+  const fieldArea = Math.PI * Math.pow(getShatterFragmentRange(radius, blastLevel, hammerLevel), 2);
   const covered = fieldArea * (1 - Math.exp(-fragArea / fieldArea));
-  return (covered + Math.PI * Math.pow(getShatterCoreMeltRadius(radius), 2)) * clear * fresh;
+  return (covered + Math.PI * Math.pow(getShatterCoreMeltRadius(radius, blastLevel, hammerLevel), 2)) * clear * fresh;
 }
 
 export function computeInstantRates(simState, zoneId, skillFactor) {
@@ -248,7 +250,11 @@ export function computeInstantRates(simState, zoneId, skillFactor) {
   const slamCycleSec = hammerUnlocked ? Math.max(SLAM_CYCLE_MIN, SLAM_CYCLE_BASE - 0.35 * up.snowAbsorption - 0.16 * up.hammerForce) : Infinity;
   const fullCycle = integrateRollCycle({ up, moveSpd: effMoveSpd, snowDepth, maxR });
   const cycle = hammerUnlocked ? integrateRollCycle({ up, moveSpd: effMoveSpd, snowDepth, maxR, maxSec: slamCycleSec }) : fullCycle;
-  const supplySec = getSupplySec(simState, travelSpd);
+  // v78: 배출대가 열탄을 다시 달구는 시간보다 빨리 깨뜨리면 그만큼 기다린다
+  const spawnSec = getBallSpawnIntervalSec(up.ballSpawnSpeed);
+  const punchSec = getBallShatterHits(up.maxBallSize, hammerUnlocked) * (hammerUnlocked ? BALANCE.shatter.hammerCooldownSec : BALANCE.shatter.punchCooldownSec) * PUNCH_HUMAN_MULT;
+  const useSec = hammerUnlocked ? slamCycleSec : fullCycle.sec + punchSec;
+  const supplySec = Math.max(getSupplySec(simState, travelSpd), spawnSec - useSec);
   const avgManualR = cycle.avgR;
   const avgManualHit = hammerUnlocked ? 1.1 + 0.14 * up.hammerForce : 0;
   const overDur = getOverchargeDurationSec(up.overchargeChain);
@@ -268,7 +274,7 @@ export function computeInstantRates(simState, zoneId, skillFactor) {
   let manualSlamAreaPerSec = 0;
   let rollShare = fullCycle.sec / (fullCycle.sec + supplySec); // 전체 시간 중 실제로 새 눈을 굴리는 비율
   if (hammerUnlocked) {
-    const slamR = getSnowballExplodeRadius(cycle.endR, maxHeat * avgHeatRatio, maxHeat, avgManualHit, false, up.pressureBlast, up.overchargeChain, 0);
+    const slamR = getSnowballExplodeRadius(cycle.endR, maxHeat * avgHeatRatio, maxHeat, avgManualHit, false, up.pressureBlast, up.overchargeChain, 0, up.hammerForce);
     const slamDepth = getSnowballExplodeMeltDepth(cycle.endR, maxHeat * avgHeatRatio, maxHeat, avgManualHit, up.pressureBlast, 0);
     const slamClearFrac = Math.min(1.0, (slamDepth / meltResistance) / snowDepth);
     const splitKids = shouldSnowballSplit(cycle.endR, 0) ? getSnowballSplitCount(cycle.endR, maxHeat * avgHeatRatio, maxHeat, up.pressureBlast) : 0;
@@ -279,11 +285,9 @@ export function computeInstantRates(simState, zoneId, skillFactor) {
   }
 
   // 최대치 파쇄: 맨손은 매 주기, 망치는 내려찍기보다 나을 때만 선택
-  const hits = getMaxBallShatterHits(up.maxBallSize, hammerUnlocked);
-  const hitSec = hammerUnlocked ? BALANCE.shatter.hammerCooldownSec : BALANCE.shatter.punchCooldownSec;
-  const shatterCycleSec = fullCycle.sec + hits * hitSec * PUNCH_HUMAN_MULT + supplySec;
+  const shatterCycleSec = fullCycle.sec + punchSec + supplySec;
   const shatterAreaPerSec =
-    (getShatterAreaM2({ radius: maxR, heatRatio: 1, blastLevel: up.pressureBlast, seekLevel: up.shatterSeeking, meltResistance, snowDepth }) / shatterCycleSec) * manualDuty;
+    (getShatterAreaM2({ radius: maxR, heatRatio: 1, blastLevel: up.pressureBlast, hammerLevel: up.hammerForce, seekLevel: up.shatterSeeking, meltResistance, snowDepth }) / shatterCycleSec) * manualDuty;
   manualSlamAreaPerSec = Math.max(manualSlamAreaPerSec, shatterAreaPerSec);
 
   const manualRollAreaPerSec = fullRollAreaPerSec * rollShare;
@@ -300,7 +304,7 @@ export function computeInstantRates(simState, zoneId, skillFactor) {
     litersOf(manualAreaPerSec * manualOverDuty, avgManualHit + 1, true);
 
   // v73: 거점에 들르는 주기. 화로 불똥을 가지러 가는 길에 탱크를 비운다
-  const visitSec = (hammerUnlocked ? slamCycleSec : fullCycle.sec + hits * hitSec * PUNCH_HUMAN_MULT) + supplySec;
+  const visitSec = useSec + supplySec;
   const frontierM = getFrontierM(simState);
 
   // ── v75 소형 기계 ──
@@ -346,9 +350,18 @@ export function computeInstantRates(simState, zoneId, skillFactor) {
   };
 }
 
-/** 한 번 오가는 동안 정산할 수 있는 물의 한도. 배관이 닿는 만큼은 들판에서 한 번 더 비운다 */
+/** 과압 없이 한 번 오가는 동안 담을 수 있는 물. 배관이 닿는 만큼은 들판에서 한 번 더 비운다 */
 function getTripCapacityL(simState) {
   return getPortableTankCapacity(simState.upgrades.tankCapacity) * (1 + getRelayCover(simState));
+}
+
+/** v78: 100%까지는 제 속도로, 130%까지는 과압 감속만큼 느리게 차고, 그 뒤로는 멈춘다 */
+function fillTank(simState, litersPerSec, sec, water = 0) {
+  const cap = getTripCapacityL(simState);
+  const limit = cap * BALANCE.water.overpressureRatio;
+  const calmSec = Math.min(sec, Math.max(0, cap - water) / Math.max(1e-9, litersPerSec));
+  const calm = water + litersPerSec * calmSec;
+  return Math.min(limit, calm + litersPerSec * getOverpressureSpeedMult(true) * (sec - calmSec));
 }
 
 /** 한 번 오간 물의 증기 동력. 중계 말뚝으로 비운 몫에는 가압 보너스가 붙는다 */
@@ -360,7 +373,7 @@ function settleTrip(simState, liters) {
 /** 탱크 용량과 거점 왕복 주기까지 따진 실제 증기 동력 수입 (초당) */
 export function getSteamIncomePerSec(simState, rates) {
   const cycle = rates.visitSec + rates.haulSec + DROP_OFF_SEC;
-  return settleTrip(simState, Math.min(getTripCapacityL(simState), rates.litersPerSec * cycle)) / cycle;
+  return settleTrip(simState, fillTank(simState, rates.litersPerSec, cycle)) / cycle;
 }
 
 const MACHINE_IDS = CH1_MACHINES.map((m) => m.id);
@@ -396,7 +409,6 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 30, useMa
     scrap: 0,
     totalScrap: 0,
     water: 0,
-    overflowL: 0,
     drains: 0,
     carried: [],        // 들고 있는 동결 부품
     waiting: [],        // 캤지만 손이 모자라 현장에 남겨 둔 부품
@@ -467,12 +479,13 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 30, useMa
     const away = simState.awaySec > 0;
     if (away) simState.awaySec = Math.max(0, simState.awaySec - dt);
     else simState.sinceVisitSec += dt;
-    const dArea = (away ? rates.autoAreaPerSec : rates.totalAreaPerSec) * dt;
-    simState.meltedAreaM2 += dArea;
+    // 과압이면 느려지고, 130%에 닿으면 배출할 때까지 손으로는 더 녹이지 못한다
     const tankCap = getTripCapacityL(simState);
-    const gainL = away ? 0 : rates.litersPerSec * dt;
-    simState.overflowL += Math.max(0, simState.water + gainL - tankCap);
-    simState.water = Math.min(tankCap, simState.water + gainL);
+    const water = away ? simState.water : fillTank(simState, rates.litersPerSec, dt, simState.water);
+    const work = rates.litersPerSec > 0 ? (water - simState.water) / (rates.litersPerSec * dt) : 0;
+    const dArea = (rates.autoAreaPerSec + (rates.totalAreaPerSec - rates.autoAreaPerSec) * (away ? 0 : work)) * dt;
+    simState.meltedAreaM2 += dArea;
+    simState.water = water;
 
     // 해동로: 한 번에 하나
     if (simState.furnaceChunk) {
@@ -639,7 +652,7 @@ export function runBalanceSimulation({ skillFactor = 1.0, maxMinutes = 30, useMa
 const isMain = import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('balance-sim.mjs');
 
 if (isMain) {
-  console.log('=== SNOWBOUND HEARTH — v76 Ch.1 Full Growth Balance Simulation ===\n');
+  console.log('=== SNOWBOUND HEARTH — v78 Ch.1 Full Growth Balance Simulation ===\n');
 
   const avg = runBalanceSimulation();
   const casual = runBalanceSimulation({ skillFactor: 0.85 });

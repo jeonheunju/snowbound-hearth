@@ -5,7 +5,7 @@
  * - ICON_SVG: 그림이 없는 강화의 아이콘이자, 그림을 못 읽었을 때의 대체 아이콘
  */
 
-import { VERSION } from '../config.js?v=77';
+import { VERSION } from '../config.js?v=78';
 
 export const ICON_IMAGES = Object.freeze([
   'heat_stake', 'hand_sled', 'clockwork_pinger', 'scrap_sweeper', 'spring_kicker', 'relay_valve',
@@ -27,6 +27,7 @@ export const UPGRADE_ICON_IMAGE = Object.freeze({
   snowAbsorption: 'thermal_gloves',
   coreHeat: 'heat_core',
   maxActiveBalls: 'heat_core',
+  ballSpawnSpeed: 'heat_core',
   edgeMeltConduction: 'heat_core',
   shatterSeeking: 'heat_core',
   sprintBoots: 'sprint_boots',

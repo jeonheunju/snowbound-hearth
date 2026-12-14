@@ -4,20 +4,26 @@
  * 플레이어를 따라다니는 정사각 창을 나머지 연산(토러스)으로 감아 쓰는 8비트 격자.
  * 해빙 깊이·면적·정산은 snowField/snowChunks가 그대로 담당하고, 여기 값은 지면 셰이더의 색·광택·요철에만 쓰인다.
  * v70: 칸마다 [그을음, 열기] 두 값. 열기는 몇 초 만에 식고, 식는 동안 경계가 부글거린다.
+ * v78: 지면 단계는 한 방향(눈 -> 흙 -> 풀)이다. 이미 풀 단계에 닿은 칸(isLocked)에는 그을음을 새로 찍지 않고,
+ *      처음 녹일 때 찍힌 그을음도 시간이 지나면 옅어져 풀 단계로 넘어간다.
  */
 
-import { BALANCE, getScorchFalloff, getTrailHeatFalloff } from './data/balance.js?v=77';
+import { BALANCE, getScorchFalloff, getTrailHeatFalloff } from './data/balance.js?v=78';
 
 export class ScorchTrailField {
-  constructor() {
+  /** isLocked(x, z): 풀 단계에 닿아 다시 흙으로 돌아가면 안 되는 자리인지 */
+  constructor(isLocked = () => false) {
     const c = BALANCE.scorchTrail;
+    this.isLocked = isLocked;
     this.size = c.gridCells;
     this.mask = this.size - 1; // gridCells는 2의 거듭제곱
     this.cell = c.cellM;
     this.windowM = this.size * this.cell;
     this.data = new Uint8Array(this.size * this.size * 2); // [그을음, 열기]
     this.hotRows = new Uint8Array(this.size); // 열기가 남은 줄만 식힌다
+    this.sootRows = new Uint8Array(this.size); // 그을음이 남은 줄만 옅어진다
     this._coolAcc = 0;
+    this._fadeAcc = 0;
     this.cx = 0;
     this.cz = 0;
     this.dirty = true;
@@ -26,6 +32,7 @@ export class ScorchTrailField {
   clear() {
     this.data.fill(0);
     this.hotRows.fill(0);
+    this.sootRows.fill(0);
     this.dirty = true;
   }
 
@@ -82,8 +89,9 @@ export class ScorchTrailField {
         const v = Math.round(255 * strength * getScorchFalloff(u));
         const heat = Math.round(255 * strength * getTrailHeatFalloff(u));
         const k = ((iz & mask) * size + (ix & mask)) * 2;
-        if (v > data[k]) {
+        if (v > data[k] && !this.isLocked(px + x0, pz + z0)) {
           data[k] = v;
+          this.sootRows[iz & mask] = 1;
           this.dirty = true;
         }
         if (heat > data[k + 1]) {
@@ -95,23 +103,34 @@ export class ScorchTrailField {
     }
   }
 
-  /** 열기만 일정한 속도로 식힌다. 그을음은 남는다 */
+  /** 열기는 몇 초 만에 식고, 그을음은 천천히 옅어진다 */
   cool(dt) {
-    this._coolAcc += (255 * dt) / BALANCE.scorchTrail.heatCoolSec;
+    const c = BALANCE.scorchTrail;
+    this._coolAcc += (255 * dt) / c.heatCoolSec;
     const step = Math.floor(this._coolAcc);
-    if (step < 1) return;
-    this._coolAcc -= step;
-    const { data, size, hotRows } = this;
+    if (step >= 1) {
+      this._coolAcc -= step;
+      this._decay(this.hotRows, 1, step);
+    }
+    this._fadeAcc += (255 * dt) / c.sootFadeSec;
+    if (this._fadeAcc >= c.sootFadeStep) {
+      this._fadeAcc -= c.sootFadeStep;
+      this._decay(this.sootRows, 0, c.sootFadeStep);
+    }
+  }
+
+  _decay(rows, channel, step) {
+    const { data, size } = this;
     for (let row = 0; row < size; row++) {
-      if (!hotRows[row]) continue;
-      let hot = 0;
+      if (!rows[row]) continue;
+      let left = 0;
       const end = (row + 1) * size * 2;
-      for (let k = row * size * 2 + 1; k < end; k += 2) {
+      for (let k = row * size * 2 + channel; k < end; k += 2) {
         if (data[k] === 0) continue;
         data[k] = data[k] > step ? data[k] - step : 0;
-        hot |= data[k];
+        left |= data[k];
       }
-      if (!hot) hotRows[row] = 0;
+      if (!left) rows[row] = 0;
       this.dirty = true;
     }
   }

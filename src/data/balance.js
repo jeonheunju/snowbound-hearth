@@ -88,14 +88,19 @@ export const BALANCE = Object.freeze({
     edgeNoise: 0.17,         // 경계를 흐트러뜨리는 노이즈 폭
     rimAO: 0.14,             // 림 음영 깊이
     coldRimKeep: 0.12,       // 이미 녹은 땅 위 궤적: 식은 뒤에 남는 슬러시 고리 비율
-    wetDark: [0.108, 0.068, 0.038],
-    wetLight: [0.205, 0.132, 0.072],
-    warmDark: [0.168, 0.112, 0.058],
-    warmLight: [0.270, 0.184, 0.096],
+    // v78: 거무죽죽하던 흙을 따뜻한 고산 갈색으로
+    wetDark: [0.170, 0.104, 0.054],
+    wetLight: [0.310, 0.196, 0.104],
+    warmDark: [0.240, 0.154, 0.078],
+    warmLight: [0.385, 0.258, 0.134],
+    mudDark: [0.120, 0.072, 0.038],    // 막 지나간 궤적
+    mudLight: [0.200, 0.124, 0.066],
+    charDark: [0.070, 0.043, 0.026],   // 궤적 한가운데
+    charLight: [0.125, 0.080, 0.048],
     dryGrass: [0.165, 0.178, 0.066],
     dryGrassMix: 0.62,
     // v77: 노출된 흙에 섞는 그림(thawed_soil). 그림 평균 밝기가 위 흙 색과 맞도록 gain을 곱한다
-    soilMap: { tilesPerM: 0.22, gain: 1.15, wetMix: 0.8, warmMix: 0.68, relief: 0.4 },
+    soilMap: { tilesPerM: 0.22, gain: 1.7, wetMix: 0.8, warmMix: 0.68, relief: 0.4 },
   },
 
   // v69: 열기 구체(Thermal Core Boulder) 겉모습 — 검갈색 현무암 껍질 + 용암 균열 + 젖은 슬러시 얼음 막
@@ -140,6 +145,8 @@ export const BALANCE = Object.freeze({
     strengthPerHeat: 0.18,
     contactGapRatio: 0.25,   // 지면과의 틈이 이 비율보다 작을 때만 자국을 남긴다
     uploadMinSec: 0.05,
+    sootFadeSec: 26,         // v78: 처음 녹인 길의 그을음이 흙빛으로 돌아오는 시간
+    sootFadeStep: 8,         // 한 번에 옅어지는 양 (0~255)
     heatCoolSec: 2.2,        // v70: 갓 지나간 자리의 열기가 식는 시간 (이 동안 경계가 부글거린다)
     heatCoreRatio: 0.8,
     rimRoughness: 0.16,      // 끓는 슬러시 림의 젖은 광택
@@ -238,11 +245,10 @@ export const BALANCE = Object.freeze({
   // 중앙 화로(Hearth) 기준점
   hearth: {
     colliderRadiusM: 1.35,     // v74: 지열 보일러 몸통
-    summonRangeM: 4.2,
+    nearRangeM: 4.2,
     warmRadiusM: 4.0,
     warmHeatPerSec: 28.0,
-    spawnHeatRatio: 0.25,
-    clearSnowRadiusM: 2.4,
+    clearSnowRadiusM: 3.4,     // v78: 배출대에서 기다리는 열탄이 눈에 파묻히지 않는 앞마당
   },
 
   // 열기 눈덩이(Thermal Snowball) 원본 파라미터
@@ -251,14 +257,14 @@ export const BALANCE = Object.freeze({
     refRadiusM: 0.45, // v66: 위력·타구·장치 수식의 기준 체급 (시작 크기와 분리)
     maxHeatBase: 100,
     maxHeatPerLevel: 30,
-    baseMaxActiveBalls: 12,
-    maxActiveBallsCap: 40,
+    poolCapacity: 40,          // 쪼개진 새끼 눈덩이까지 포함한 기술적 상한
+    baseMaxActiveBalls: 2,     // v78: 배출대가 동시에 내줄 수 있는 열탄 수 (새끼 눈덩이는 세지 않는다)
+    maxActiveBallsCap: 8,
     maxActiveBallsMaxLevel: 6,
     grabRangeM: 4.2,
     holdBaseDistM: 1.1,     // v67: holdDist = base + radius * holdRadiusMult (작은 공도 손끝 바로 앞)
     holdRadiusMult: 1.1,
     holdMoveCarry: 0.9,     // v67: 걷는 동안 공이 몸 쪽으로 밀려 들어오는 스프링 지연을 보정하는 비율
-    holdBobAmpM: 0.08,
     holdSpringRate: 8.5,
     heldGrowthPlayerMoveRatio: 1.35,
     heldGrowthBasePerSec: 0.03,
@@ -304,18 +310,21 @@ export const BALANCE = Object.freeze({
     snowFriction: 1.65,
     airDrag: 0.1,
     stopSpeed: 0.16,
-    idleDespawnSec: 60.0,
+    idleDespawnSec: 180.0,     // v78: 개수가 귀해졌으므로 오래 남긴다. 잃어버린 공이 자리를 영영 차지하지는 않는다
   },
 
-  // v66: 질량-속도 단일 수식 (밀기 힘 -> 감속 곡선 -> 최대 반지름 역산)
+  // v78: 크기-속도 단일 수식. sizeRatio(0~1)로 감속하고, 최대 크기에서도 minSpeedFactor 이상으로 반드시 밀린다
   ballPush: {
     baseCapacity: 0.6626,       // v68: Lv0 한계 반지름 약 1.0m
     capacityGrowth: 1.281,      // Lv10 한계 반지름 약 4.2m
     massExponent: 1.5,
-    stallCurvePow: 0.6,         // v68: 속도 배율 = (1 - 부하)^pow. 1보다 작아 한계에 실제로 도달하고, 한계에서 정확히 0
+    gentleUntilRatio: 0.7,      // v78: 이 크기 비율까지는 속도가 거의 그대로
+    gentleDrop: 0.06,           // 그때까지 줄어드는 속도 비율
+    heavyCurvePow: 2.5,         // 그 뒤로 묵직해지는 곡선
+    minSpeedFactor: 0.48,       // 최대 크기에서도 보장되는 속도 비율
     maxedRadiusRatio: 0.99,
-    topSpeedBase: 0.9,          // v68: 탄력이 다 붙었을 때의 최고 굴리기 속도 (걷기 속도 대비)
-    topSpeedPerLevel: 0.03,
+    topSpeedBase: 0.63,         // v78: 탄력이 다 붙었을 때의 최고 굴리기 속도 (걷기 속도 대비, v77의 70%)
+    topSpeedPerLevel: 0.021,
     momentumStartFactor: 0.22,  // v68: 정지 마찰. 막 밀기 시작했을 때의 속도 배율
     momentumCurvePow: 2.2,
     momentumRampSec: 0.6,       // 탄력 0 -> 1 까지 걸리는 시간 (Lv0)
@@ -326,28 +335,21 @@ export const BALANCE = Object.freeze({
     stickSlipCycles: 3,
   },
 
-  // v68: 화로에서 저절로 튀어나오는 불똥 (주머니 투척 대체)
-  ember: {
-    hearthIntervalSec: 2.6,
-    collectorIntervalSec: 4.2,
-    emptyIntervalSec: 0.8,      // 그 화로 곁에 기다리는 눈덩이가 하나도 없을 때
-    intervalJitter: 0.35,
-    initialBurst: 2,
-    initialDelaySec: 0.3,
-    initialGapSec: 0.4,
-    landMinM: 2.4,
-    landMaxM: 5.5,
-    arcHeightM: 1.1,
-    launchRadiusM: 0.3,
-    launchHeightM: 0.95,        // 설치한 재점화 화로
-    boilerLaunchHeightM: 2.05,  // v74: 거점 보일러 꼭대기 화구
-    landClearanceM: 0.6,        // 착지점과 구조물 사이 여유
-    summonStandoffM: 0.9,       // [E]로 꺼낸 불똥이 플레이어 앞에 남기는 거리
-    clearTries: 12,             // 구조물에 막히지 않는 방향을 찾는 횟수
+  // v78: 보일러 앞 열탄 배출대 (열탄이 나오는 유일한 곳)
+  ballDispenser: {
+    baseIntervalSec: 14,
+    speedPerLevel: 0.22,        // 재가열 시간 = base / (1 + speedPerLevel * 배출대 강화)
+    initialDelaySec: 1.6,       // 시작하자마자 첫 열탄이 나온다
     heatRatio: 0.25,
-    maxWaitingPerSource: 4,     // 화로 하나 곁에 쌓이는 안 건드린 눈덩이 수
-    maxWaitingShare: 0.25,      // 전체 한도 중 불똥이 차지할 수 있는 몫 (사출기·분열 몫을 남긴다)
-    activeRangeM: 45,           // 플레이어가 이보다 멀면 그 화로는 쉰다
+    outletRadiusM: 1.3,         // 보일러 중심에서 출구까지
+    outletHeightM: 1.05,
+    outletAngleRad: -0.55,      // 정면(+Z)에서 왼쪽으로 돌린 방향
+    arcHeightM: 0.45,
+    slotRadiusM: 2.6,           // 대기 받침이 놓이는 원호
+    slotStepRad: 0.27,
+    slotClearM: 0.5,            // 이 안에 다른 공이 있으면 찬 자리
+    ringHeightM: 1.75,           // 재가열 고리
+    ringRadiusM: 0.34,
   },
 
   // v66: 최대치 눈덩이 연타 파쇄 & 파편 해빙
@@ -360,7 +362,7 @@ export const BALANCE = Object.freeze({
     punchCooldownSec: 0.2,
     standGapM: 1.25,          // 최대치 공 표면과 플레이어 사이 최소 거리 (주먹이 닿는 간격)
     hammerCooldownSec: 0.32,
-    hitstopSec: 0.03,
+    hitstopSec: 0.036,
     burstHitstopSec: 0.07,
     squashSec: 0.24,
     squashAmp: 0.24,
@@ -371,6 +373,10 @@ export const BALANCE = Object.freeze({
     fragmentPoolCap: 96,
     fragmentRadiusMinM: 0.10,
     fragmentRadiusMaxM: 0.22,
+    baseReachScale: 0.5,       // v78: 강화 0단계의 해빙·비산 반경 (v77 대비)
+    reachPerBlast: 0.08,       // 압력 폭발 1레벨당
+    reachPerHammer: 0.04,      // 망치 충격력 1레벨당
+    smallHitsRatio: 0.6,       // v78: 가장 작은 공을 깨는 타수 비율 (클수록 1에 가까워진다)
     rangeMinM: 3.5,
     rangeBaseM: 5.4,
     rangePerRatio: 0.34,
@@ -438,9 +444,10 @@ export const BALANCE = Object.freeze({
   hammer: {
     basePushForce: 9.0,
     baseHammerForce: 15.5,
+    impulseRatio: 0.12,        // v78: 타격은 균열을 내는 동작이다. 앞으로 밀리는 힘은 원래의 12%
+    impulseRollCap: 0.5,       // 아무리 세게 쳐도 같은 공을 굴리는 속도의 절반을 넘지 않는다
     forcePerLevel: 0.18,
     massExponent: 0.35,
-    launchPitchBonusDeg: 8.0,
     swingRangeM: 4.5,
     slamRangeM: 4.2,
     holdThresholdSec: 0.14,
@@ -449,7 +456,6 @@ export const BALANCE = Object.freeze({
     reboundHeatGainRatio: 0.35,
     reboundMinSpeed: 0.55,
     reboundHitstopSec: 0.048,
-    normalHitstopSec: 0.036,
     slamHitstopSec: 0.055,
     swingCooldownSec: 0.3,
     slamCooldownSec: 0.42,
@@ -470,7 +476,7 @@ export const BALANCE = Object.freeze({
     rollStrokeOutM: 0.026,    // 되돌아올 때 바깥으로 빠지는 폭
     rollStrokeDropM: 0.034,   // 둥근 윗면을 타고 앞으로 갈수록 내려가는 높이 (작은 공일수록 크다)
     rollScaleMin: 0.45,       // 막 밀기 시작했을 때의 손동작 폭
-    rollFullSpeed: 4.2,       // 이 공 속도에서 손동작 폭이 최대
+    rollFullSpeed: 3.2,       // 이 공 속도에서 손동작 폭이 최대
     rollCycleMomentumMin: 0.5,
     rollWristRad: 0.34,
     handSpreadBaseM: 0.1,     // 손 좌우 간격(중심에서 한 손까지) = base + radius * mult
@@ -699,13 +705,14 @@ export const BALANCE = Object.freeze({
 
   // v73: 융해수 -> 휴대 응축 탱크 (Lv0에서 맨손으로 약 30초면 가득 찬다)
   water: {
-    baseLitersPerM2: 0.25,
+    baseLitersPerM2: 0.29,
     hitCountBonusPerHit: 0.25,
     baseTankCapacityL: 45,
     tankGrowthRate: 1.24,
-    warnRatio: 0.9,          // 이 비율부터 HUD 탱크 바가 주황색으로 점멸
-    fullNoticeRepeatSec: 20, // 가득 찬 채로 계속 녹이면 이 간격으로 다시 알린다
-    overflowPuffSec: 0.45,   // 넘친 물이 하얀 증기로 날아가는 연출 간격
+    overpressureRatio: 1.3,      // v78: 용량의 130%까지 과압으로 버틴다
+    overpressureSpeedMult: 0.62, // 과압(100~130%) 동안 걷기·밀기 속도
+    ventRepeatSec: 6,            // 과압 동안 안전 밸브가 김을 뿜는 간격
+    blockedNoticeSec: 1.4,       // 130%에서 막혔다는 안내의 최소 간격
     burstPopupMinL: 1,
   },
 
@@ -937,14 +944,15 @@ export const UPGRADE_DEFS = Object.freeze([
   // [생존자 정비대 1. 탱크 & 용광로]
   { id: 'tankCapacity', station: 'survivor', tab: 'boiler', name: '휴대 응축 탱크', icon: 'tank', currency: 'steamPower', maxLevel: 8, baseCost: 26, growthRate: 1.62 },
   { id: 'boilerEfficiency', station: 'survivor', tab: 'boiler', name: '보일러 정제 효율', icon: 'boiler', currency: 'steamPower', maxLevel: 6, baseCost: 38, growthRate: 2.1 },
+  { id: 'ballSpawnSpeed', station: 'survivor', tab: 'snowball', name: '배출대 가열 속도', icon: 'heat', currency: 'steamPower', maxLevel: 6, baseCost: 20, growthRate: 1.9 },
   { id: 'furnaceSpeed', station: 'survivor', tab: 'boiler', name: '용광로 해동 속도', icon: 'furnace', currency: 'steamPower', maxLevel: 5, baseCost: 34, growthRate: 1.9 },
-  { id: 'handCarryLimit', station: 'survivor', tab: 'boiler', name: '운반 스트랩', icon: 'carry', currency: 'scrap', maxLevel: 3, baseCost: 35, growthRate: 2.2 },
+  { id: 'handCarryLimit', station: 'survivor', tab: 'boiler', name: '운반 스트랩', icon: 'carry', currency: 'scrap', maxLevel: 3, baseCost: 28, growthRate: 2.2 },
 
   // [생존자 정비대 2. 열탄 & 눈덩이]
   { id: 'maxBallSize', station: 'survivor', tab: 'snowball', name: '밀기 힘 · 최대 눈덩이', icon: 'size', currency: 'steamPower', maxLevel: 10, baseCost: 18, growthRate: 2.17 },
   { id: 'snowAbsorption', station: 'survivor', tab: 'snowball', name: '눈 흡수율', icon: 'absorb', currency: 'steamPower', maxLevel: 8, baseCost: 23, growthRate: 2.09 },
   { id: 'coreHeat', station: 'survivor', tab: 'snowball', name: '열탄 코어 축열', icon: 'heat', currency: 'steamPower', maxLevel: 10, baseCost: 22, growthRate: 2.01 },
-  { id: 'maxActiveBalls', station: 'survivor', tab: 'snowball', name: '동시 구체 한도', icon: 'balls', currency: 'steamPower', maxLevel: 6, baseCost: 79, growthRate: 2.25 },
+  { id: 'maxActiveBalls', station: 'survivor', tab: 'snowball', name: '열탄 최대 개수', icon: 'balls', currency: 'steamPower', maxLevel: 6, baseCost: 34, growthRate: 2.1 },
   { id: 'edgeMeltConduction', station: 'survivor', tab: 'snowball', name: '잔설 열전도', icon: 'edge_melt', currency: 'steamPower', maxLevel: 5, baseCost: 13, growthRate: 1.45 },
   { id: 'shatterSeeking', station: 'survivor', tab: 'snowball', name: '파편 잔설 유도', icon: 'shatter_seek', currency: 'steamPower', maxLevel: 5, baseCost: 14, growthRate: 1.48 },
 
@@ -959,7 +967,7 @@ export const UPGRADE_DEFS = Object.freeze([
 
   // [기계 공학대] 설계도 6종
   { id: 'unlockHeatStake', station: 'workshop', name: '열기 말뚝 설계도', icon: 'heat_stake', currency: 'scrap', maxLevel: 1, baseCost: 22, growthRate: 1.0 },
-  { id: 'unlockHandSled', station: 'workshop', name: '화물 썰매 설계도', icon: 'hand_sled', currency: 'scrap', maxLevel: 1, baseCost: 30, growthRate: 1.0 },
+  { id: 'unlockHandSled', station: 'workshop', name: '화물 썰매 설계도', icon: 'hand_sled', currency: 'scrap', maxLevel: 1, baseCost: 24, growthRate: 1.0 },
   { id: 'unlockPinger', station: 'workshop', name: '탐지 핀 설계도', icon: 'clockwork_pinger', currency: 'scrap', maxLevel: 1, baseCost: 38, growthRate: 1.0 },
   { id: 'unlockSweeper', station: 'workshop', name: '고철 수거기 설계도', icon: 'scrap_sweeper', currency: 'scrap', maxLevel: 1, baseCost: 44, growthRate: 1.0 },
   { id: 'unlockKicker', station: 'workshop', name: '투석 발판 설계도', icon: 'spring_kicker', currency: 'scrap', maxLevel: 1, baseCost: 48, growthRate: 1.0 },
@@ -970,7 +978,7 @@ export const UPGRADE_DEFS = Object.freeze([
   { id: 'heatStake_speed', station: 'workshop', machine: 'heat_stake', name: '고압 연소', icon: 'stake_speed', currency: 'steamPower', requires: 'unlockHeatStake', maxLevel: 5, baseCost: 22, growthRate: 1.85 },
   { id: 'heatStake_warmGround', station: 'workshop', machine: 'heat_stake', name: '지열 경화 바닥', icon: 'stake_ground', currency: 'scrap', requires: 'unlockHeatStake', maxLevel: 5, baseCost: 22, growthRate: 1.7 },
   { id: 'sled_capacity', station: 'workshop', machine: 'hand_sled', name: '적재 프레임 확장', icon: 'sled_capacity', currency: 'scrap', requires: 'unlockHandSled', maxLevel: 4, baseCost: 28, growthRate: 1.75 },
-  { id: 'sled_runners', station: 'workshop', machine: 'hand_sled', name: '왁스 강철 썰매날', icon: 'sled_runners', currency: 'steamPower', requires: 'unlockHandSled', maxLevel: 5, baseCost: 26, growthRate: 1.85 },
+  { id: 'sled_runners', station: 'workshop', machine: 'hand_sled', name: '왁스 강철 썰매날', icon: 'sled_runners', currency: 'steamPower', requires: 'unlockHandSled', maxLevel: 5, baseCost: 24, growthRate: 1.85 },
   { id: 'sled_heatedSkids', station: 'workshop', machine: 'hand_sled', name: '하부 예열 스키드', icon: 'sled_skids', currency: 'steamPower', requires: 'unlockHandSled', maxLevel: 4, baseCost: 40, growthRate: 2.0 },
   { id: 'pinger_radius', station: 'workshop', machine: 'clockwork_pinger', name: '공명 안테나 연장', icon: 'pinger_radius', currency: 'steamPower', requires: 'unlockPinger', maxLevel: 5, baseCost: 24, growthRate: 1.85 },
   { id: 'pinger_spring', station: 'workshop', machine: 'clockwork_pinger', name: '강화 태엽 스프링', icon: 'pinger_spring', currency: 'steamPower', requires: 'unlockPinger', maxLevel: 5, baseCost: 22, growthRate: 1.8 },
@@ -1170,6 +1178,12 @@ export function getInitialSnowDepthAt(x, z, hearthX = 0, hearthZ = 0) {
   return Math.max(0, depth);
 }
 
+/** v78: 풀·이끼 단계에 닿은 땅인지. 눈 두께는 줄어들기만 하므로 한 번 참이면 끝까지 참이다 */
+export function isGroundThawed(snowDepth, initDepth) {
+  const { center, width } = BALANCE.thawShader.thawed;
+  return getTerrainSurfaceOffset(snowDepth, initDepth).meltFactor >= center - width * 0.5;
+}
+
 // ── v57 시각 적설 높이 단일 원본 수식 (청크·플레이어·눈덩이·장치·보물 공용) ──
 
 function _smoothstep(e0, e1, x) {
@@ -1304,34 +1318,41 @@ export function getPermanentMeltMultiplier(unlockedCores = 0) {
   return 1 + BALANCE.treasures.corePermanentMeltBonus * Math.max(0, Math.floor(unlockedCores));
 }
 
-/** v68: 불똥 발사 속도. 정점 높이(arcHeightM)와 착지 거리에서 역산한 포물선 */
-export function getEmberLaunch(distM, dropM = 0) {
-  const e = BALANCE.ember;
+// ── v78 열탄 배출대 ──────────────────────────────────────────────────────
+
+/** 열탄 하나를 다시 달구는 시간 (초) */
+export function getBallSpawnIntervalSec(speedLevel = 0) {
+  const d = BALANCE.ballDispenser;
+  return d.baseIntervalSec / (1 + d.speedPerLevel * Math.max(0, speedLevel));
+}
+
+/** 보일러 중심 기준 대기 받침의 자리와 방향. 0번이 정면에서 가장 가깝다 */
+export function getDispenserSlot(index) {
+  const d = BALANCE.ballDispenser;
+  const ang = d.outletAngleRad - d.slotStepRad * index;
+  return { x: Math.sin(ang) * d.slotRadiusM, z: Math.cos(ang) * d.slotRadiusM, ang };
+}
+
+/** 정점 높이(arcHeightM)에서 역산한 포물선: 출구에서 distM 떨어진 받침까지 */
+export function getDispenserLaunch(distM, dropM = 0) {
   const s = BALANCE.snowball;
-  const vy = Math.sqrt(2 * s.gravity * e.arcHeightM);
+  const vy = Math.sqrt(2 * s.gravity * BALANCE.ballDispenser.arcHeightM);
   const flightSec = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * s.gravity * dropM))) / s.gravity;
   return { vy, flightSec, speed: (distM / flightSec) * (1 + 0.5 * s.airDrag * flightSec) };
 }
 
-/** v68: 다음 불똥까지의 시간. 곁에 굴릴 눈덩이가 없으면 바로 채워 준다 (rand 0~1) */
-export function getEmberIntervalSec(isCollector, waitingCount, rand = 0.5) {
-  const e = BALANCE.ember;
-  const base = isCollector ? e.collectorIntervalSec : e.hearthIntervalSec;
-  return (waitingCount > 0 ? base : Math.min(base, e.emptyIntervalSec)) * (1 + e.intervalJitter * (rand * 2 - 1));
-}
-
-/** v68: 기다리는 불똥 눈덩이 한도. 전체 몫을 가까운 화로끼리 고르게 나눈다 */
-export function getEmberWaitingCap(maxActive, sourceCount = 1) {
-  const e = BALANCE.ember;
-  const total = Math.max(1, Math.floor(maxActive * e.maxWaitingShare));
-  return { total, perSource: Math.max(1, Math.min(e.maxWaitingPerSource, Math.floor(total / Math.max(1, sourceCount)))) };
-}
-
-/** 맨손 밀기 속도 원본 수식 */
-export function getGentlePushSpeed(radius, pushLevel = 0) {
+/**
+ * v78: 타격에 공이 앞으로 밀리는 속도. 원래 힘의 impulseRatio만 남기고,
+ * 같은 공을 같은 강화로 굴리는 최고 속도의 impulseRollCap을 절대 넘지 않는다 (굴리기 > 주먹질)
+ */
+export function getStrikeNudgeSpeed(radius, { hasHammer = false, hammerLevel = 0, isRebound = false, pushLevel = 0 } = {}) {
   const h = BALANCE.hammer;
   const rRatio = Math.max(0.5, radius / BALANCE.snowball.refRadiusM);
-  return (h.basePushForce * (1 + 0.1 * Math.max(0, pushLevel))) / Math.pow(rRatio, h.massExponent);
+  const force = hasHammer
+    ? h.baseHammerForce * (1 + h.forcePerLevel * Math.max(0, hammerLevel)) * (isRebound ? getHammerReboundMultiplier(hammerLevel) : 1)
+    : h.basePushForce;
+  const rollSpeed = BALANCE.movement.baseWalkSpeed * getRollPushSpeedFactor(radius, pushLevel, 1);
+  return Math.min((force / Math.pow(rRatio, h.massExponent)) * h.impulseRatio, rollSpeed * h.impulseRollCap);
 }
 
 /** 동결 고철 더미 필요 타수: Math.max(1, baseHits - Math.floor(toolLevel / 2) - 균열로 줄어든 타수) */
@@ -1432,17 +1453,22 @@ export function getPushCapacity(maxSizeLevel = 0) {
   return b.baseCapacity * Math.pow(b.capacityGrowth, Math.max(0, maxSizeLevel));
 }
 
-/** 무게 부담 load = (radius - R_MIN) ^ massExponent / pushCapacity (1.0 = 한계) */
-export function getBallPushLoad(radius, maxSizeLevel = 0) {
-  const b = BALANCE.ballPush;
-  return Math.pow(Math.max(0, radius - BALANCE.snowball.rMin), b.massExponent) / getPushCapacity(maxSizeLevel);
+/** v78: 최소 크기 0 ~ 지금 강화로 키울 수 있는 최대 크기 1 */
+export function getBallSizeRatio(radius, maxSizeLevel = 0) {
+  const { rMin } = BALANCE.snowball;
+  return Math.max(0, Math.min(1, (radius - rMin) / (getMaxBallRadius(maxSizeLevel) - rMin)));
 }
 
-/** v68: 크기에 따른 속도 배율 = (1 - load) ^ stallCurvePow. R_MIN = 1, 한계 반지름(load 1) = 정확히 0 */
+/**
+ * v78: 크기에 따른 속도 배율. 0~70%는 gentleDrop만큼만 완만하게, 그 뒤는 sizeRatio^2.5 곡선으로 묵직하게 줄어
+ * 최대 크기에서 정확히 minSpeedFactor가 된다
+ */
 export function getBallPushSpeedFactor(radius, maxSizeLevel = 0) {
-  const load = getBallPushLoad(radius, maxSizeLevel);
-  if (load >= 1 - 1e-9) return 0;
-  return Math.pow(1 - load, BALANCE.ballPush.stallCurvePow);
+  const b = BALANCE.ballPush;
+  const s = getBallSizeRatio(radius, maxSizeLevel);
+  const knee = Math.pow(b.gentleUntilRatio, b.heavyCurvePow);
+  const heavy = Math.max(0, (Math.pow(s, b.heavyCurvePow) - knee) / (1 - knee));
+  return 1 - b.gentleDrop * Math.min(1, s / b.gentleUntilRatio) - (1 - b.gentleDrop - b.minSpeedFactor) * heavy;
 }
 
 /** v68: 강화로 올라가는 최고 굴리기 속도 (걷기 속도 대비) */
@@ -1479,7 +1505,7 @@ export function getRollPushSpeedFactor(radius, pushLevel = 0, momentum = 1) {
   return getRollTopSpeedFactor(pushLevel) * getRollMomentumFactor(momentum) * getBallPushSpeedFactor(radius, pushLevel);
 }
 
-/** 손으로 밀 수 있는 한계 반지름 = 최대 반지름 = load 1.0(속도 0) 지점의 역산 */
+/** 밀기 힘으로 키울 수 있는 최대 반지름 */
 export function getMaxBallRadius(maxSizeLevel = 0) {
   return BALANCE.snowball.rMin + Math.pow(getPushCapacity(maxSizeLevel), 1 / BALANCE.ballPush.massExponent);
 }
@@ -1518,8 +1544,8 @@ export function getRollContact(radius) {
 
 /** v70: 무게 부담 체감 0~1. 크기 감속이 심해질수록 커져 한계 크기에서 1 (탄력·최고 속도 강화와 무관) */
 export function getRollStrain(radius, pushLevel = 0) {
-  const sizeFactor = getRollPushSpeedFactor(radius, pushLevel, 1) / getRollTopSpeedFactor(pushLevel);
-  return Math.pow(Math.max(0, Math.min(1, 1 - sizeFactor)), BALANCE.rollFeel.strainCurvePow);
+  const lost = (1 - getBallPushSpeedFactor(radius, pushLevel)) / (1 - BALANCE.ballPush.minSpeedFactor);
+  return Math.pow(Math.max(0, Math.min(1, lost)), BALANCE.rollFeel.strainCurvePow);
 }
 
 /** v70: 실제로 힘을 주는 정도. 짚고만 있으면 일부만 남는다 */
@@ -1649,7 +1675,7 @@ export function getSnowballHeatCoolPerSec(heatLevel = 0) {
   return s.heatCoolPerSec / (1 + s.heatRetentionPerLevel * Math.max(0, heatLevel));
 }
 
-/** 동시 구체 한도: Lv 0 = 12 -> Lv 6 = 40 */
+/** 배출대가 동시에 유지하는 열탄 수: Lv 0 = 2 -> Lv 6 = 8 */
 export function getSnowballMaxActive(capLevel = 0) {
   const s = BALANCE.snowball;
   const lvl = Math.min(s.maxActiveBallsMaxLevel, Math.max(0, Math.floor(capLevel)));
@@ -1741,12 +1767,10 @@ export function getHammerReboundMultiplier(hammerPowerLevel = 0) {
   return h.reboundSpeedMult + h.reboundMultPerPowerLevel * Math.max(0, hammerPowerLevel);
 }
 
-/** launchSpeed = baseHammerForce * (1 + 0.18 * hammerLevel) / Math.pow(radius / refRadius, 0.35) */
-export function getHammerLaunchSpeed(radius, hammerLevel = 0, isRebound = false) {
-  const h = BALANCE.hammer;
-  const rRatio = Math.max(0.5, radius / BALANCE.snowball.refRadiusM);
-  const base = (h.baseHammerForce * (1 + h.forcePerLevel * Math.max(0, hammerLevel))) / Math.pow(rRatio, h.massExponent);
-  return base * (isRebound ? getHammerReboundMultiplier(hammerLevel) : 1.0);
+/** v78: 폭발·파쇄가 닿는 거리 배율. 기본은 v77의 절반이고 압력 폭발·망치 충격력으로 넓어진다 */
+export function getBurstReachScale(blastLevel = 0, hammerLevel = 0) {
+  const h = BALANCE.shatter;
+  return h.baseReachScale * (1 + h.reachPerBlast * Math.max(0, blastLevel) + h.reachPerHammer * Math.max(0, hammerLevel));
 }
 
 /** [R] 자기장 끌어당김 해금 및 사거리 */
@@ -1756,7 +1780,7 @@ export function getMagnetPullRange(magnetLevel = 0) {
   return h.magnetBaseRangeM + h.magnetRangePerLevel * Math.max(0, magnetLevel - 1);
 }
 
-/** explodeRadius = radius * (2.6 + 0.9 * (heat / maxHeat)) * (1 + 0.12 * hitCount) * blastLevelMult * overchargeMult */
+/** explodeRadius = radius * (2.6 + 0.9 * (heat / maxHeat)) * (1 + 0.12 * hitCount) * blastLevelMult * overchargeMult * burstReachScale */
 export function getSnowballExplodeRadius(
   radius,
   heat = 0,
@@ -1765,7 +1789,8 @@ export function getSnowballExplodeRadius(
   isOvercharged = false,
   blastLevel = 0,
   overchargeLevel = 0,
-  unlockedCores = 0
+  unlockedCores = 0,
+  hammerLevel = 0
 ) {
   const s = BALANCE.snowball;
   const heatRatio = maxHeat > 0 ? Math.min(1, Math.max(0, heat / maxHeat)) : 0;
@@ -1778,7 +1803,7 @@ export function getSnowballExplodeRadius(
     getOverchargeMeltMultiplier(isOvercharged, overchargeLevel) *
     Math.sqrt(getPermanentMeltMultiplier(unlockedCores))
   );
-  return Math.max(s.explodeMinRadiusM, scaled);
+  return Math.max(s.explodeMinRadiusM, scaled) * getBurstReachScale(blastLevel, hammerLevel);
 }
 
 /** v65: 폭발 파편 개수 = 28 + 반경 * 6 을 [하한, 64] 로 제한 */
@@ -1899,10 +1924,11 @@ export function getSplitChildRadius(parentRadius) {
 
 // ── v66 최대치 눈덩이 연타 파쇄 & 파편 해빙 원본 수식 ──────────────────────
 
-/** 맨손 min(7, 4 + floor(level / 3)), 망치 max(2, ceil(맨손 * 0.5)) */
-export function getMaxBallShatterHits(maxSizeLevel = 0, hasHammer = false) {
+/** 파쇄 타수. 최대 크기 기준 맨손 min(7, 4 + floor(level / 3)), 망치 max(2, ceil(맨손 * 0.5)). v78: 작은 공일수록 적게 든다 */
+export function getBallShatterHits(maxSizeLevel = 0, hasHammer = false, sizeRatio = 1) {
   const h = BALANCE.shatter;
-  const bareHits = Math.min(h.bareHitsCap, h.bareHitsBase + Math.floor(Math.max(0, maxSizeLevel) / h.bareHitsPerLevels));
+  const fullHits = Math.min(h.bareHitsCap, h.bareHitsBase + Math.floor(Math.max(0, maxSizeLevel) / h.bareHitsPerLevels));
+  const bareHits = Math.ceil(fullHits * (h.smallHitsRatio + (1 - h.smallHitsRatio) * Math.max(0, Math.min(1, sizeRatio))) - 1e-9);
   return hasHammer ? Math.max(h.hammerHitsMin, Math.ceil(bareHits * h.hammerHitsRatio)) : bareHits;
 }
 
@@ -1915,18 +1941,24 @@ export function getShatterFragmentCount(radius, blastLevel = 0) {
   return Math.min(h.fragmentCountCap, raw);
 }
 
-/** 파편 최대 비거리 (최소 비거리는 shatter.rangeMinM) */
-export function getShatterFragmentRange(radius, blastLevel = 0) {
+/** 파편 최소 비거리 */
+export function getShatterFragmentMinRange(blastLevel = 0, hammerLevel = 0) {
+  return BALANCE.shatter.rangeMinM * getBurstReachScale(blastLevel, hammerLevel);
+}
+
+/** 파편 최대 비거리 */
+export function getShatterFragmentRange(radius, blastLevel = 0, hammerLevel = 0) {
   const h = BALANCE.shatter;
-  return h.rangeBaseM + (Math.max(0, radius) / BALANCE.snowball.rMin) * h.rangePerRatio + Math.max(0, blastLevel) * h.rangePerBlast;
+  const reach = h.rangeBaseM + (Math.max(0, radius) / BALANCE.snowball.rMin) * h.rangePerRatio + Math.max(0, blastLevel) * h.rangePerBlast;
+  return reach * getBurstReachScale(blastLevel, hammerLevel);
 }
 
 /** 파편 1개의 실제 비거리: 면적 균등 분포(sqrt) + 전방 편향. u = 0~1, forwardDot = -1~1 */
-export function getShatterFragmentDistance(u, forwardDot, radius, blastLevel = 0) {
-  const h = BALANCE.shatter;
-  const far = getShatterFragmentRange(radius, blastLevel);
-  const base = h.rangeMinM + (far - h.rangeMinM) * Math.sqrt(Math.max(0, Math.min(1, u)));
-  return Math.max(h.rangeMinM, base * (1 + h.forwardBias * forwardDot));
+export function getShatterFragmentDistance(u, forwardDot, radius, blastLevel = 0, hammerLevel = 0) {
+  const near = getShatterFragmentMinRange(blastLevel, hammerLevel);
+  const far = getShatterFragmentRange(radius, blastLevel, hammerLevel);
+  const base = near + (far - near) * Math.sqrt(Math.max(0, Math.min(1, u)));
+  return Math.max(near, base * (1 + BALANCE.shatter.forwardBias * forwardDot));
 }
 
 export function getShatterFragmentMeltRadius(radius, blastLevel = 0) {
@@ -1951,8 +1983,8 @@ export function getMaxedBallStandDistance(radius) {
 }
 
 /** 파쇄 순간 본체 자리의 1차 해빙 반경 */
-export function getShatterCoreMeltRadius(radius) {
-  return Math.max(0, radius) * BALANCE.shatter.coreRadiusMult;
+export function getShatterCoreMeltRadius(radius, blastLevel = 0, hammerLevel = 0) {
+  return Math.max(0, radius) * BALANCE.shatter.coreRadiusMult * getBurstReachScale(blastLevel, hammerLevel);
 }
 
 /** 높이 h에서 수직 속도 vy로 떠난 물체가 distance만큼 날아가기 위한 수평 속도 */
@@ -2353,6 +2385,24 @@ export function getPortableTankCapacity(tankLevel = 0) {
   return Math.round(w.baseTankCapacityL * Math.pow(w.tankGrowthRate, Math.max(0, tankLevel)));
 }
 
+/** v78: 휴대 탱크 압력. ratio 1 이상이면 과압, overpressureRatio에 닿으면 더 담지 못한다 */
+export function getTankPressure(liters, capacityL) {
+  const w = BALANCE.water;
+  const limitL = capacityL * w.overpressureRatio;
+  return {
+    ratio: capacityL > 0 ? liters / capacityL : 0,
+    limitL,
+    isOver: liters >= capacityL - 1e-9,
+    isBlocked: liters >= limitL - 1e-9,
+    strain: Math.max(0, Math.min(1, (liters - capacityL) / (limitL - capacityL))),
+  };
+}
+
+/** v78: 과압 동안의 이동·밀기 속도 배율 */
+export function getOverpressureSpeedMult(isOver) {
+  return isOver ? BALANCE.water.overpressureSpeedMult : 1;
+}
+
 /** 보일러 정산 동력: round(liters * baseConversionRate * (1 + 0.15 * boilerEffLevel)) */
 export function getBoilerConversion(liters, boilerEffLevel = 0) {
   const b = BALANCE.boiler;
@@ -2386,6 +2436,12 @@ export function getIceShellState(remainingRatio) {
 /** 거점 작업대 상호작용 거리: 손이 닿는 거리 + 작업대 반폭 */
 export function getStationRangeM(station) {
   return BALANCE.outpost.interactReachM + Math.max(station.w, station.d) * 0.5;
+}
+
+/** 보일러 배출 거리. 과압이면 배출대 열탄에 손이 닿는 자리까지 넓혀, [E]가 막힌 굴리기로 가지 않게 한다 */
+export function getBoilerDrainRangeM(isOver = false) {
+  const base = BALANCE.boiler.rangeM;
+  return isOver ? Math.max(base, BALANCE.ballDispenser.slotRadiusM + BALANCE.snowball.grabRangeM) : base;
 }
 
 /** 작업대 중심까지의 거리와 방향 (바닥 평면) */
@@ -2464,7 +2520,6 @@ export function convertLegacyDigResource(amount = 0) {
 export function getImpactHitstopSec(ev) {
   if (!ev) return 0;
   if (ev.type === 'snowball_rebound') return ev.hitstopSec ?? BALANCE.hammer.reboundHitstopSec;
-  if (ev.type === 'snowball_strike') return ev.hitstopSec ?? BALANCE.hammer.normalHitstopSec;
   if (ev.type === 'shatter_hit') return BALANCE.shatter.hitstopSec;
   if (ev.type === 'snowball_shatter') return BALANCE.shatter.burstHitstopSec;
   if (ev.type === 'snowball_explode' && ev.byPlayer) return ev.hitstopSec ?? BALANCE.hammer.slamHitstopSec;

@@ -7,7 +7,7 @@
  * - RoomEnvironment IBL 환경맵에 반응하는 물리 기반 PBR 머티리얼을 캐시 공유
  */
 
-import { getTiledMaps } from './textureLibrary.js?v=77';
+import { getTiledMaps } from './textureLibrary.js?v=78';
 
 const _libCache = new WeakMap();
 

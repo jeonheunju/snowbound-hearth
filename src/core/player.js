@@ -18,9 +18,9 @@ import {
   getRockRumbleWave,
   getStrainTremor,
   stepRollMomentum,
-} from '../data/balance.js?v=77';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=77';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=77';
+} from '../data/balance.js?v=78';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=78';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=78';
 
 export function createPlayerState() {
   return {
@@ -35,7 +35,6 @@ export function createPlayerState() {
     onGround: true,
     heldSnowballId: null,
     heldSnowballMode: null, // 'hold' | 'toggle' | null
-    hearthSummonCooldown: 0,
     swingCooldown: 0,
     magnetCooldown: 0,
     overdriveCooldown: 0,
@@ -128,7 +127,6 @@ export class PlayerController {
     const inp = inputOverride || this.input;
 
     if (p.swingCooldown > 0) p.swingCooldown = Math.max(0, p.swingCooldown - dt);
-    if (p.hearthSummonCooldown > 0) p.hearthSummonCooldown = Math.max(0, p.hearthSummonCooldown - dt);
     if (p.magnetCooldown > 0) p.magnetCooldown = Math.max(0, p.magnetCooldown - dt);
     if (p.overdriveCooldown > 0) p.overdriveCooldown = Math.max(0, p.overdriveCooldown - dt);
     if (p.radarCooldown > 0) p.radarCooldown = Math.max(0, p.radarCooldown - dt);

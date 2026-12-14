@@ -6,11 +6,11 @@
  * - 배치는 balance.js outpost.layout 하나에서 읽는다 (충돌 worldColliders.js와 같은 값).
  */
 
-import { BALANCE, FROZEN_TIERS, PART_DEFS, getIceShellState, getRackDisplayCounts } from '../data/balance.js?v=77';
-import { OUTPOST, getGroundElevation } from '../config.js?v=77';
-import { PartBatch } from '../art/partBatch.js?v=77';
-import { createDialTexture, createLiveGauge } from './hearth.js?v=77';
-import { BASKET_Y, SHELF_Y, buildOutpostStructures } from './outpostStructures.js?v=77';
+import { BALANCE, FROZEN_TIERS, PART_DEFS, getIceShellState, getRackDisplayCounts } from '../data/balance.js?v=78';
+import { OUTPOST, getGroundElevation } from '../config.js?v=78';
+import { PartBatch } from '../art/partBatch.js?v=78';
+import { createDialTexture, createLiveGauge } from './hearth.js?v=78';
+import { BASKET_Y, SHELF_Y, buildOutpostStructures } from './outpostStructures.js?v=78';
 
 const HALF_PI = Math.PI * 0.5;
 const CHUNK_SCALE = 1.45;       // 바스켓에 얹힌 덩어리 크기

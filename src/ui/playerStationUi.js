@@ -2,8 +2,8 @@
  * SNOWBOUND HEARTH — 거점 강화소 ① 생존자 정비대 (주인공 강화 전용, 탭 3개)
  */
 
-import { UPGRADE_DEFS, UPGRADE_TABS } from '../data/balance.js?v=77';
-import { StationPanel, canBuyUpgrade, renderUpgradeCard } from './stationPanel.js?v=77';
+import { UPGRADE_DEFS, UPGRADE_TABS } from '../data/balance.js?v=78';
+import { StationPanel, canBuyUpgrade, renderUpgradeCard } from './stationPanel.js?v=78';
 
 const DEFS = UPGRADE_DEFS.filter((u) => u.station === 'survivor');
 

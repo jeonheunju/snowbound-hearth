@@ -10,7 +10,7 @@
  * - 업그레이드/보물 해동/마일스톤 따뜻한 화음 팡파르
  */
 
-import { BALANCE, getRollSoundMix } from '../data/balance.js?v=77';
+import { BALANCE, getRollSoundMix } from '../data/balance.js?v=78';
 
 const PENTATONIC_HZ = [
   523.25, // C5
@@ -246,12 +246,6 @@ export class ProceduralSfxEngine {
     this.init();
     if (surface === 'snow') this._noise(0.085, 0.13, 1350, 460, 1.3);
     else this._noise(0.065, 0.11, 420, 130, 0.9);
-  }
-
-  playSnowballSummon(fromHearth = false) {
-    this.init();
-    this._noise(0.14, 0.2, 1500, 420, 1.1);
-    this._tone('triangle', fromHearth ? 210 : 150, fromHearth ? 390 : 250, 0.18, 0.22);
   }
 
   /** 망치 금속 타격음 + 리바운드 콤보 시 펜타토닉 음계 한 음씩 상승 */
@@ -592,12 +586,15 @@ export class ProceduralSfxEngine {
     this._tone('sine', 880, 1320, 0.12, 0.12, 0.06);
   }
 
-  /** v73: 탱크가 가득 찼다는 밸브 경고 */
-  playTankFull() {
+  /** v78: 과압 탱크의 안전 밸브 — 단계가 바뀔 때는 길고 크게, 그 뒤로는 짧은 김 */
+  playTankVent(strong = true) {
     this.init();
-    this._noise(0.3, 0.16, 5200, 2600, 1.6);
-    this._tone('triangle', 540, 520, 0.12, 0.14);
-    this._tone('triangle', 540, 520, 0.12, 0.14, 0.18);
+    const dur = strong ? 0.85 : 0.32;
+    this._noise(dur, strong ? 0.26 : 0.11, 6200, 2300, 1.3);
+    if (!strong) return;
+    this._noise(0.05, 0.2, 2600, 900, 2.2);
+    this._tone('triangle', 620, 500, 0.14, 0.16);
+    this._tone('triangle', 620, 500, 0.14, 0.16, 0.2);
   }
 
   /** 탱크 배출: 고압 수증기가 푸쉬이익 빠지고 (많을수록 길다) 압력 밸브가 철컥 잠긴다 */

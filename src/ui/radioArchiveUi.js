@@ -3,9 +3,9 @@
  * 왼쪽에서 찾은 기록을 고르면 오른쪽에 글과 낡은 현장 사진이 나온다. 맨 위는 아직 못 찾은 다음 기록의 단서.
  */
 
-import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS, getBlackboxLog } from '../data/blackboxLogs.js?v=77';
-import { VERSION } from '../config.js?v=77';
-import { StationPanel } from './stationPanel.js?v=77';
+import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS, getBlackboxLog } from '../data/blackboxLogs.js?v=78';
+import { VERSION } from '../config.js?v=78';
+import { StationPanel } from './stationPanel.js?v=78';
 
 const CLUE_TAB = 'clue';
 

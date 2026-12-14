@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SNOWBOUND HEARTH — 열기 눈덩이 &amp; 열기 망치</title>
-  <link rel="stylesheet" href="./style.css?v=77" />
+  <link rel="stylesheet" href="./style.css?v=78" />
   <script type="importmap">
     {
       "imports": {
@@ -31,6 +31,14 @@
   <!-- 화면 가장자리 따뜻한 열기 글로우 & 타격/폭발 열기 펄스 비네트 -->
   <div id="screen-heat-vignette" class="screen-heat-vignette" aria-hidden="true"></div>
 
+  <!-- v78: 탱크 과압 동안의 가장자리 김·열기 비네트와 경고 배지 -->
+  <div id="pressure-vignette" class="pressure-vignette" aria-hidden="true"></div>
+  <div id="pressure-badge" class="pressure-badge" role="status">
+    <span class="pressure-arrow" aria-hidden="true"></span>
+    <b>탱크 과압! 거점 보일러에 배출 [E]</b>
+    <span data-top="boilerDist"></span>
+  </div>
+
   <!-- 정중앙 1인칭 크로스헤어 & 1줄 컨텍스트 프롬프트 -->
   <div class="crosshair-wrap">
     <div id="crosshair-dot" class="crosshair-dot"></div>
@@ -45,9 +53,10 @@
 
   <!-- 좌상단 미니 상태(활성 눈덩이 · 보유 자원 Tab · 자석 R · 오버드라이브 G) -->
   <aside class="top-ball-hud" aria-label="열기 눈덩이 및 스킬 상태">
-    <span class="mini-pill">
+    <span class="mini-pill ball-pill" data-top="ballPill" title="배출대가 다음 열탄을 달구는 중">
       <span class="mini-ball-dot" aria-hidden="true"></span>
-      <b data-top="ballCount">0/12</b>
+      <span class="ball-bar"><i id="ball-bar-fill"></i></span>
+      <b data-top="ballCount"></b>
     </span>
     <span class="mini-pill mini-skill-pill" data-top="radarPill">
       <kbd>V</kbd>
@@ -116,15 +125,21 @@
     <div id="parts-hud" class="parts-hud" aria-label="정제 부품"></div>
   </header>
 
-  <!-- v73: 좌측 하단 휴대 상태 (융해수 탱크 · 얼음 덩어리 · 해동로) -->
-  <aside id="carry-hud" class="carry-hud" aria-label="휴대 탱크와 짐">
+  <!-- v78: 핫바 바로 위 휴대 응축 탱크 압력계 (100~130%는 빗금 과압 구간) -->
+  <section id="tank-gauge" class="tank-gauge" aria-label="휴대 응축 탱크">
+    <span id="tank-icon" class="tank-icon" aria-hidden="true"></span>
+    <div class="tank-track">
+      <i id="tank-fill"></i>
+      <span class="tank-over-zone" aria-hidden="true"></span>
+      <span class="tank-mark" aria-hidden="true"></span>
+    </div>
+    <b class="tank-digits" data-top="tankText"></b>
+  </section>
+
+  <!-- v73: 좌측 하단 휴대 상태 (얼음 덩어리 · 해동로) -->
+  <aside id="carry-hud" class="carry-hud" aria-label="들고 있는 짐">
     <div id="furnace-chip" class="carry-chip furnace-chip"><span class="chip-icon" aria-hidden="true"></span><span class="chip-text"></span></div>
     <div class="carry-row">
-      <span id="tank-icon" class="tank-icon" aria-hidden="true"></span>
-      <div id="tank-gauge" class="tank-gauge" title="휴대 응축 탱크">
-        <i id="tank-fill"></i>
-        <span data-top="tankText">0.0 / 45 L</span>
-      </div>
       <div id="chunk-chip" class="carry-chip" title="들고 있는 동결 부품"><span id="chunk-icons" class="chip-icon" aria-hidden="true"></span><span data-top="chunkText">0 / 1</span></div>
     </div>
   </aside>
@@ -238,7 +253,7 @@
       </div>
 
       <div class="pause-controls">
-        <div>보일러에서 튄 불똥을 <kbd>좌홀드/E</kbd> 굴리기·파내기 · <kbd>좌클릭</kbd> 밀기/망치 · <kbd>우클릭</kbd> 폭발+탐지 · <kbd>V</kbd> 음파 탐지 · 거점 <kbd>E</kbd> 탱크 비우기·부품 해동·강화와 제작·무전기</div>
+        <div>배출대의 열탄을 <kbd>좌홀드/E</kbd> 굴리기·파내기 · <kbd>좌클릭</kbd> 깨뜨리기 · <kbd>우클릭</kbd> 폭발+탐지 · <kbd>V</kbd> 음파 탐지 · 거점 <kbd>E</kbd> 탱크 비우기·부품 해동·강화와 제작·무전기</div>
         <div><kbd>1~6</kbd> 소형 기계 놓기 · <kbd>Q/E/R</kbd> 15° 회전 · <kbd>X</kbd>/<kbd>우클릭</kbd> 조준한 기계 회수 · <kbd>E</kbd> 태엽·짐 싣기·배관 배출 · <kbd>R</kbd> 썰매 손잡이 · <kbd>Tab</kbd> 보유 자원</div>
       </div>
 
@@ -252,6 +267,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/game.js?v=77"></script>
+  <script type="module" src="./src/game.js?v=78"></script>
 </body>
 </html>

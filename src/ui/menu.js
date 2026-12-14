@@ -9,8 +9,8 @@ const SETTINGS_KEY = 'snowbound_hearth_settings_v1';
 const ONBOARDING_KEY = 'snowbound_hearth_onboarding_v1';
 
 export const ONBOARDING_STEPS = Object.freeze([
-  { id: 'roll', key: 'LMB 홀드', label: '보일러 불똥 굴리기' },
-  { id: 'strike', key: 'LMB 연타', label: '최대 크기 깨기' },
+  { id: 'roll', key: 'LMB 홀드', label: '보일러 앞 열탄 굴리기' },
+  { id: 'strike', key: 'LMB 연타', label: '공 깨뜨리기' },
   { id: 'drain', key: 'E', label: '보일러에 탱크 비우기' },
   { id: 'dig', key: '흙무덤', label: '부품 캐기' },
   { id: 'shop', key: '정비대 E', label: '망치 해금' },

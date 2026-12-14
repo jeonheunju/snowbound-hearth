@@ -27,7 +27,7 @@ import {
   getSnowballMaxActive,
   getMaxBallRadius,
   getPushCapacity,
-  getBallPushLoad,
+  getBallSizeRatio,
   getBallPushSpeedFactor,
   getFreeRollMassCoef,
   getBallHoldDistance,
@@ -45,7 +45,7 @@ import {
   getSizzleIntensity,
   getRollSoundMix,
   getWakeNearFade,
-  getMaxBallShatterHits,
+  getBallShatterHits,
   getShatterFragmentCount,
   getShatterFragmentRange,
   getShatterFragmentMeltRadius,
@@ -56,15 +56,20 @@ import {
   getRollPushSpeedFactor,
   getRollStroke,
   getRollStrokeScale,
-  getEmberLaunch,
-  getEmberWaitingCap,
+  getDispenserLaunch,
+  getDispenserSlot,
+  getBallSpawnIntervalSec,
+  getBurstReachScale,
+  getOverpressureSpeedMult,
+  getStrikeNudgeSpeed,
+  getTankPressure,
+  isGroundThawed,
   getSnowballAbsorptionRate,
   getSnowballHeatGainPerMeter,
   getHeldRollGrowthDistance,
   getSnowballRadiusDelta,
   getSnowballHeatDelta,
   getSnowballMeltRadius,
-  getHammerLaunchSpeed,
   getSnowballExplodeRadius,
   getMeltwaterGain,
   getWaterYieldFactor,
@@ -106,30 +111,30 @@ import {
   getPlayerFloorOffset,
   getScorchRadius,
   getScorchStrength,
-} from '../src/data/balance.js?v=77';
-import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=77';
-import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=77';
-import { OUTPOST, PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=77';
-import { getLandmarkColliders, findBlockingLandmark, isOnOutpostFloor } from '../src/data/worldColliders.js?v=77';
-import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS } from '../src/data/blackboxLogs.js?v=77';
-import { SparseSnowField } from '../src/snowField.js?v=77';
+} from '../src/data/balance.js?v=78';
+import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=78';
+import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=78';
+import { OUTPOST, PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=78';
+import { getLandmarkColliders, findBlockingLandmark, isOnOutpostFloor } from '../src/data/worldColliders.js?v=78';
+import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS } from '../src/data/blackboxLogs.js?v=78';
+import { SparseSnowField } from '../src/snowField.js?v=78';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=77';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=77';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=77';
-import { SCRAP_LAYOUT, MOUND_STATES } from '../src/entities/scrapMounds.js?v=77';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=77';
+} from '../src/entities/snowball.js?v=78';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=78';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=78';
+import { SCRAP_LAYOUT, MOUND_STATES } from '../src/entities/scrapMounds.js?v=78';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=78';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=77';
-import { GameSimulation } from '../src/game.js?v=77';
+} from '../src/ui/menu.js?v=78';
+import { GameSimulation } from '../src/game.js?v=78';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -166,10 +171,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=77 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=77 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=78 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=78 Consistency');
 {
-  assert(VERSION === '77', `config VERSION === '77' (actual=${VERSION})`);
+  assert(VERSION === '78', `config VERSION === '78' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -227,7 +232,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=7
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=77 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=78 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -279,8 +284,8 @@ section('2. Original Formulas (Phase 1 + 2 + 3)');
   assert(getRemainingSnowAreaM2(2965) === 9_997_035, 'getRemainingSnowAreaM2 차감 수식 정확');
   const at = (station) => UPGRADE_DEFS.filter((u) => u.station === station);
   assert(
-    UPGRADE_TABS.length === 3 && at('survivor').length === 17 && at('workshop').length === 24 && at('survivor').every((u) => UPGRADE_TABS.some((t) => t.id === u.tab)),
-    `생존자 정비대 3탭 17종 · 기계 공학대 설계도 6종과 전용 강화 18종 (survivor=${at('survivor').length}, workshop=${at('workshop').length})`
+    UPGRADE_TABS.length === 3 && at('survivor').length === 18 && at('workshop').length === 24 && at('survivor').every((u) => UPGRADE_TABS.some((t) => t.id === u.tab)),
+    `생존자 정비대 3탭 18종 · 기계 공학대 설계도 6종과 전용 강화 18종 (survivor=${at('survivor').length}, workshop=${at('workshop').length})`
   );
   const maxOf = (id) => UPGRADE_DEFS.find((u) => u.id === id).maxLevel;
   assert(
@@ -300,13 +305,13 @@ section('2. Original Formulas (Phase 1 + 2 + 3)');
   }
   assert(allCostsMatch && getUpgradeCost(100, 2.5, 3) === Math.round(100 * Math.pow(2.5, 3)), 'getUpgradeCost(baseCost, growthRate, level) 원본 수식 전수 일치');
 
-  // R_MAX (1.0m -> 4.2m) & maxActiveBalls (12 -> 40)
+  // R_MAX (1.0m -> 4.2m) & maxActiveBalls (2 -> 8)
   assert(
     approx(getMaxBallRadius(0), 1.0, 0.02) && approx(getMaxBallRadius(10), 4.2, 0.02) &&
     approx(getMaxBallRadius(4), R_MIN + Math.pow(getPushCapacity(4), 1 / BALANCE.ballPush.massExponent), 1e-9),
     '최대 눈덩이 크기는 밀기 힘 역산 수식 (약 1.0m -> 4.2m, Lv 0~10)'
   );
-  assert(getSnowballMaxActive(0) === 12 && getSnowballMaxActive(6) === 40, '동시 구체 한도 12 -> 40개 (Lv 0~6)');
+  assert(getSnowballMaxActive(0) === BALANCE.snowball.baseMaxActiveBalls && getSnowballMaxActive(6) === BALANCE.snowball.maxActiveBallsCap, `열탄 한도 ${getSnowballMaxActive(0)} -> ${getSnowballMaxActive(6)}개 (Lv 0~6)`);
 
   // 코스 장치 해금 & 스케일링
   assert(getSplitGateCount(1, false) === 2 && getSplitGateCount(4, false) === 4 && getSplitGateCount(1, true) === 3, '분열 게이트 분열 수 2~4 (+오버차지 +1)');
@@ -446,6 +451,8 @@ section('6. Full Contraption Chain Loop & 60FPS 60s Zero-Leak Stress Test');
   sim.state.upgrades.unlockLaunchRamp = 1;
   sim.state.upgrades.unlockCollector = 1;
   sim.state.upgrades.unlockDispenser = 1;
+  sim.state.upgrades.maxActiveBalls = 6;
+  sim._updateDispenser = () => {}; // 코스 장치만의 순환을 본다
 
   // v74: 스폰 앞은 거점이라 빈 설원(x=-25)에 코스를 깐다
   sim.state.player.x = -29; sim.state.player.z = 6;
@@ -480,7 +487,7 @@ section('6. Full Contraption Chain Loop & 60FPS 60s Zero-Leak Stress Test');
 
   assert(counts.dispense >= 4 && counts.split >= 4 && counts.ramp >= 4 && counts.meteor >= 4, `연쇄 사출(${counts.dispense})·분열(${counts.split})·도약(${counts.ramp})·운석착탄(${counts.meteor}) 정상`);
   assert(counts.collect >= 2 && counts.relaunch >= 2, `재점화 순환(collect=${counts.collect}, relaunch=${counts.relaunch}) 정상`);
-  assert(maxObservedActive <= 12 && sim.snowballPool.slots.length === 40 && !nanFound, `풀링 누수·무한 증식·NaN 0건 (maxActive=${maxObservedActive}/12)`);
+  assert(maxObservedActive < BALANCE.snowball.poolCapacity && sim.snowballPool.slots.length === BALANCE.snowball.poolCapacity && !nanFound, `풀링 누수·무한 증식·NaN 0건 (maxActive=${maxObservedActive}/${BALANCE.snowball.poolCapacity})`);
 }
 
 // ── 7. 세이브 / 로드 / 초기화 라운드트립 (장치·보물·업그레이드·마일스톤 포함) ─
@@ -526,7 +533,8 @@ section('7. Save / Load / Reset Roundtrip (Full Phase 3 State)');
 section('8. Phase 4 Juice, Audio, Onboarding, Settings & 30+ Ball Stress Test');
 {
   // (1) 히트스톱 35~55ms 범위 확인
-  const { normalHitstopSec, reboundHitstopSec, slamHitstopSec } = BALANCE.hammer;
+  const { reboundHitstopSec, slamHitstopSec } = BALANCE.hammer;
+  const normalHitstopSec = BALANCE.shatter.hitstopSec;
   assert(
     normalHitstopSec >= 0.035 && normalHitstopSec <= 0.055 &&
     reboundHitstopSec >= 0.035 && reboundHitstopSec <= 0.055 &&
@@ -944,7 +952,7 @@ section('11. v61 Instant Hammer Input, Anti-Wiggle Roll Cap & MeltResistance/Ear
 
   slowBall.velocity.set(0, 0, 0);
   slowBall.launchedByHammer = true;
-  assert(aimSim.canGrabSlowSnowball() === false, '망치 타격 직후 구체(launchedByHammer) 조준 시 canGrabSlowSnowball() === false');
+  assert(aimSim.canGrabSlowSnowball() === true, 'v78: 때려서 금이 간 공도 멈추면 다시 잡아 굴릴 수 있음');
 
   slowBall.launchedByHammer = false;
   slowBall.state = SNOWBALL_STATES.AIRBORNE;
@@ -1007,74 +1015,66 @@ section('11. v61 Instant Hammer Input, Anti-Wiggle Roll Cap & MeltResistance/Ear
 }
 
 // ── 12. 융해수 회수, 화로 불똥, 맨손->망치 해금 & 동결 고철 발굴 검증 ─────
-section('12. Meltwater, Hearth Embers, Barehand->Hammer Unlock & Scrap Excavation');
+section('12. Meltwater, Ball Dispenser, Barehand->Hammer Unlock & Scrap Excavation');
 {
-  // (1) v68 화로 불똥: 시작 직후 1~2개 -> 포물선 -> 착지(2.4~5.5m) -> CORE_FORMING -> R_MIN 눈덩이
+  // (1) v78 배출대: 클릭·[E]로는 절대 나오지 않고, 시간이 되면 출구 → 포물선 → 받침 → CORE_FORMING → R_MIN 눈덩이
+  const DP = BALANCE.ballDispenser;
+  const spawnSec = getBallSpawnIntervalSec(0);
+  const cap0 = getSnowballMaxActive(0);
+  assert(spawnSec >= 12 && spawnSec <= 15 && getBallSpawnIntervalSec(6) < spawnSec * 0.5, `재가열 시간 Lv0 ${spawnSec.toFixed(1)}초 → Lv6 ${getBallSpawnIntervalSec(6).toFixed(1)}초`);
+  assert(cap0 >= 1 && cap0 <= 2 && getSnowballMaxActive(6) > cap0 && [1, 2, 3, 4, 5, 6].every((l) => getSnowballMaxActive(l) - getSnowballMaxActive(l - 1) <= 2), `열탄 최대 개수 Lv0 ${cap0}개 → Lv6 ${getSnowballMaxActive(6)}개로 완만히`);
+
+  const clickSim = new GameSimulation();
+  clickSim.state.dispenser.remainingSec = 999;
+  for (const [x, z] of [[0, 3.4], [12, 12], [-20, 6]]) {
+    Object.assign(clickSim.state.player, { x, z, yaw: Math.PI, pitch: -0.3 });
+    for (let i = 0; i < 20; i++) {
+      clickSim.state.player.swingCooldown = 0;
+      clickSim.performHammerSwing();
+      clickSim.tryGrabSnowball('hold');
+      clickSim.performInteract();
+      clickSim.performHammerSlam();
+      clickSim.update(1 / 60, {});
+    }
+  }
+  assert(clickSim.snowballPool.getActiveCount() === 0 && typeof clickSim.summonSnowball === 'undefined', '들판·보일러 앞에서 클릭·[E]를 연타해도 공이 생기지 않음');
+
   const coreSim = new GameSimulation();
-  const em = BALANCE.ember;
-  const hearthDist = (b) => Math.hypot(b.position.x - WORLD.hearthPos.x, b.position.z - WORLD.hearthPos.z);
-  let earlyPops = 0;
-  let apex = -Infinity;
-  let sawForming = false;
+  const slotDist = (x, z) => Math.min(...Array.from({ length: BALANCE.snowball.maxActiveBallsCap }, (_, i) => { const q = getDispenserSlot(i); return Math.hypot(x - WORLD.hearthPos.x - q.x, z - WORLD.hearthPos.z - q.z); }));
+  const spawnAt = [];
   const landings = [];
-  for (let f = 0; f < 120; f++) {
+  let sawForming = false;
+  for (let f = 0; f < 60 * 60; f++) {
     coreSim.update(1 / 60, {});
     for (const ev of coreSim.consumeEvents()) {
-      if (ev.type === 'snowball_summoned' && ev.source === 'ember' && f <= 60) earlyPops++;
-      if (ev.type === 'core_sizzle') landings.push(Math.hypot(ev.x - WORLD.hearthPos.x, ev.z - WORLD.hearthPos.z));
+      if (ev.type === 'snowball_summoned') spawnAt.push({ t: f / 60, source: ev.source });
+      if (ev.type === 'core_sizzle') landings.push(slotDist(ev.x, ev.z));
     }
-    for (const b of coreSim.snowballPool.activeList) {
-      if (b.state === SNOWBALL_STATES.CORE_THROWN) apex = Math.max(apex, b.position.y);
-      if (b.state === SNOWBALL_STATES.CORE_FORMING) sawForming = true;
-    }
+    if (coreSim.snowballPool.activeList.some((b) => b.state === SNOWBALL_STATES.CORE_FORMING)) sawForming = true;
   }
-  assert(earlyPops >= 1 && earlyPops <= 2, `시작 1초 안에 첫 불똥 ${earlyPops}개`);
-  assert(apex > getGroundElevation(WORLD.hearthPos.x, WORLD.hearthPos.z) + em.boilerLaunchHeightM + em.arcHeightM * 0.8, '불똥이 화로 위로 솟는 포물선 비행');
+  assert(spawnAt.length === cap0 && spawnAt.every((s) => s.source === 'dispenser') && approx(spawnAt[0].t, DP.initialDelaySec, 0.1) && approx(spawnAt[1].t - spawnAt[0].t, spawnSec, 0.1), `배출대가 ${spawnAt.map((s) => s.t.toFixed(1)).join('s, ')}s에 배출, ${cap0}개에서 멈춤`);
+  assert(landings.every((d) => d < 0.6), `대기 받침에 착지 (오차 ${Math.max(...landings).toFixed(2)}m)`);
   const settled = coreSim.snowballPool.activeList.filter((b) => b.state === SNOWBALL_STATES.FREE_ROLLING);
-  assert(sawForming && settled.length >= 1 && settled.every((b) => approx(b.radius, R_MIN, 0.02)), `착지 후 CORE_FORMING -> FREE_ROLLING(R_MIN ${R_MIN}m) 전환`);
+  assert(sawForming && settled.length === cap0 && settled.every((b) => approx(b.radius, R_MIN, 0.02)), `착지 후 CORE_FORMING -> FREE_ROLLING(R_MIN ${R_MIN}m) 전환`);
 
-  for (let f = 0; f < 60 * 45; f++) {
-    coreSim.update(1 / 60, {});
-    for (const ev of coreSim.consumeEvents()) {
-      if (ev.type === 'core_sizzle') landings.push(Math.hypot(ev.x - WORLD.hearthPos.x, ev.z - WORLD.hearthPos.z));
-    }
-  }
-  const landOk = landings.every((d) => d >= em.landMinM - 0.35 && d <= em.landMaxM + 0.35);
-  const waitCap = getEmberWaitingCap(getSnowballMaxActive(0), 1).perSource;
-  assert(landings.length >= waitCap && landOk, `불똥 ${landings.length}개 착지 거리 2.4~5.5m (${Math.min(...landings).toFixed(2)}~${Math.max(...landings).toFixed(2)}m)`);
-  assert(coreSim.snowballPool.getActiveCount() === waitCap, `건드리지 않으면 화로 곁에 ${waitCap}개까지만 쌓임`);
-
-  // 활성 한도에 닿으면 나오지 않고, 자리가 나면 다시 나온다 (이미 녹은 맨땅에 떨어져도 R_MIN)
-  const capSim = new GameSimulation();
-  const maxA = getSnowballMaxActive(0);
-  for (let i = 0; i < maxA; i++) capSim.snowballPool.acquire({ x: 30 + i * 2, y: capSim.getSnowSurfaceY(30 + i * 2, 30) + 0.3, z: 30, radius: 0.4 }, 0);
-  const ids = new Set(capSim.snowballPool.activeList.map((b) => b.id));
-  for (let f = 0; f < 600; f++) capSim.update(1 / 60, {});
-  assert(capSim.snowballPool.getActiveCount() === maxA && capSim.snowballPool.activeList.every((b) => ids.has(b.id)), '활성 눈덩이가 한도면 불똥이 나오지 않고 기존 공도 밀어내지 않음');
-  capSim.snowGrid.meltCircle(WORLD.hearthPos.x, WORLD.hearthPos.z, 9, 10);
-  capSim.snowballPool.release(capSim.snowballPool.activeList[0]);
-  for (let f = 0; f < 180; f++) capSim.update(1 / 60, {});
-  const refill = capSim.snowballPool.activeList.find((b) => !ids.has(b.id));
-  assert(refill && refill.state === SNOWBALL_STATES.FREE_ROLLING && approx(refill.radius, R_MIN, 1e-6), '자리가 나면 다시 나오고, 녹은 땅에서도 R_MIN 눈덩이로 뭉침');
-
-  // 재점화 화로에서도 튀어나오고, 기다리는 불똥을 도로 빨아들이지 않는다
-  const colSim = new GameSimulation();
-  const cpos = { x: colSim.state.player.x + 30, z: colSim.state.player.z + 30 };
-  const col = colSim.contraptions.place('collector_hearth', cpos.x, cpos.z, 0, 0, { sim: colSim });
-  let relaunched = 0;
-  for (let f = 0; f < 60 * 20; f++) {
-    colSim.update(1 / 60, {});
-    for (const ev of colSim.consumeEvents()) if (ev.type === 'contraption_collect') relaunched++;
-  }
-  const fromCol = colSim.snowballPool.activeList.filter((b) => b.emberSource === col.id);
-  assert(fromCol.length >= 1 && relaunched === 0, `설치한 재점화 화로도 불똥 생성 (${fromCol.length}개 대기, 재흡입 0건)`);
+  // 한도에서 타이머 정지, 깨지면 곧바로 이어서
+  const paused = coreSim.getDispenserStatus();
+  coreSim.update(1, {});
+  assert(paused.isPaused && coreSim.getDispenserStatus().remainingSec === paused.remainingSec, '한도에 닿으면 재가열 타이머 정지');
+  coreSim._refreshMaxed(settled[0]);
+  coreSim._shatterSnowball(settled[0], 0, 1);
+  coreSim.update(1 / 60, {});
+  const resumed = coreSim.getDispenserStatus();
+  assert(!resumed.isPaused && resumed.remainingSec < paused.remainingSec && resumed.active === cap0 - 1, '하나가 깨지면 타이머 즉시 재개');
+  for (let f = 0; f < 60 * (spawnSec + 3); f++) coreSim.update(1 / 60, {});
+  assert(coreSim.snowballPool.getCoreCount() === cap0, '빈 자리를 다시 채움');
 
   // (2) 초기 상태(unlockThermalHammer === 0) 우클릭 차단 & 눈 해빙 시 융해수 증가(옛 재화 잔재 0건)
   const bareSim = new GameSimulation();
   assert(bareSim.state.upgrades.unlockThermalHammer === 0, '초기 상태 unlockThermalHammer === 0 (맨손)');
   const slamLocked = bareSim.performHammerSlam();
   assert(slamLocked && slamLocked.locked === true && !slamLocked.exploded, '맨손 상태 우클릭 내려찍기 차단 확인');
-  assert(Object.keys(bareSim.state.resources).sort().join() === 'parts,portableWater,scrap,steamPower', '재화는 증기 동력·고철·부품·융해수뿐 (현금·화석·결정 잔재 0건)');
+  assert(Object.keys(bareSim.state.resources).sort().join() === 'parts,portableWater,scrap,steamPower,waterReserve', '재화는 증기 동력·고철·부품·융해수뿐 (현금·화석·결정 잔재 0건)');
 
   const rollBall = bareSim.snowballPool.acquire({
     x: 0,
@@ -1086,8 +1086,9 @@ section('12. Meltwater, Hearth Embers, Barehand->Hammer Unlock & Scrap Excavatio
   }, 0);
   bareSim.state.player.x = 0; bareSim.state.player.z = 4; bareSim.state.player.yaw = 0; bareSim.state.player.pitch = -0.15;
   const pushRes = bareSim.performHammerSwing();
-  assert(pushRes.hit && pushRes.gentlePush && !pushRes.isRebound, '맨손 상태 좌클릭 시 Gentle Push 발동 확인');
-  for (let f = 0; f < 30; f++) bareSim.update(1 / 60, {});
+  assert(pushRes.hit && pushRes.action === 'strike' && !pushRes.isRebound && rollBall.shatterHits === 1, '맨손 좌클릭은 크기와 상관없이 균열을 쌓음');
+  bareSim.tryGrabSnowball('toggle');
+  for (let f = 0; f < 60; f++) bareSim.update(1 / 60, { forward: true });
   assert(bareSim.state.resources.portableWater > 0 && bareSim.state.resources.steamPower === 0, `눈 해빙 시 융해수만 탱크에 쌓임 (${bareSim.state.resources.portableWater.toFixed(2)} L, 동력 0)`);
 
   // (3) 눈 75% 이상 해빙 후 EXPOSED 동결 고철 더미 자동 발굴 -> EXCAVATED & 얼음 덩어리 휴대 확인
@@ -1169,7 +1170,8 @@ section('13. v59 Hybrid Currency, Prereq Lock & SFX Verification');
   sfxTest.playScrapFound(4);
   sfxTest.playSonarPing(3);
   sfxTest.playWaterGain(40);
-  sfxTest.playTankFull();
+  sfxTest.playTankVent(true);
+  sfxTest.playTankVent(false);
   sfxTest.playTankDeposit(45);
   sfxTest.playFurnaceLoad();
   sfxTest.playFurnaceComplete();
@@ -1189,7 +1191,7 @@ section('13. v59 Hybrid Currency, Prereq Lock & SFX Verification');
 // ── 14. v65 화이트아웃 상한·카메라 하한·작은 폭발 하한·고철 종류 ──────────────
 section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Scrap Tiers');
 {
-  const bal = await import('../src/data/balance.js?v=77');
+  const bal = await import('../src/data/balance.js?v=78');
   const r = BALANCE.render;
 
   assert(bal.clampEmissiveIntensity(9.8) === r.emissiveMax && bal.clampEmissiveIntensity(1.9) === 1.9, '발광 세기 상한 클램프');
@@ -1205,7 +1207,7 @@ section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Scrap Tiers');
   assert(bal.getCameraMinY(2.0) === 2.0 + BALANCE.snowVisual.minCameraClearanceM, '카메라 하한 = 눈 표면 + 최소 여유');
 
   const small = getSnowballExplodeRadius(BALANCE.snowball.rMin, 0, 100);
-  assert(small === BALANCE.snowball.explodeMinRadiusM, `작은 눈덩이 폭발 반경 하한 (${small.toFixed(2)}m)`);
+  assert(approx(small, BALANCE.snowball.explodeMinRadiusM * getBurstReachScale(), 1e-9) && getSnowballExplodeRadius(BALANCE.snowball.rMin, 0, 100, 0, false, 10) > small * 1.5, `작은 눈덩이 폭발 반경 하한 (${small.toFixed(2)}m)`);
   assert(getSnowballExplodeRadius(0, 100, 100) === 0, '반지름 0은 폭발 없음');
   assert(bal.getExplodeDebrisCount(small) >= BALANCE.snowball.explodeDebrisMinCount, '폭발 파편 개수 하한');
 
@@ -1247,11 +1249,11 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
       if (f >= prev) mono = false;
       prev = f;
     }
-    if (!approx(getBallPushLoad(maxR, lvl), 1, 1e-9) || prev !== 0) mono = false;
+    if (!approx(prev, BALANCE.ballPush.minSpeedFactor, 1e-9)) mono = false;
     if (lvl > 0 && !(maxR > getMaxBallRadius(lvl - 1) && getBallPushSpeedFactor(0.9, lvl) > getBallPushSpeedFactor(0.9, lvl - 1) &&
       getRollTopSpeedFactor(lvl) > getRollTopSpeedFactor(lvl - 1) && getRollMomentumRampSec(lvl) < getRollMomentumRampSec(lvl - 1))) levelUp = false;
   }
-  assert(mono && approx(getBallPushSpeedFactor(R_MIN, 0), 1, 1e-9), '반지름이 커질수록 속도 단조 감소, 한계 반지름에서 속도 정확히 0');
+  assert(mono && approx(getBallPushSpeedFactor(R_MIN, 0), 1, 1e-9), '반지름이 커질수록 속도 단조 감소, 최대 크기에서도 minSpeedFactor 보장');
   assert(levelUp, '밀기 힘 강화 시 최고 속도·가속력·한계 크기가 함께 증가');
   assert(getFreeRollMassCoef(2) > getFreeRollMassCoef(0.8) && approx(getFreeRollMassCoef(R_MIN), 1, 1e-9), '자유 구름 관성 질량 계수가 반지름에 따라 증가');
 
@@ -1266,7 +1268,7 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
   };
   const vSmall = heldSpeed(R_MIN);
   const vBig = heldSpeed(0.85);
-  assert(vBig < vSmall * 0.5 && vBig > 0, `굴리는 중 플레이어 이동 속도 감속 (${vSmall.toFixed(2)} -> ${vBig.toFixed(2)} m/s)`);
+  assert(vBig < vSmall * 0.8 && vBig > vSmall * 0.4, `굴리는 중 플레이어 이동 속도 감속 (${vSmall.toFixed(2)} -> ${vBig.toFixed(2)} m/s)`);
 
   // (2-0) v68 탄력: 0.22에서 시작해 ~0.6초에 1.0, 멈추거나 놓으면 빠르게 0
   assert(approx(getRollMomentumFactor(0), 0.22, 1e-9) && approx(getRollMomentumFactor(1), 1, 1e-9) && getRollMomentumFactor(0.5) < 0.5, '탄력 배율 0.22 -> 1.0 비선형 가속');
@@ -1293,17 +1295,16 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
     assert(stopped < 0.02 && sp.rollMomentum < 0.02, '멈춤·놓기 후 0.5초 안에 탄력 소멸');
   }
   {
-    // 한계 크기: 배율 정확히 0, 손으로 잡히지 않음. 강화하면 다시 밀린다
+    // 한계 크기: 무겁지만 멈추지 않고 밀린다
     const s = new GameSimulation();
     const sp = s.state.player;
     sp.x = 20; sp.z = 20; sp.yaw = 0; sp.pitch = -0.2;
     const lim = getMaxBallRadius(0);
     const b = s.snowballPool.acquire({ x: 20, y: s.getSnowSurfaceY(20, 22.4) + lim * 0.88, z: 22.4, radius: lim, state: SNOWBALL_STATES.FREE_ROLLING }, 0);
-    const refused = s.tryGrabSnowball('toggle');
-    const heavy = s.consumeEvents().some((e) => e.type === 'snowball_too_heavy');
-    s.state.upgrades.maxBallSize = 1;
     const held = s.tryGrabSnowball('toggle');
-    assert(getRollPushSpeedFactor(lim, 0, 1) === 0 && refused === null && heavy && held === b && getRollPushSpeedFactor(lim, 1, 1) > 0, `한계 크기 ${lim.toFixed(2)}m: 속도 0·못 밈, 강화하면 다시 밀림`);
+    for (let f = 0; f < 60; f++) s.update(1 / 60, { forward: true });
+    const v = Math.hypot(sp.vx, sp.vz);
+    assert(held === b && sp.heldSnowballId === b.id && v > 1 && getRollPushSpeedFactor(lim, 1, 1) > getRollPushSpeedFactor(lim, 0, 1), `한계 크기 ${lim.toFixed(2)}m도 계속 밀림 (${v.toFixed(2)} m/s), 강화하면 더 빠름`);
   }
   {
     // 손동작 궤적: 밀 때 전진+하강, 돌아올 때 후퇴+상승·바깥
@@ -1329,10 +1330,10 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
   }
 
   // (3) 최대치 공 연타 파쇄 (맨손)
-  assert(getMaxBallShatterHits(0, false) === 4 && getMaxBallShatterHits(10, false) === 7 && getMaxBallShatterHits(0, true) === 2 && getMaxBallShatterHits(10, true) === 4, '파쇄 타수 맨손 4~7타 / 망치 2~4타');
+  assert(getBallShatterHits(0, false) === 4 && getBallShatterHits(10, false) === 7 && getBallShatterHits(0, true) === 2 && getBallShatterHits(10, true) === 4 && getBallShatterHits(0, false, 0) < getBallShatterHits(0, false, 1), '파쇄 타수 맨손 4~7타 / 망치 2~4타, 작은 공은 더 적게');
   assert(
     getShatterFragmentCount(1.2, 0) === Math.round(8 + (1.2 / R_MIN) * 2.2) && getShatterFragmentCount(4.2, 10) === BALANCE.shatter.fragmentCountCap &&
-    getShatterFragmentRange(4.2, 0) > 11 && getShatterFragmentMeltRadius(4.2, 0) > getShatterFragmentMeltRadius(1.2, 0),
+    approx(getShatterFragmentRange(4.2, 0) / getShatterFragmentRange(4.2, 10, 10), getBurstReachScale() / getBurstReachScale(10, 10), 0.25) && getShatterFragmentMeltRadius(4.2, 0) > getShatterFragmentMeltRadius(1.2, 0),
     '파편 개수·비거리·해빙 반경 원본 수식'
   );
 
@@ -1347,15 +1348,16 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
     sh.update(1 / 60, { forward: true });
     maxedEv = sh.consumeEvents().find((e) => e.type === 'snowball_maxed') || null;
   }
-  assert(Boolean(maxedEv?.wasHeld) && big.isMaxed && shP.heldSnowballId === null, `굴리다 최대치 도달 시 isMaxed + 손에서 자동 해제 (r=${big.radius.toFixed(2)}m)`);
-  assert(sh.canGrabSlowSnowball() === false && sh.tryGrabSnowball('hold') === null, '최대치 공은 좌클릭으로 다시 잡히지 않고 즉시 타격');
+  assert(Boolean(maxedEv?.wasHeld) && big.isMaxed && shP.heldSnowballId === big.id, `굴리다 최대치에 닿아도 손에서 놓치지 않음 (r=${big.radius.toFixed(2)}m)`);
+  sh.releaseHeldSnowball(false);
+  assert(sh.canGrabSlowSnowball() === true, '최대치 공도 다시 잡아 굴릴 수 있음');
   sh.update(1 / 60, {});
-  assert(/주먹으로 깨뜨리기 \(남은 타수 4\)/.test(shP.targetInfo?.prompt || ''), `파쇄 프롬프트 표시 (${shP.targetInfo?.prompt})`);
+  assert(/깨뜨리기 \(남은 타수 4\)/.test(shP.targetInfo?.prompt || ''), `파쇄 프롬프트 표시 (${shP.targetInfo?.prompt})`);
 
   for (let f = 0; f < 60; f++) sh.update(1 / 60, { forward: true });
   assert(Math.hypot(shP.x - big.position.x, shP.z - big.position.z) >= big.radius + 1.0, '최대치 공 속으로 걸어 들어가지 않음');
 
-  const need = getMaxBallShatterHits(0, false);
+  const need = getBallShatterHits(0, false);
   const water0 = sh.state.resources.portableWater;
   const area0 = sh.state.world.meltedAreaM2;
   let accumOk = true;
@@ -1363,6 +1365,7 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
   let res = null;
   for (let h = 1; h <= need; h++) {
     shP.swingCooldown = 0;
+    big.velocity.set(0, 0, 0);
     res = sh.performHammerSwing();
     sides.push(sh.consumeEvents().find((e) => e.type === 'shatter_hit')?.side);
     if (h < need && (big.shatterHits !== h || res.shattered || !big.active)) accumOk = false;
@@ -1386,7 +1389,7 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
     }
   }
   assert(lands === spawned && sh.shatterFragments.length === 0, `파편 전부 착탄 후 소멸 (${lands}/${spawned}, 거리 ${minD.toFixed(1)}~${maxD.toFixed(1)}m)`);
-  assert(areaBurst > area0 && sh.state.world.meltedAreaM2 > areaBurst + 20, `중심 + 파편 착탄 해빙 (+${(areaBurst - area0).toFixed(1)} m², +${(sh.state.world.meltedAreaM2 - areaBurst).toFixed(1)} m²)`);
+  assert(areaBurst > area0 && sh.state.world.meltedAreaM2 > areaBurst + 8, `중심 + 파편 착탄 해빙 (+${(areaBurst - area0).toFixed(1)} m², +${(sh.state.world.meltedAreaM2 - areaBurst).toFixed(1)} m²)`);
   assert(sh.state.resources.portableWater > water0, `파쇄 해빙 면적만큼 융해수 회수 (+${(sh.state.resources.portableWater - water0).toFixed(1)} L)`);
 
   // (4) 파편 해빙으로 동결 고철 더미 노출
@@ -1399,7 +1402,7 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
   for (let f = 0; f < 240; f++) fx.update(1 / 60, {});
   assert(m0.state === MOUND_STATES.EXPOSED, '파쇄 해빙으로 동결 고철 더미 EXPOSED 전환');
 
-  // (5) 망치로 날린 최대치 공은 리바운드 유지, 멈춘 최대치 공은 망치 파쇄
+  // (5) 망치: 굴러오는 공은 리바운드(오버차지), 멈춘 공은 균열
   const hs = new GameSimulation();
   hs.state.upgrades.unlockThermalHammer = 1;
   const hp = hs.state.player;
@@ -1409,11 +1412,11 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
   hb.velocity.set(0, 0, 0); hb.position.set(24, hb.position.y, 27); hb.state = SNOWBALL_STATES.FREE_ROLLING;
   hp.swingCooldown = 0;
   const brk = hs.performHammerSwing();
-  assert(reb.isRebound && brk.action === 'shatter' && hb.shatterHits === 1, '망치: 날아오는 최대치 공은 리바운드, 멈춘 최대치 공은 파쇄 타격');
+  assert(reb.isRebound && !brk.isRebound && brk.shattered && !hb.active, '망치: 굴러오는 공은 리바운드, 두 번째 타격에 파쇄');
 
-  // (6) 불똥 포물선 역산: 원하는 거리에 떨어진다
-  const l = getEmberLaunch(4, 0.8);
-  assert(l.vy > 0 && Math.abs(l.speed * l.flightSec - 4) < 0.4, `불똥 발사 속도 역산 (${l.speed.toFixed(2)}m/s, ${l.flightSec.toFixed(2)}s)`);
+  // (6) 배출 포물선 역산: 원하는 거리에 떨어진다
+  const l = getDispenserLaunch(1.4, 0.8);
+  assert(l.vy > 0 && Math.abs(l.speed * l.flightSec - 1.4) < 0.2, `배출 속도 역산 (${l.speed.toFixed(2)}m/s, ${l.flightSec.toFixed(2)}s)`);
 }
 
 // ── v69: 열기 구체(Thermal Core Boulder) 겉모습 & 그을음 궤적 ─────────────────
@@ -1486,7 +1489,13 @@ section('v70. Roll Weight, Sizzling Rim & Small Ball View');
   const hotHalf = tr.sampleHeat(2, 0);
   for (let t = 0; t < c.heatCoolSec * 0.6; t += 1 / 60) tr.cool(1 / 60);
   assert(hot0 > 0.95 && rimHeat > 0.5 && Math.abs(hotHalf - 0.5) < 0.05 && tr.sampleHeat(2, 0) === 0, `궤적 열기가 ${c.heatCoolSec}초에 걸쳐 식음 (${hot0.toFixed(2)} → ${hotHalf.toFixed(2)} → 0)`);
-  assert(tr.sample(2, 0) === char0 && tr.hotRows.every((v) => v === 0), '식은 뒤에도 그을음은 그대로, 식힐 줄 목록은 비워짐');
+  assert(tr.sample(2, 0) < char0 && tr.sample(2, 0) > char0 * 0.6 && tr.hotRows.every((v) => v === 0), '열기는 몇 초 만에 식고 그을음은 천천히 옅어짐');
+  for (let t = 0; t < c.sootFadeSec + 2; t += 0.25) tr.cool(0.25);
+  assert(tr.sample(0, 0) === 0 && !tr.sootRows.some(Boolean), `그을음도 ${c.sootFadeSec}초쯤이면 사라져 풀 단계로 넘어감`);
+  const lockTr = new ScorchTrailField((x) => x > 0);
+  lockTr.recenter(0, 0);
+  lockTr.stampSegment(-5, 0, 5, 0, getScorchRadius(1), getScorchStrength(1));
+  assert(lockTr.sample(-3, 0) > 0.9 && lockTr.sample(3, 0) === 0 && lockTr.sampleHeat(3, 0) > 0.5, '이미 풀이 돋은 땅은 다시 흙으로 돌아가지 않고 열기만 스침');
 
   // (2) 증기 잔상: 1.5~2.5초 동안만, 지점 수 상한
   const w = BALANCE.thermalWake;
@@ -1547,7 +1556,7 @@ section('v70. Roll Weight, Sizzling Rim & Small Ball View');
 // ── v71: 강화소 구매 버튼은 누르는 동안 새로 만들어지지 않는다 ───────────────
 section('v71. Station Panel Click');
 {
-  const { PlayerStationUI } = await import('../src/ui/playerStationUi.js?v=77');
+  const { PlayerStationUI } = await import('../src/ui/playerStationUi.js?v=78');
   const makeEl = () => {
     const on = {};
     let html = '';
@@ -1594,7 +1603,7 @@ section('v71. Station Panel Click');
 // ── v72: 잔설 열전도 · 파편 잔설 유도 · 해빙 지면 ────────────────────────────
 section('v72. Edge Melt Conduction & Shatter Seeking');
 {
-  const b = await import('../src/data/balance.js?v=77');
+  const b = await import('../src/data/balance.js?v=78');
   const lv = [1, 2, 3, 4, 5];
   const rising = (fn) => lv.every((l) => l === 1 || fn(l) > fn(l - 1));
   assert(
@@ -1670,7 +1679,7 @@ section('v72. Edge Melt Conduction & Shatter Seeking');
     s.state.player.x = 30; s.state.player.z = 26;
     s.state.upgrades.shatterSeeking = level;
     s.snowGrid.clearRadius(30, 30, 14);
-    const spots = [[36, 30], [30, 37], [24, 33], [25, 24], [34, 25]];
+    const spots = [[33, 30], [30, 34], [27, 31], [27, 27], [32, 27]]; // v78: 줄어든 기본 파쇄 범위 안
     for (const [x, z] of spots) s.snowGrid.setDepthAt(x, z, 0.5);
     const ball = s.snowballPool.acquire({ x: 30, y: s.getSnowSurfaceY(30, 30) + 1, z: 30, radius: getMaxBallRadius(0), heat: 100, state: SNOWBALL_STATES.FREE_ROLLING }, 0);
     s._refreshMaxed(ball);
@@ -1732,22 +1741,20 @@ section('20. v73 Meltwater Tank, Boiler, Frozen Parts, Zone Counter & Thermomete
   for (let i = 0; i < 20; i++) t._collectMeltwater(40, 10, 10);
   const fullEvs = t.consumeEvents();
   const cap0 = getPortableTankCapacity(0);
-  assert(t.state.resources.portableWater === cap0 && t.state.stats.totalOverflowL > 0, `탱크 상한 ${cap0} L에 고정, 초과분은 증기로 넘침 (${t.state.stats.totalOverflowL.toFixed(0)} L)`);
-  assert(fullEvs.filter((e) => e.type === 'tank_full').length === 1 && fullEvs.some((e) => e.type === 'tank_overflow'), '가득 참 알림은 한 번만, 넘친 증기 이벤트 발행');
-  const melt0 = t.state.world.meltedAreaM2;
-  t.snowGrid.meltCircle(20, 20, 3, 10);
-  t.update(1 / 60, {});
-  assert(t.state.world.meltedAreaM2 > melt0 && t.state.resources.portableWater === cap0, '가득 차도 눈은 계속 녹음');
+  const limit0 = cap0 * W.overpressureRatio;
+  const collected = gain * 21;
+  assert(approx(t.state.resources.portableWater, limit0, 1e-6) && approx(t.state.resources.portableWater + t.state.resources.waterReserve, collected, 1e-6), `탱크는 ${limit0.toFixed(1)} L(130%)까지, 이미 날아가던 물은 버리지 않고 예비로 보관 (유실 0 L)`);
+  assert(!fullEvs.some((e) => e.type === 'tank_overflow'), '넘쳐 사라지는 물 없음');
   assert([0, 1, 2, 5].every((l) => getPortableTankCapacity(l) === Math.round(W.baseTankCapacityL * Math.pow(W.tankGrowthRate, l))) && W.tankGrowthRate >= 1.22 && W.tankGrowthRate <= 1.26, `탱크 용량 원본 수식 (${[0, 1, 2].map(getPortableTankCapacity).join(' -> ')} L)`);
 
   // (2) 보일러 배출
   t.state.player.x = 30; t.state.player.z = 30;
-  assert(t.drainTankToBoiler().reason === 'too_far' && t.state.resources.portableWater === cap0, '화로에서 멀면 배출 불가');
+  assert(t.drainTankToBoiler().reason === 'too_far' && approx(t.state.resources.portableWater, limit0, 1e-6), '화로에서 멀면 배출 불가');
   toHearth(t);
   t.state.upgrades.boilerEfficiency = 2;
   const drained = t.performInteract();
-  const expSteam = Math.round(cap0 * BALANCE.boiler.baseConversionRate * (1 + 0.15 * 2));
-  assert(drained.action === 'drain_tank' && t.state.resources.portableWater === 0 && t.state.resources.steamPower === expSteam && getBoilerConversion(cap0, 2) === expSteam, `화로 [E] 배출: ${cap0} L -> +${expSteam} ⚡, 탱크 0`);
+  const expSteam = Math.round(collected * BALANCE.boiler.baseConversionRate * (1 + 0.15 * 2));
+  assert(drained.action === 'drain_tank' && t.state.resources.portableWater === 0 && t.state.resources.waterReserve === 0 && t.state.resources.steamPower === expSteam && getBoilerConversion(collected, 2) === expSteam, `화로 [E] 배출: ${collected.toFixed(1)} L -> +${expSteam} ⚡, 탱크 0`);
   assert(t.consumeEvents().some((e) => e.type === 'boiler_drained' && e.steam === expSteam), '보일러 정산 이벤트 발행');
 
   // (3) 동결 부품: 1개 휴대 -> 초과분 바닥 -> 해동로 1칸 -> 자동 완료
@@ -1876,15 +1883,16 @@ section('21. v74 Outpost 01 Colliders, Single-Slot Furnace, Material Rack & Blac
   const em = new GameSimulation();
   let sunk = 0;
   let landed = 0;
-  for (let i = 0; i < 60; i++) {
-    const b0 = em._popEmber(0, 0, 'hearth');
+  const slotCount = BALANCE.snowball.maxActiveBallsCap;
+  for (let i = 0; i < slotCount; i++) {
+    const b0 = em._dispenseBall(i);
     for (let k = 0; k < 120 && b0.state === SNOWBALL_STATES.CORE_THROWN; k++) em._updateSnowballs(1 / 60);
     landed++;
     if (findBlockingLandmark(b0.position.x, b0.position.z, 0.2)) sunk++;
     b0.deactivate?.();
     em.snowballPool.clear();
   }
-  assert(landed === 60 && sunk === 0, '불똥이 구조물 속으로 떨어지지 않음 (60회)');
+  assert(landed === slotCount && sunk === 0, `열탄이 구조물 속으로 떨어지지 않음 (받침 ${slotCount}곳)`);
   assert(SCRAP_LAYOUT.every((m) => !isOnOutpostFloor(m.x, m.z)), '고철 더미가 거점 바닥에 겹치지 않음');
 
   // (2) 해동로 1슬롯과 자재 랙
@@ -2000,8 +2008,8 @@ section('21. v74 Outpost 01 Colliders, Single-Slot Furnace, Material Rack & Blac
 // ── 22. v75 거점 2분할 강화소 · Ch.1 소형 기계 1~3번 ─────────────────────────
 section('22. v75 Two Stations, Heat Stake, Hand Sled & Clockwork Pinger');
 {
-  const b = await import('../src/data/balance.js?v=77');
-  const { findBlockingLandmark } = await import('../src/data/worldColliders.js?v=77');
+  const b = await import('../src/data/balance.js?v=78');
+  const { findBlockingLandmark } = await import('../src/data/worldColliders.js?v=78');
   const run = (s, sec, input = {}) => { for (let i = 0; i < Math.round(sec * 60); i++) s.update(1 / 60, input); };
   const standAt = (s, id) => {
     s.state.player.x = OUTPOST[id].x;
@@ -2014,8 +2022,8 @@ section('22. v75 Two Stations, Heat Stake, Hand Sled & Clockwork Pinger');
     return s;
   };
   const chunk = (id) => ({ id, tierId: 'frozen_bolts', tierIndex: 0, zone: 1 });
-  // 보일러 불똥이 녹이는 눈이 섞이지 않게 불똥을 끈 시뮬레이션
-  const quiet = () => Object.assign(new GameSimulation(), { _updateEmbers() {} });
+  // 배출대 열탄이 녹이는 눈이 섞이지 않게 배출을 끈 시뮬레이션
+  const quiet = () => Object.assign(new GameSimulation(), { _updateDispenser() {} });
 
   // (1) [Tab] 원격 강화 차단 · 작업대별 독립 구매
   const playerSrc = fs.readFileSync(path.join(ROOT, 'src/core/player.js'), 'utf8');
@@ -2201,11 +2209,11 @@ section('22. v75 Two Stations, Heat Stake, Hand Sled & Clockwork Pinger');
 // ── 23. v76 Ch.1 소형 기계 4~6번 ───────────────────────────────────────────
 section('23. v76 Scrap Sweeper, Spring Kicker & Relay Valve');
 {
-  const b = await import('../src/data/balance.js?v=77');
-  const { SNOWBALL_STATES } = await import('../src/entities/snowball.js?v=77');
+  const b = await import('../src/data/balance.js?v=78');
+  const { SNOWBALL_STATES } = await import('../src/entities/snowball.js?v=78');
   const run = (s, sec, input = {}) => { for (let i = 0; i < Math.round(sec * 60); i++) s.update(1 / 60, input); };
   const quiet = (up = {}) => {
-    const s = Object.assign(new GameSimulation(), { _updateEmbers() {} });
+    const s = Object.assign(new GameSimulation(), { _updateDispenser() {} });
     Object.assign(s.state.upgrades, up);
     return s;
   };
@@ -2238,8 +2246,8 @@ section('23. v76 Scrap Sweeper, Spring Kicker & Relay Valve');
     return early.length === 3 && early.every((r) => r === 'prereq_not_met') && plan && ups && shop.craftMachine(m.id).crafted && shop.buildMode.selectSlot(b.CH1_MACHINES.indexOf(m) + 1, shop);
   });
   assert(bought.every(Boolean), '4~6번: 설계도 → 강화 3갈래 끝까지 → 제작 → 핫바 [4]~[6] 선택');
-  const { formatUpgradeStatDelta } = await import('../src/ui/stationPanel.js?v=77');
-  const { ICON_SVG } = await import('../src/ui/icons.js?v=77');
+  const { formatUpgradeStatDelta } = await import('../src/ui/stationPanel.js?v=78');
+  const { ICON_SVG } = await import('../src/ui/icons.js?v=78');
   const shopRows = b.UPGRADE_DEFS.filter((u) => u.station === 'workshop');
   assert(
     shopRows.every((u) => ICON_SVG[u.icon]) && shopRows.filter((u) => u.machine).every((u) => [0, 1, u.maxLevel].every((l) => /\d|해금/.test(formatUpgradeStatDelta(u.id, l)) && !/NaN|undefined/.test(formatUpgradeStatDelta(u.id, l)))),
@@ -2339,6 +2347,7 @@ section('23. v76 Scrap Sweeper, Spring Kicker & Relay Valve');
   assert(areaSum(splits[2]) > areaSum(shoot({}, { radius: 0.8 })), '갈라서 떨어뜨리면 더 넓게 녹음');
   const [cold, hot] = [shoot({}), shoot({ kicker_preheat: 5 })];
   assert(hot.flying[0].heat - cold.flying[0].heat > 55 && hot.impacts[0].waterGainL > cold.impacts[0].waterGainL, '예열 발사판: 열기 +60%, 융해수도 더 담음');
+  // 100%를 넘긴 몫만 예열 발사판의 보일러 분담에 든다
   const [fullCold, fullHot] = [shoot({}, { waterFull: true }), shoot({ kicker_preheat: 5 }, { waterFull: true })];
   assert(fullCold.s.state.resources.steamPower === 0 && fullHot.s.state.resources.steamPower > 0, `탱크가 가득 차도 예열 착탄의 물 일부는 보일러로 (+${fullHot.s.state.resources.steamPower} ⚡)`);
   const hk = quiet();
@@ -2433,8 +2442,8 @@ section('24. v77 Visual Assets');
     const head = fs.readFileSync(file).subarray(0, 12).toString('latin1');
     return head.startsWith('RIFF') && head.endsWith('WEBP');
   };
-  const b = await import('../src/data/balance.js?v=77');
-  const { ICON_IMAGES, ICON_SVG, UPGRADE_ICON_IMAGE, getIconPath, iconHtml } = await import('../src/ui/icons.js?v=77');
+  const b = await import('../src/data/balance.js?v=78');
+  const { ICON_IMAGES, ICON_SVG, UPGRADE_ICON_IMAGE, getIconPath, iconHtml } = await import('../src/ui/icons.js?v=78');
   const noIcon = ICON_IMAGES.filter((n) => !isWebp(getIconPath(n)));
   assert(ICON_IMAGES.length === 18 && noIcon.length === 0, `아이콘 18장이 모두 있음 ${noIcon.join()}`);
   assert([...b.CH1_MACHINES, ...b.FROZEN_TIERS].every((d) => ICON_IMAGES.includes(d.id)), '기계 6종과 동결 부품 6종의 id가 아이콘 이름과 같음');
@@ -2460,6 +2469,129 @@ section('24. v77 Visual Assets');
   walk('test');
   const stale = files.filter((f) => [...fs.readFileSync(path.join(root, f), 'utf8').matchAll(/\?v=(\d+)/g)].some((m) => m[1] !== VERSION));
   assert(stale.length === 0, `모든 ?v= 버전이 ${VERSION}로 같음 ${stale.join()}`);
+}
+
+// ── 25. v78 굴리기 · 타격 · 과압 리밸런싱 ───────────────────────────────────
+section('25. v78 Rolling, Strike, One-way Ground & Tank Overpressure');
+{
+  const P = BALANCE.ballPush;
+  const step = (s, sec, input = {}) => { for (let i = 0; i < Math.round(sec * 60); i++) s.update(1 / 60, input); };
+  const ballAt = (s, x, z, radius, extra = {}) => s.snowballPool.acquire({ x, y: s.getSnowSurfaceY(x, z) + radius * 0.88, z, radius, heat: 40, state: SNOWBALL_STATES.FREE_ROLLING, ...extra });
+  const stand = (s, x, z) => { Object.assign(s.state.player, { x, z, yaw: 0, pitch: -0.3 }); s.state.dispenser.remainingSec = 1e9; };
+
+  // (1) 크기별 감속 곡선: 70%까지 완만, 그 뒤 급격, 최대에서도 바닥값
+  const maxR = getMaxBallRadius(0);
+  const at = (ratio) => getBallPushSpeedFactor(R_MIN + (maxR - R_MIN) * ratio, 0);
+  assert(getBallSizeRatio(R_MIN, 0) === 0 && getBallSizeRatio(maxR, 0) === 1 && getBallSizeRatio(99, 0) === 1, 'sizeRatio 0~1 클램프');
+  assert(at(0) === 1 && at(0.7) > 0.93 && at(0.7) - at(1) > (at(0) - at(0.7)) * 5 && P.minSpeedFactor >= 0.45 && P.minSpeedFactor <= 0.5 && approx(at(1), P.minSpeedFactor, 1e-9), `크기 감속: 50% ${at(0.5).toFixed(2)} · 70% ${at(0.7).toFixed(2)} · 85% ${at(0.85).toFixed(2)} · 100% ${at(1).toFixed(2)}`);
+
+  // (2) 굴리기가 주먹질보다 항상 빠르다 (같은 5초 동안 실제 이동 거리)
+  const rollDist = (r) => { const s = new GameSimulation(); stand(s, 30, 30); const b = ballAt(s, 30, 30 + r + 1.2, r); s.tryGrabSnowball('toggle'); const z0 = b.position.z; step(s, 5, { forward: true }); return b.position.z - z0; };
+  const punchDist = (r, hammer) => {
+    const s = new GameSimulation(); stand(s, 30, 30);
+    Object.assign(s.state.upgrades, hammer ? { unlockThermalHammer: 1, hammerForce: 10 } : {});
+    const b = ballAt(s, 30, 30 + r + 1.2, r); const z0 = b.position.z; let z = z0;
+    for (let i = 0; i < 300; i++) {
+      b.shatterHits = 0; // 깨지지 않는다고 쳐도 굴리기를 앞지르지 못해야 한다
+      s.state.player.z = b.position.z - r - 1.2;
+      if (s.state.player.swingCooldown <= 0) s.performHammerSwing();
+      s.update(1 / 60, {});
+      if (b.active) z = b.position.z;
+    }
+    return z - z0;
+  };
+  const rows = [0.3, 0.6, 0.95].map((r) => [rollDist(r), punchDist(r, false), punchDist(r, true)]);
+  assert(rows.every(([roll, fist, hammer]) => roll > fist * 1.5 && roll > hammer * 1.5), `5초 이동: ${rows.map((q) => `굴리기 ${q[0].toFixed(1)} > 주먹 ${q[1].toFixed(1)} · 망치Lv10 ${q[2].toFixed(1)}m`).join(' / ')}`);
+  assert([0.3, 0.6, 1].every((r) => [0, 10].every((lvl) => getStrikeNudgeSpeed(r, { hasHammer: true, hammerLevel: lvl, isRebound: true }) <= BALANCE.movement.baseWalkSpeed * getRollPushSpeedFactor(r, 0, 1) * BALANCE.hammer.impulseRollCap + 1e-9)), '타격 추진은 어떤 강화에서도 굴리기 최고 속도의 절반 이하');
+
+  // (3) 미끄럼 없는 회전: 회전각 = 이동거리 / 현재 반지름, 축 = up × 진행 방향
+  const spin = (() => {
+    const s = new GameSimulation(); stand(s, 30, 30);
+    const b = ballAt(s, 30, 31.6, 0.5); s.tryGrabSnowball('toggle'); step(s, 1, { forward: true });
+    let dist = 0; let expected = 0; let turned = 0; let axisOk = true;
+    for (let i = 0; i < 30; i++) {
+      const q0 = { x: b.quaternion.x, y: b.quaternion.y, z: b.quaternion.z, w: b.quaternion.w };
+      const { x, z } = b.position;
+      s.update(1 / 60, { forward: true });
+      const d = Math.hypot(b.position.x - x, b.position.z - z);
+      const q = b.quaternion;
+      // dq = q * conj(q0)
+      const w = q.w * q0.w + q.x * q0.x + q.y * q0.y + q.z * q0.z;
+      const ax = -q.w * q0.x + q.x * q0.w - q.y * q0.z + q.z * q0.y;
+      dist += d; expected += d / b.radius; turned += 2 * Math.acos(Math.min(1, Math.abs(w)));
+      if (d > 1e-4 && ax * Math.sign(w || 1) <= 0) axisOk = false; // +Z로 굴리면 +X축 둘레
+    }
+    return { dist, expected, turned, axisOk };
+  })();
+  assert(spin.dist > 0.5 && approx(spin.turned, spin.expected, spin.expected * 0.03) && spin.axisOk, `${spin.dist.toFixed(2)}m 굴러 ${spin.turned.toFixed(2)}rad 회전 (기대 ${spin.expected.toFixed(2)}) — 헛돎 없음`);
+
+  // (4) 파쇄·폭발 범위: 기본 50%, 망치·폭발 강화로 다시 넓어짐
+  assert((({ baseReachScale: k, reachPerBlast: pb, reachPerHammer: ph }) => approx(k, 0.5, 1e-9) && approx(getBurstReachScale(5, 0), k * (1 + pb * 5), 1e-9) && approx(getBurstReachScale(0, 5), k * (1 + ph * 5), 1e-9) && getBurstReachScale(10, 10) > 1)(BALANCE.shatter), `폭발 범위 배율 ${getBurstReachScale()} → 압력5 ${getBurstReachScale(5, 0).toFixed(2)} → 망치5 ${getBurstReachScale(0, 5).toFixed(2)} → 모두10 ${getBurstReachScale(10, 10).toFixed(2)}`);
+
+  // (5) 지면 단계는 한 방향: 풀이 된 자리는 다시 굴리고 터뜨려도 풀
+  const g = new GameSimulation(); stand(g, 30, 30);
+  g.snowGrid.meltCircle(30, 30, 5, 10);
+  const grass = () => [[30, 30], [31, 32], [28, 29]].every(([x, z]) => isGroundThawed(g.snowGrid.getDepthAtWorld(x, z), g.snowGrid.initialAt(x, z)));
+  const before = grass();
+  const gb = ballAt(g, 30, 31.5, 0.5); g.tryGrabSnowball('toggle'); step(g, 2, { forward: true });
+  g.releaseHeldSnowball(false); g._refreshMaxed(gb); g._shatterSnowball(gb, 0, 1); step(g, 2);
+  assert(before && grass() && !isGroundThawed(g.snowGrid.initialAt(60, 60), g.snowGrid.initialAt(60, 60)), '풀이 돋은 땅은 다시 굴리고 터뜨려도 흙으로 돌아가지 않음');
+
+  // (6) 탱크 과압 100~130%
+  const W = BALANCE.water;
+  const o = new GameSimulation(); stand(o, 30, 30);
+  const cap = o.getTankCapacity();
+  const walk = (liters) => { o.state.resources.portableWater = liters; o.state.player.vx = o.state.player.vz = 0; step(o, 1, { forward: true }); return Math.hypot(o.state.player.vx, o.state.player.vz); };
+  const calm = walk(0); o.consumeEvents();
+  const heavy = walk(cap * 1.1);
+  const evs = o.consumeEvents().map((e) => e.type);
+  assert(approx(heavy / calm, getOverpressureSpeedMult(true), 0.02) && W.overpressureSpeedMult >= 0.6 && W.overpressureSpeedMult <= 0.65, `과압이면 이동이 ${Math.round((1 - heavy / calm) * 100)}% 느려짐`);
+  assert(evs.filter((e) => e === 'tank_overpressure').length === 1, '과압에 들어설 때 안전 밸브 경고 1회');
+  step(o, W.ventRepeatSec * 2 + 0.5);
+  assert(o.consumeEvents().filter((e) => e.type === 'tank_vent').length === 2, `머무는 동안 ${W.ventRepeatSec}초마다 김 경고`);
+
+  o.state.resources.portableWater = cap * W.overpressureRatio;
+  const ob = ballAt(o, o.state.player.x, o.state.player.z + 1.7, 0.5);
+  step(o, 0.1);
+  const area0 = o.state.world.meltedAreaM2;
+  const refused = o.tryGrabSnowball('toggle');
+  o.state.player.swingCooldown = 0;
+  const strike = o.performHammerSwing();
+  assert(getTankPressure(cap * W.overpressureRatio, cap).isBlocked && refused === null && !strike.hit && ob.shatterHits === 0 && o.state.world.meltedAreaM2 === area0 && o.meltForTank(40, 40, 2, 10) === 0, '130%: 굴리기·타격·녹이기가 모두 막힘');
+
+  // 굴리던 중 한계에 닿으면 손이 멈추고, 물은 한 방울도 새지 않는다
+  const l = new GameSimulation(); stand(l, 30, 30);
+  ballAt(l, 30, 31.5, 0.5); l.tryGrabSnowball('toggle');
+  l.state.resources.portableWater = cap * W.overpressureRatio - 1;
+  let credited = 0;
+  const collect = l._collectMeltwater.bind(l);
+  l._collectMeltwater = (...a) => { const v = collect(...a); credited += v; return v; };
+  step(l, 3, { forward: true });
+  const held = l.state.resources.portableWater + l.state.resources.waterReserve;
+  assert(l.state.player.heldSnowballId === null && credited > 1 && approx(held, cap * W.overpressureRatio - 1 + credited, 1e-6), `130%에 닿는 순간 굴리기 정지, 유실 0 L (${held.toFixed(2)} L 보관)`);
+  Object.assign(l.state.player, { x: WORLD.hearthPos.x, z: WORLD.hearthPos.z + 3, yaw: Math.PI });
+  l.consumeEvents();
+  const out = l.performInteract();
+  step(l, 0.05);
+  assert(out.action === 'drain_tank' && !l.getTankPressure().isOver && l.state.resources.waterReserve === 0 && l.consumeEvents().some((e) => e.type === 'tank_relieved') && getOverpressureSpeedMult(false) === 1, '보일러 [E] 배출 한 번에 과압·감속·경고 해제');
+
+  // 배출대 열탄에 손이 닿는 자리라면 과압일 때 [E]는 언제나 배출이 먼저다
+  const e = new GameSimulation();
+  step(e, 5);
+  const near = [0.1, 0.3, 0.5, 0.7].every((t) => {
+    const q = e.snowballPool.activeList[0].position;
+    const a = Math.atan2(q.x, q.z) + (t - 0.4);
+    const r = BALANCE.ballDispenser.slotRadiusM + 2.4;
+    Object.assign(e.state.player, { x: Math.sin(a) * r, z: Math.cos(a) * r });
+    Object.assign(e.state.player, { yaw: Math.atan2(q.x - e.state.player.x, q.z - e.state.player.z), pitch: -0.4 });
+    e.state.resources.portableWater = cap * W.overpressureRatio;
+    return e.performInteract()?.action === 'drain_tank';
+  });
+  assert(near, '과압이면 열탄을 보고 있어도 보일러 앞 [E]는 배출');
+
+  // (7) HUD
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert(['tank-gauge', 'tank-fill', 'pressure-badge', 'pressure-vignette', 'ball-bar-fill'].every((id) => html.includes(`id="${id}"`)) && html.includes('탱크 과압! 거점 보일러에 배출 [E]'), '탱크 압력계·과압 배지·재가열 막대 HUD 존재');
 }
 
 console.log(`\n========================================`);

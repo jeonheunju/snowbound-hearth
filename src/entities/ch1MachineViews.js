@@ -5,10 +5,10 @@
  * - Ch1MachineView: 설치된 기계 · 썰매 짐과 밧줄 · 지열 바닥 · 증기 배관 · 파동 · 조립 패드 연출
  */
 
-import { OUTPOST, WORLD, getGroundElevation } from '../config.js?v=77';
-import { BALANCE, getHeatStakeRadius } from '../data/balance.js?v=77';
-import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=77';
-import { PartBatch } from '../art/partBatch.js?v=77';
+import { OUTPOST, WORLD, getGroundElevation } from '../config.js?v=78';
+import { BALANCE, getHeatStakeRadius } from '../data/balance.js?v=78';
+import { getSteampunkMaterials } from '../art/steampunkMaterials.js?v=78';
+import { PartBatch } from '../art/partBatch.js?v=78';
 
 const HALF_PI = Math.PI * 0.5;
 const VIEW_DIST_M = 95;

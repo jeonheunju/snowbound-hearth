@@ -12,7 +12,6 @@ import {
   getMachineDef,
   getRelayLinkRange,
   getRemainingSnowAreaM2,
-  getSnowballMaxActive,
   getZoneDef,
   isMachineUnlocked,
   getOverchargeDurationSec,
@@ -24,10 +23,11 @@ import {
   FROZEN_TIERS,
   PART_DEFS,
   BALANCE,
-} from '../data/balance.js?v=77';
-import { loadUiFrames } from './frameImage.js?v=77';
-import { iconHtml, tierIconHtml } from './icons.js?v=77';
-import { BLACKBOX_LOGS } from '../data/blackboxLogs.js?v=77';
+} from '../data/balance.js?v=78';
+import { WORLD } from '../config.js?v=78';
+import { loadUiFrames } from './frameImage.js?v=78';
+import { iconHtml, tierIconHtml } from './icons.js?v=78';
+import { BLACKBOX_LOGS } from '../data/blackboxLogs.js?v=78';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -65,6 +65,11 @@ export class TopHud {
     this.elParts = document.getElementById('parts-hud');
     this.elTank = document.getElementById('tank-gauge');
     this.elTankFill = document.getElementById('tank-fill');
+    this.elTank.style.setProperty('--over-start', `${(100 / BALANCE.water.overpressureRatio).toFixed(2)}%`);
+    this.elPressureVignette = document.getElementById('pressure-vignette');
+    this.elPressureBadge = document.getElementById('pressure-badge');
+    this.elPressureArrow = this.elPressureBadge.querySelector('.pressure-arrow');
+    this.elBallBar = document.getElementById('ball-bar-fill');
     this.elChunkChip = document.getElementById('chunk-chip');
     this.elChunkIcons = document.getElementById('chunk-icons');
     this._lastChunkIcons = null;
@@ -248,8 +253,10 @@ export class TopHud {
       this.spawnBottomPopup(`+${ev.liters.toFixed(1)} L`, 'is-water');
     } else if (ev.type === 'boiler_drained') {
       this.spawnBottomPopup(`+${formatAmount(ev.steam)} ⚡ ${ev.relayId === null ? '보일러 정산' : '배관 압송'}`);
-    } else if (ev.type === 'tank_full') {
-      this.showFeedback('탱크 가득 참 — 거점 보일러에 배출 [E]', 2600);
+    } else if (ev.type === 'tank_limit') {
+      this.showFeedback('탱크 한계 130% — 배출할 때까지 녹이기·굴리기 중단', 2600);
+    } else if (ev.type === 'tank_relieved') {
+      this.showFeedback('압력 해제', 900);
     } else if (ev.type === 'furnace_done') {
       const part = PART_DEFS.find((d) => d.id === ev.partId);
       this._furnaceDoneSec = BALANCE.frozenChunk.doneNoticeSec;
@@ -406,12 +413,22 @@ export class TopHud {
       this.elParts.innerHTML = partsHtml;
     }
 
-    // 2-c. 좌하단 휴대 탱크 · 얼음 덩어리 · 해동로
-    const cap = sim.getTankCapacity();
-    const water = resources.portableWater;
-    set('tankText', `${water.toFixed(1)} / ${cap.toFixed(1)} L`);
-    if (this.elTankFill) this.elTankFill.style.width = `${Math.min(100, (water / cap) * 100).toFixed(1)}%`;
-    this.elTank?.classList.toggle('is-warn', water >= cap * BALANCE.water.warnRatio);
+    // 2-c. 핫바 위 휴대 탱크 압력계 · 과압 경고와 보일러 방향 · 좌하단 얼음 덩어리 · 해동로
+    const pressure = sim.getTankPressure();
+    set('tankText', `${resources.portableWater.toFixed(1)} / ${sim.getTankCapacity().toFixed(1)} L`);
+    this.elTankFill.style.width = `${Math.min(100, (pressure.ratio / BALANCE.water.overpressureRatio) * 100).toFixed(1)}%`;
+    this.elTank.classList.toggle('is-over', pressure.isOver);
+    this.elTank.classList.toggle('is-blocked', pressure.isBlocked);
+    this.elPressureVignette.style.opacity = pressure.isOver ? (0.5 + 0.5 * pressure.strain).toFixed(2) : '0';
+    this.elPressureBadge.classList.toggle('is-visible', pressure.isOver);
+    if (pressure.isOver) {
+      const dx = WORLD.hearthPos.x - p.x;
+      const dz = WORLD.hearthPos.z - p.z;
+      const ahead = dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw);
+      const right = -dx * Math.cos(p.yaw) + dz * Math.sin(p.yaw);
+      this.elPressureArrow.style.transform = `rotate(${Math.round((Math.atan2(right, ahead) * 180) / Math.PI)}deg)`;
+      set('boilerDist', `${Math.round(Math.hypot(dx, dz))} m`);
+    }
     const carried = state.carriedFrozenChunks.length;
     const sledInfo = sim.getSledInfo();
     const sled = sledInfo ? ` · 🛷 ${sledInfo.count} / ${sledInfo.capacity}` : '';
@@ -453,8 +470,10 @@ export class TopHud {
     }
 
     // 3. 좌상단 눈덩이 활성 수 & [V] 탐지 · [R] 자석 · [G] 오버드라이브
-    const maxBalls = getSnowballMaxActive(upgrades.maxActiveBalls || 0);
-    set('ballCount', `${snowballPool.getActiveCount()}/${maxBalls}`);
+    const spawn = sim.getDispenserStatus();
+    set('ballCount', `${spawn.isPaused ? '열탄 대기' : `다음 열탄 ${spawn.remainingSec.toFixed(1)}s`} · ${spawn.active}/${spawn.cap}`);
+    this.elBallBar.style.width = `${((spawn.isPaused ? 1 : spawn.progress) * 100).toFixed(1)}%`;
+    el.ballPill.classList.toggle('is-paused', spawn.isPaused);
 
     if (el.radarPill) {
       const rcd = p.radarCooldown || 0;
