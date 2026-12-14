@@ -137,7 +137,7 @@ assets/                models/hearth_stage2.glb, ui/ui_top_center_hud.png
 ## Git · 배포
 
 - 원격: `origin` (GitHub), 브랜치 `main`.
-- 이 PC에는 `pre-push` 훅이 설치돼 있어 **`main`을 푸시하면 https://snowbound-hearth.vercel.app 에 바로 배포된다**. 업데이트를 마치고 QA·밸런스 시뮬이 모두 PASS면 커밋하고 바로 푸시한다 (사용자 지시, 2026-12-13). 배포 기록: `.git/vercel-deploy.log`.
+- 이 PC에는 `pre-push` 훅이 설치돼 있어 **`main`을 푸시하면 https://snowbound-hearth.vercel.app 에 바로 배포된다**. 업데이트를 마치고 QA·밸런스 시뮬이 모두 PASS면 커밋하고 묻지 않고 바로 푸시한다 (사용자 지시, 2026-12-13, 2026-12-14 "업데이트할 때마다 자동으로 무조건" 재확인). 배포 기록: `.git/vercel-deploy.log`.
 
 ## 알아둘 것
 
