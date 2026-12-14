@@ -52,7 +52,7 @@ export const BLACKBOX_LOGS = Object.freeze([
     id: 'log_05_first_machine',
     title: '첫 번째 기계',
     lines: ['소형 장비 1호, 작동 확인. 별것 아닌 도구지만 시작은 늘 이런 것부터다.', '하나씩 되살리다 보면 전초기지도 넓어지겠지.'],
-    clue: '기계 공학대의 도면을 살펴본다',
+    clue: '기계 공학대에서 소형 기계를 하나 만든다',
     target: 'workshop',
   },
 ]);

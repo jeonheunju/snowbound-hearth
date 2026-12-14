@@ -734,6 +734,77 @@ export const BALANCE = Object.freeze({
     doneNoticeSec: 3.2,
   },
 
+  // v75: 지금 열려 있는 챕터. 이보다 뒤 챕터의 강화·장치는 숨기고 살 수 없다
+  chapter: 1,
+
+  // v75: Ch.1 소형 기계. 값은 작업대에서 고철로 치르고, 설치와 회수는 무료다
+  machines: {
+    interactRangeM: 2.3,       // [E] 손이 닿는 거리
+    recallRangeM: 9.0,         // [X]/[RMB] 회수 조준 거리
+    buildMinRangeM: 1.8,
+    buildMaxRangeM: 9.0,
+    buildSnapM: 0.25,
+    rotateStepDeg: 15,
+    spacingM: 0.35,            // 기계끼리 떨어져야 하는 여유
+    assemblySec: 1.8,          // 조립 패드 연출 시간
+    craftCostGrowth: 1.32,     // 한 대 늘 때마다 제작비 배율
+
+    heat_stake: {
+      footprintM: 0.5,
+      craftCost: 14,
+      maxOwned: 6,
+      baseRadiusM: 2.6,
+      radiusPerLevel: 0.24,
+      baseRateMps: 0.05,       // 초당 녹이는 눈 두께 (m)
+      ratePerLevel: 0.3,
+      baseIntervalSec: 1.2,    // 해빙 펄스 주기 (고압 연소로 짧아진다)
+      warmSpeedPerLevel: 0.14,
+      warmThawRatio: 0.6,      // 주변이 이만큼 녹으면 바닥이 데워지기 시작한다
+      warmUpSec: 2.5,
+    },
+
+    hand_sled: {
+      footprintM: 0.9,
+      craftCost: 30,
+      maxOwned: 1,
+      baseCapacity: 3,
+      capacityPerLevel: 1,
+      ropeM: 2.1,              // 손잡이를 잡았을 때 사람과 썰매 중심 사이
+      snagM: 1.6,              // 장애물에 걸려 이만큼 더 벌어지면 손잡이를 놓친다
+      handleZoneM: 1.15,       // 썰매 앞 손잡이에서 이 거리 안이면 [E]가 잡기
+      furnaceReachM: 5.5,      // 해동로에서 이 안에 세워 두면 짐칸에서 바로 넣는다
+      turnPerSec: 9,
+      basePullMult: 0.94,
+      loadPenalty: 0.075,      // 짐 1개당 감속
+      runnerRelief: 0.68,      // 썰매날 1레벨마다 남는 감속 비율
+      runnerBonus: 0.035,      // 썰매날 1레벨당 견인 속도 보너스
+      minPullMult: 0.4,
+      skidWidthBaseM: 0.9,
+      skidWidthPerLevelM: 0.3,
+      skidDepthBaseM: 0.35,
+      skidDepthPerLevelM: 0.2,
+      skidStepM: 0.4,          // 이 거리마다 한 번 녹인다
+    },
+
+    clockwork_pinger: {
+      footprintM: 0.6,
+      craftCost: 20,
+      maxOwned: 3,
+      baseRadiusM: 16,
+      radiusPerLevelM: 7,
+      baseSpringSec: 25,
+      springPerLevelSec: 12,
+      basePulseSec: 4.0,
+      pulseDecay: 0.88,        // 스프링 1레벨마다 펄스 주기 배율
+      beaconHoldRatio: 1.15,   // 빛기둥이 다음 펄스까지 끊기지 않게 남는 비율
+      maxBeacons: 12,
+      windSec: 1.1,            // 태엽 감는 동작 시간
+      fractureLevelsPerHit: 1.5,
+      fractureMaxHits: 2,
+      fractureTierUpPerLevel: 0.12, // 한 단계 좋은 부품이 나올 확률
+    },
+  },
+
   // v73: 계곡 기온 (해빙 면적 제곱근 + 복구한 지열 설비 수)
   temperature: {
     baseC: -45.0,
@@ -781,46 +852,88 @@ export const PART_DEFS = Object.freeze([
 ]);
 
 export const UPGRADE_TABS = Object.freeze([
-  { id: 'hammer', label: '장비 & 발굴' },
-  { id: 'snowball', label: '눈덩이 물리' },
-  { id: 'contraption', label: '코스 장치' },
-  { id: 'mobility', label: '이동 & 운반' },
+  { id: 'boiler', label: '탱크 & 용광로' },
+  { id: 'snowball', label: '열탄 & 눈덩이' },
+  { id: 'gear', label: '장비 & 이동' },
 ]);
 
+/** Ch.1 소형 기계 6종 (핫바 [1]~[6] 순서). ready가 아니면 자리만 보인다 */
+export const CH1_MACHINES = Object.freeze([
+  { id: 'heat_stake', name: '열기 말뚝', short: '말뚝', unlockKey: 'unlockHeatStake', desc: '눈밭에 꽂아 두면 둘레의 눈을 천천히 녹인다', ready: true },
+  { id: 'hand_sled', name: '간이 화물 썰매', short: '썰매', unlockKey: 'unlockHandSled', desc: '동결 부품을 여러 개 싣고 끌어서 나른다', ready: true },
+  { id: 'clockwork_pinger', name: '태엽식 탐지 핀', short: '탐지 핀', unlockKey: 'unlockPinger', desc: '태엽을 감아 두면 눈 속 흙무덤을 빛기둥으로 짚어 준다', ready: true },
+  { id: 'machine_4', name: '4번 기계', short: '예정', ready: false },
+  { id: 'machine_5', name: '5번 기계', short: '예정', ready: false },
+  { id: 'machine_6', name: '6번 기계', short: '예정', ready: false },
+]);
+
+/**
+ * station: 파는 곳 (survivor = 생존자 정비대, workshop = 기계 공학대)
+ * machine: 그 기계의 전용 강화. chapter: 열리는 챕터 (없으면 1)
+ */
 export const UPGRADE_DEFS = Object.freeze([
-  // [탭 A. 장비 & 발굴]
-  { id: 'unlockThermalHammer', tab: 'hammer', name: '열기 망치 해금', icon: 'hammer_power', currency: 'scrap', maxLevel: 1, baseCost: 55, growthRate: 1.0 },
-  { id: 'excavationTool', tab: 'hammer', name: '발굴 도구 강화', icon: 'shovel', currency: 'scrap', maxLevel: 5, baseCost: 25, growthRate: 1.7 },
-  { id: 'scrapRadar', tab: 'hammer', name: '잔해 음파 탐지기', icon: 'radar', currency: 'scrap', maxLevel: 4, baseCost: 30, growthRate: 1.8 },
-  { id: 'hammerPower', tab: 'hammer', name: '망치 충격력', icon: 'hammer_power', currency: 'steamPower', requires: 'unlockThermalHammer', maxLevel: 10, baseCost: 21, growthRate: 2.0 },
-  { id: 'pressureBlast', tab: 'hammer', name: '압력 폭발', icon: 'pressure_blast', currency: 'steamPower', requires: 'unlockThermalHammer', maxLevel: 10, baseCost: 24, growthRate: 2.04 },
-  { id: 'overchargeChain', tab: 'hammer', name: '오버차지 연쇄', icon: 'overcharge', currency: 'steamPower', requires: 'unlockThermalHammer', maxLevel: 5, baseCost: 71, growthRate: 2.46 },
-  { id: 'magnetPull', tab: 'hammer', name: '자기장 끌어당김', icon: 'magnet', currency: 'steamPower', maxLevel: 5, baseCost: 45, growthRate: 2.17 },
+  // [생존자 정비대 1. 탱크 & 용광로]
+  { id: 'tankCapacity', station: 'survivor', tab: 'boiler', name: '휴대 응축 탱크', icon: 'tank', currency: 'steamPower', maxLevel: 8, baseCost: 26, growthRate: 1.62 },
+  { id: 'boilerEfficiency', station: 'survivor', tab: 'boiler', name: '보일러 정제 효율', icon: 'boiler', currency: 'steamPower', maxLevel: 6, baseCost: 38, growthRate: 2.1 },
+  { id: 'furnaceSpeed', station: 'survivor', tab: 'boiler', name: '용광로 해동 속도', icon: 'furnace', currency: 'steamPower', maxLevel: 5, baseCost: 34, growthRate: 1.9 },
+  { id: 'handCarryLimit', station: 'survivor', tab: 'boiler', name: '운반 스트랩', icon: 'carry', currency: 'scrap', maxLevel: 3, baseCost: 35, growthRate: 2.2 },
 
-  // [탭 B. 눈덩이 물리] (전부 steamPower)
-  { id: 'maxSnowballSize', tab: 'snowball', name: '밀기 힘 · 최대 눈덩이', icon: 'size', currency: 'steamPower', maxLevel: 10, baseCost: 18, growthRate: 2.17 },
-  { id: 'edgeMeltConduction', tab: 'snowball', name: '잔설 열전도', icon: 'edge_melt', currency: 'steamPower', maxLevel: 5, baseCost: 13, growthRate: 1.45 },
-  { id: 'shatterSeeking', tab: 'snowball', name: '파편 잔설 유도', icon: 'shatter_seek', currency: 'steamPower', maxLevel: 5, baseCost: 14, growthRate: 1.48 },
-  { id: 'snowAbsorption', tab: 'snowball', name: '눈 흡수율', icon: 'absorb', currency: 'steamPower', maxLevel: 8, baseCost: 23, growthRate: 2.09 },
-  { id: 'lavaCoreHeat', tab: 'snowball', name: '용암 코어 축열', icon: 'heat', currency: 'steamPower', maxLevel: 10, baseCost: 22, growthRate: 2.01 },
-  { id: 'maxActiveBalls', tab: 'snowball', name: '동시 구체 한도', icon: 'balls', currency: 'steamPower', maxLevel: 6, baseCost: 79, growthRate: 2.25 },
+  // [생존자 정비대 2. 열탄 & 눈덩이]
+  { id: 'maxBallSize', station: 'survivor', tab: 'snowball', name: '밀기 힘 · 최대 눈덩이', icon: 'size', currency: 'steamPower', maxLevel: 10, baseCost: 18, growthRate: 2.17 },
+  { id: 'snowAbsorption', station: 'survivor', tab: 'snowball', name: '눈 흡수율', icon: 'absorb', currency: 'steamPower', maxLevel: 8, baseCost: 23, growthRate: 2.09 },
+  { id: 'coreHeat', station: 'survivor', tab: 'snowball', name: '열탄 코어 축열', icon: 'heat', currency: 'steamPower', maxLevel: 10, baseCost: 22, growthRate: 2.01 },
+  { id: 'maxActiveBalls', station: 'survivor', tab: 'snowball', name: '동시 구체 한도', icon: 'balls', currency: 'steamPower', maxLevel: 6, baseCost: 79, growthRate: 2.25 },
+  { id: 'edgeMeltConduction', station: 'survivor', tab: 'snowball', name: '잔설 열전도', icon: 'edge_melt', currency: 'steamPower', maxLevel: 5, baseCost: 13, growthRate: 1.45 },
+  { id: 'shatterSeeking', station: 'survivor', tab: 'snowball', name: '파편 잔설 유도', icon: 'shatter_seek', currency: 'steamPower', maxLevel: 5, baseCost: 14, growthRate: 1.48 },
 
-  // [탭 C. 코스 장치] (Lv0->1 해금: scrap, Lv1+ 강화: steamPower)
-  { id: 'unlockSplitGate', tab: 'contraption', name: '분열 게이트', icon: 'split_gate', hybridCurrency: true, maxLevel: 4, baseCost: 55, growthRate: 4.5 },
-  { id: 'unlockLaunchRamp', tab: 'contraption', name: '점프 램프', icon: 'launch_ramp', hybridCurrency: true, maxLevel: 5, baseCost: 85, growthRate: 3.2 },
-  { id: 'unlockCollector', tab: 'contraption', name: '재점화 화로', icon: 'collector', hybridCurrency: true, maxLevel: 5, baseCost: 180, growthRate: 2.9 },
-  { id: 'unlockDispenser', tab: 'contraption', name: '자동 사출기', icon: 'dispenser', hybridCurrency: true, maxLevel: 6, baseCost: 420, growthRate: 2.2 },
+  // [생존자 정비대 3. 장비 & 이동]
+  { id: 'unlockThermalHammer', station: 'survivor', tab: 'gear', name: '열기 망치 해금', icon: 'hammer_power', currency: 'scrap', maxLevel: 1, baseCost: 55, growthRate: 1.0 },
+  { id: 'hammerForce', station: 'survivor', tab: 'gear', name: '망치 충격력', icon: 'hammer_power', currency: 'steamPower', requires: 'unlockThermalHammer', maxLevel: 10, baseCost: 21, growthRate: 2.0 },
+  { id: 'pressureBlast', station: 'survivor', tab: 'gear', name: '압력 폭발', icon: 'pressure_blast', currency: 'steamPower', requires: 'unlockThermalHammer', maxLevel: 10, baseCost: 24, growthRate: 2.04 },
+  { id: 'overchargeChain', station: 'survivor', tab: 'gear', name: '오버차지 연쇄', icon: 'overcharge', currency: 'steamPower', requires: 'unlockThermalHammer', maxLevel: 5, baseCost: 71, growthRate: 2.46 },
+  { id: 'excavationTool', station: 'survivor', tab: 'gear', name: '발굴 도구', icon: 'shovel', currency: 'scrap', maxLevel: 5, baseCost: 25, growthRate: 1.7 },
+  { id: 'sprintBoots', station: 'survivor', tab: 'gear', name: '설원 질주 부츠', icon: 'boots', currency: 'steamPower', maxLevel: 6, baseCost: 25, growthRate: 2.05 },
+  { id: 'skiDash', station: 'survivor', tab: 'gear', name: '열기 스키 대시', icon: 'ski_dash', currency: 'steamPower', maxLevel: 4, baseCost: 55, growthRate: 2.39 },
 
-  // [탭 D. 이동 & 운반]
-  { id: 'snowBoots', tab: 'mobility', name: '설원 질주 부츠', icon: 'boots', currency: 'steamPower', maxLevel: 6, baseCost: 25, growthRate: 2.05 },
-  { id: 'thermalSkiDash', tab: 'mobility', name: '열기 스키 대시', icon: 'ski_dash', currency: 'steamPower', maxLevel: 4, baseCost: 55, growthRate: 2.39 },
-  { id: 'tankCapacity', tab: 'mobility', name: '휴대 응축 탱크', icon: 'tank', currency: 'steamPower', maxLevel: 16, baseCost: 26, growthRate: 1.29 },
-  { id: 'boilerEfficiency', tab: 'mobility', name: '보일러 열효율', icon: 'boiler', currency: 'steamPower', maxLevel: 8, baseCost: 38, growthRate: 2.32 },
-  { id: 'handCarry', tab: 'mobility', name: '운반 멜빵', icon: 'carry', currency: 'scrap', maxLevel: 4, baseCost: 35, growthRate: 2.2 },
-  { id: 'remoteOverdrive', tab: 'mobility', name: '원격 코스 오버드라이브', icon: 'overdrive', currency: 'steamPower', maxLevel: 1, baseCost: 450, growthRate: 1.0 },
+  // [기계 공학대] 설계도 3종
+  { id: 'unlockHeatStake', station: 'workshop', name: '열기 말뚝 설계도', icon: 'heat_stake', currency: 'scrap', maxLevel: 1, baseCost: 30, growthRate: 1.0 },
+  { id: 'unlockHandSled', station: 'workshop', name: '화물 썰매 설계도', icon: 'hand_sled', currency: 'scrap', maxLevel: 1, baseCost: 45, growthRate: 1.0 },
+  { id: 'unlockPinger', station: 'workshop', name: '탐지 핀 설계도', icon: 'clockwork_pinger', currency: 'scrap', maxLevel: 1, baseCost: 60, growthRate: 1.0 },
+
+  // [기계 공학대] 기계별 전용 강화 3갈래씩
+  { id: 'heatStake_radius', station: 'workshop', machine: 'heat_stake', name: '열복사 범위 증가', icon: 'stake_radius', currency: 'steamPower', requires: 'unlockHeatStake', maxLevel: 5, baseCost: 24, growthRate: 1.85 },
+  { id: 'heatStake_speed', station: 'workshop', machine: 'heat_stake', name: '고압 연소', icon: 'stake_speed', currency: 'steamPower', requires: 'unlockHeatStake', maxLevel: 5, baseCost: 22, growthRate: 1.85 },
+  { id: 'heatStake_warmGround', station: 'workshop', machine: 'heat_stake', name: '지열 경화 바닥', icon: 'stake_ground', currency: 'scrap', requires: 'unlockHeatStake', maxLevel: 5, baseCost: 22, growthRate: 1.7 },
+  { id: 'sled_capacity', station: 'workshop', machine: 'hand_sled', name: '적재 프레임 확장', icon: 'sled_capacity', currency: 'scrap', requires: 'unlockHandSled', maxLevel: 4, baseCost: 28, growthRate: 1.75 },
+  { id: 'sled_runners', station: 'workshop', machine: 'hand_sled', name: '왁스 강철 썰매날', icon: 'sled_runners', currency: 'steamPower', requires: 'unlockHandSled', maxLevel: 5, baseCost: 26, growthRate: 1.85 },
+  { id: 'sled_heatedSkids', station: 'workshop', machine: 'hand_sled', name: '하부 예열 스키드', icon: 'sled_skids', currency: 'steamPower', requires: 'unlockHandSled', maxLevel: 4, baseCost: 40, growthRate: 2.0 },
+  { id: 'pinger_radius', station: 'workshop', machine: 'clockwork_pinger', name: '공명 안테나 연장', icon: 'pinger_radius', currency: 'steamPower', requires: 'unlockPinger', maxLevel: 5, baseCost: 24, growthRate: 1.85 },
+  { id: 'pinger_spring', station: 'workshop', machine: 'clockwork_pinger', name: '강화 태엽 스프링', icon: 'pinger_spring', currency: 'steamPower', requires: 'unlockPinger', maxLevel: 5, baseCost: 22, growthRate: 1.8 },
+  { id: 'pinger_fracture', station: 'workshop', machine: 'clockwork_pinger', name: '지층 균열 파동', icon: 'pinger_fracture', currency: 'scrap', requires: 'unlockPinger', maxLevel: 3, baseCost: 45, growthRate: 2.1 },
+
+  // [Ch.2 이후] 큰 코스 장치와 원격 기술. 지금은 숨겨 두고 살 수 없다
+  { id: 'magnetPull', chapter: 2, name: '자기장 끌어당김', icon: 'magnet', currency: 'steamPower', maxLevel: 5, baseCost: 45, growthRate: 2.17 },
+  { id: 'scrapRadar', chapter: 2, name: '잔해 음파 탐지기', icon: 'radar', currency: 'scrap', maxLevel: 4, baseCost: 30, growthRate: 1.8 },
+  { id: 'unlockSplitGate', chapter: 2, name: '분열 게이트', icon: 'split_gate', hybridCurrency: true, maxLevel: 4, baseCost: 55, growthRate: 4.5 },
+  { id: 'unlockLaunchRamp', chapter: 2, name: '점프 램프', icon: 'launch_ramp', hybridCurrency: true, maxLevel: 5, baseCost: 85, growthRate: 3.2 },
+  { id: 'unlockCollector', chapter: 2, name: '재점화 화로', icon: 'collector', hybridCurrency: true, maxLevel: 5, baseCost: 180, growthRate: 2.9 },
+  { id: 'unlockDispenser', chapter: 2, name: '자동 사출기', icon: 'dispenser', hybridCurrency: true, maxLevel: 6, baseCost: 420, growthRate: 2.2 },
+  { id: 'remoteOverdrive', chapter: 2, name: '원격 코스 오버드라이브', icon: 'overdrive', currency: 'steamPower', maxLevel: 1, baseCost: 450, growthRate: 1.0 },
 ]);
 
 export const UPGRADE_MAP = Object.freeze(Object.fromEntries(UPGRADE_DEFS.map((u) => [u.id, u])));
+
+const MACHINE_BY_ID = new Map(CH1_MACHINES.map((m) => [m.id, m]));
+
+/** v75: 이름이 바뀐 강화 (옛 세이브의 이름 -> 지금 이름) */
+export const RENAMED_UPGRADES = Object.freeze({
+  handCarry: 'handCarryLimit',
+  maxSnowballSize: 'maxBallSize',
+  lavaCoreHeat: 'coreHeat',
+  hammerPower: 'hammerForce',
+  snowBoots: 'sprintBoots',
+  thermalSkiDash: 'skiDash',
+});
 
 export const TOTAL_AREA_M2 = BALANCE.world.areaM2;
 export const R_MIN = BALANCE.snowball.rMin;
@@ -852,6 +965,20 @@ export function getUpgradeCurrency(defOrId, level = 0) {
   if (!def) return 'steamPower';
   if (def.hybridCurrency) return level <= 0 ? 'scrap' : 'steamPower';
   return def.currency === 'scrap' ? 'scrap' : 'steamPower';
+}
+
+/** 지금 챕터에서 살 수 있는 강화인지 */
+export function isUpgradeAvailable(defOrId) {
+  const def = typeof defOrId === 'string' ? UPGRADE_MAP[defOrId] : defOrId;
+  return Boolean(def) && (def.chapter || 1) <= BALANCE.chapter;
+}
+
+/** fromLevel -> toLevel 로 낮출 때 돌려줄 자원 { steamPower, scrap } */
+export function getUpgradeRefund(id, fromLevel, toLevel = 0) {
+  const refund = { steamPower: 0, scrap: 0 };
+  const def = UPGRADE_MAP[id];
+  for (let lvl = toLevel; lvl < fromLevel; lvl++) refund[getUpgradeCurrency(def, lvl)] += getUpgradeCost(def.baseCost, def.growthRate, lvl);
+  return refund;
 }
 
 /** 선행 업그레이드(unlockThermalHammer 등) 충족 여부 */
@@ -1133,9 +1260,9 @@ export function getGentlePushSpeed(radius, pushLevel = 0) {
   return (h.basePushForce * (1 + 0.1 * Math.max(0, pushLevel))) / Math.pow(rRatio, h.massExponent);
 }
 
-/** 동결 고철 더미 필요 타수: Math.max(1, baseHits - Math.floor(toolLevel / 2)) */
-export function getScrapRequiredHits(baseHits = 3, toolLevel = 0) {
-  return Math.max(1, Math.floor(baseHits) - Math.floor(Math.max(0, toolLevel) / 2));
+/** 동결 고철 더미 필요 타수: Math.max(1, baseHits - Math.floor(toolLevel / 2) - 균열로 줄어든 타수) */
+export function getScrapRequiredHits(baseHits = 3, toolLevel = 0, fractureHits = 0) {
+  return Math.max(1, Math.floor(baseHits) - Math.floor(Math.max(0, toolLevel) / 2) - Math.max(0, fractureHits));
 }
 
 /** 동결 부품 1개를 해동했을 때 나오는 정제 고철 */
@@ -1766,6 +1893,103 @@ export function getShatterSquash(timerSec) {
   if (timerSec <= 0) return 0;
   const t = 1 - Math.min(1, timerSec / h.squashSec);
   return h.squashAmp * Math.cos(t * Math.PI * 1.5) * (1 - t);
+}
+
+// ── v75 Ch.1 소형 기계 원본 수식 ──────────────────────────────────────────
+
+export function getMachineDef(type) {
+  const info = MACHINE_BY_ID.get(type);
+  return info?.ready ? { ...info, ...BALANCE.machines[type] } : null;
+}
+
+export function isMachineUnlocked(type, upgrades = {}) {
+  const info = MACHINE_BY_ID.get(type);
+  return Boolean(info?.ready) && (upgrades[info.unlockKey] || 0) >= 1;
+}
+
+/** 기계 1대 제작비 (고철): round(craftCost * craftCostGrowth ^ 보유 수). 한도에 닿으면 Infinity */
+export function getMachineCraftCost(type, ownedCount = 0) {
+  const m = BALANCE.machines;
+  const def = m[type];
+  if (!def || ownedCount >= def.maxOwned) return Infinity;
+  return Math.round(def.craftCost * Math.pow(m.craftCostGrowth, Math.max(0, ownedCount)));
+}
+
+/** 열기 말뚝 해빙 반경 (m): baseR * (1 + 0.24 * lv) */
+export function getHeatStakeRadius(level = 0) {
+  const s = BALANCE.machines.heat_stake;
+  return s.baseRadiusM * (1 + s.radiusPerLevel * Math.max(0, level));
+}
+
+/** 열기 말뚝 초당 해빙 두께 (m/s): baseRate * (1 + 0.30 * lv) */
+export function getHeatStakeMeltRate(level = 0) {
+  const s = BALANCE.machines.heat_stake;
+  return s.baseRateMps * (1 + s.ratePerLevel * Math.max(0, level));
+}
+
+/** 열기 말뚝 해빙 펄스 주기 (초): baseInterval / (1 + 0.30 * lv) */
+export function getHeatStakeInterval(level = 0) {
+  const s = BALANCE.machines.heat_stake;
+  return s.baseIntervalSec / (1 + s.ratePerLevel * Math.max(0, level));
+}
+
+/** 지열 경화 바닥 위 이동속도 배율: 1 + 0.14 * lv */
+export function getHeatStakeGroundSpeedMult(level = 0) {
+  return 1 + BALANCE.machines.heat_stake.warmSpeedPerLevel * Math.max(0, level);
+}
+
+/** 썰매 짐칸 수: 3 + lv */
+export function getSledCapacity(level = 0) {
+  const s = BALANCE.machines.hand_sled;
+  return s.baseCapacity + s.capacityPerLevel * Math.max(0, level);
+}
+
+/** 썰매를 끌 때 이동속도 배율: 기본 - 짐 감속 * 0.68^lv + 0.035 * lv */
+export function getSledPullSpeedMult(loadCount = 0, runnersLevel = 0) {
+  const s = BALANCE.machines.hand_sled;
+  const lv = Math.max(0, runnersLevel);
+  const penalty = s.loadPenalty * Math.max(0, loadCount) * Math.pow(s.runnerRelief, lv);
+  return Math.max(s.minPullMult, s.basePullMult - penalty + s.runnerBonus * lv);
+}
+
+/** 하부 예열 스키드가 녹이는 길의 폭과 두께 */
+export function getSledSkidTrail(level = 0) {
+  const s = BALANCE.machines.hand_sled;
+  if (level <= 0) return { enabled: false, widthM: 0, meltDepth: 0 };
+  return {
+    enabled: true,
+    widthM: s.skidWidthBaseM + s.skidWidthPerLevelM * (level - 1),
+    meltDepth: s.skidDepthBaseM + s.skidDepthPerLevelM * (level - 1),
+  };
+}
+
+/** 탐지 핀 반경 (m): 16 + 7 * lv */
+export function getPingerRadius(level = 0) {
+  const s = BALANCE.machines.clockwork_pinger;
+  return s.baseRadiusM + s.radiusPerLevelM * Math.max(0, level);
+}
+
+/** 태엽 한 번에 도는 시간 (초): 25 + 12 * lv */
+export function getPingerSpringSec(level = 0) {
+  const s = BALANCE.machines.clockwork_pinger;
+  return s.baseSpringSec + s.springPerLevelSec * Math.max(0, level);
+}
+
+/** 탐지 펄스 주기 (초): 4 * 0.88^lv */
+export function getPingerPulseSec(level = 0) {
+  const s = BALANCE.machines.clockwork_pinger;
+  return s.basePulseSec * Math.pow(s.pulseDecay, Math.max(0, level));
+}
+
+/** 지층 균열로 줄어드는 발굴 타수: min(2, ceil(lv / 1.5)) */
+export function getPingerFractureHits(level = 0) {
+  const s = BALANCE.machines.clockwork_pinger;
+  return Math.min(s.fractureMaxHits, Math.ceil(Math.max(0, level) / s.fractureLevelsPerHit));
+}
+
+/** 균열이 간 흙무덤에서 한 단계 좋은 부품이 나올 확률 */
+export function getPingerTierUpChance(level = 0) {
+  return BALANCE.machines.clockwork_pinger.fractureTierUpPerLevel * Math.max(0, level);
 }
 
 // ── 코스 장치 4종 해금 & 원본 수식 ────────────────────────────────────────

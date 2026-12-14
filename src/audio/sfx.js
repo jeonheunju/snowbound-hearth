@@ -10,7 +10,7 @@
  * - 업그레이드/보물 해동/마일스톤 따뜻한 화음 팡파르
  */
 
-import { BALANCE, getRollSoundMix } from '../data/balance.js?v=74';
+import { BALANCE, getRollSoundMix } from '../data/balance.js?v=75';
 
 const PENTATONIC_HZ = [
   523.25, // C5
@@ -372,6 +372,54 @@ export class ProceduralSfxEngine {
     this.init();
     this._tone('sine', 420, 660, 0.16, 0.22);
     this._noise(0.1, 0.18, 740, 180, 1.0);
+  }
+
+  /** v75: 태엽 감기 — 톱니가 걸리는 딸깍 여덟 번과 조여드는 스프링 */
+  playPingerWind() {
+    this.init();
+    for (let i = 0; i < 8; i++) {
+      this._tone('square', 1500 + i * 70, 620, 0.022, 0.1, i * 0.135);
+      this._noise(0.03, 0.15, 3400, 1500, 3, i * 0.135);
+    }
+    this._tone('triangle', 170, 330, 1.05, 0.07);
+  }
+
+  /** 도는 동안 나는 톱니 소리 (멀면 들리지 않는다) */
+  playPingerTick(distM = 0) {
+    const near = 1 - distM / 12;
+    if (near <= 0) return;
+    this.init();
+    this._tone('square', 1250, 800, 0.016, 0.05 * near);
+    this._noise(0.018, 0.06 * near, 4200, 2600, 3);
+  }
+
+  playPingerStop() {
+    this.init();
+    this._tone('triangle', 300, 90, 0.35, 0.12);
+    this._noise(0.05, 0.12, 1800, 700, 2, 0.28);
+  }
+
+  /** 조립: 망치질 세 번 뒤 증기가 빠지고 맑은 완성음 */
+  playAssembly() {
+    this.init();
+    for (let i = 0; i < 3; i++) {
+      this._tone('triangle', 620 - i * 40, 240, 0.08, 0.2, i * 0.16);
+      this._noise(0.05, 0.2, 2900, 1100, 2.4, i * 0.16);
+    }
+    this._noise(0.4, 0.12, 5200, 1800, 0.8, 0.5);
+    [659.25, 987.77, 1318.51].forEach((hz, i) => this._tone('triangle', hz, hz, 0.42, 0.16, 0.78 + i * 0.08));
+  }
+
+  playSledLoad() {
+    this.init();
+    this._tone('triangle', 190, 95, 0.1, 0.24);
+    this._noise(0.09, 0.18, 900, 320, 1.4);
+  }
+
+  playRope() {
+    this.init();
+    this._noise(0.13, 0.15, 520, 1150, 2.2);
+    this._tone('sine', 140, 105, 0.1, 0.13);
   }
 
   playRampLaunch() {

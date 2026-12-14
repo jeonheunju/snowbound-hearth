@@ -106,30 +106,30 @@ import {
   getPlayerFloorOffset,
   getScorchRadius,
   getScorchStrength,
-} from '../src/data/balance.js?v=74';
-import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=74';
-import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=74';
-import { OUTPOST, PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=74';
-import { getLandmarkColliders, findBlockingLandmark, isOnOutpostFloor } from '../src/data/worldColliders.js?v=74';
-import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS } from '../src/data/blackboxLogs.js?v=74';
-import { SparseSnowField } from '../src/snowField.js?v=74';
+} from '../src/data/balance.js?v=75';
+import { paintMagmaRockMaps, getBoulderRelief, hexToRgb } from '../src/art/magmaRock.js?v=75';
+import { ScorchTrailField, ThermalWake } from '../src/scorchTrail.js?v=75';
+import { OUTPOST, PALETTE, PLAYER, VERSION, WORLD, getGroundElevation } from '../src/config.js?v=75';
+import { getLandmarkColliders, findBlockingLandmark, isOnOutpostFloor } from '../src/data/worldColliders.js?v=75';
+import { BLACKBOX_LOGS, BLACKBOX_LOG_IDS } from '../src/data/blackboxLogs.js?v=75';
+import { SparseSnowField } from '../src/snowField.js?v=75';
 import {
   SnowballPool,
   SNOWBALL_STATES,
   applyRollingQuaternion,
-} from '../src/entities/snowball.js?v=74';
-import { getCollectorRingScale } from '../src/entities/contraptions.js?v=74';
-import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=74';
-import { SCRAP_LAYOUT, MOUND_STATES } from '../src/entities/scrapMounds.js?v=74';
-import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=74';
+} from '../src/entities/snowball.js?v=75';
+import { getCollectorRingScale } from '../src/entities/contraptions.js?v=75';
+import { TREASURE_LAYOUT } from '../src/entities/buriedTreasures.js?v=75';
+import { SCRAP_LAYOUT, MOUND_STATES } from '../src/entities/scrapMounds.js?v=75';
+import { ProceduralSfxEngine } from '../src/audio/sfx.js?v=75';
 import {
   ONBOARDING_STEPS,
   DEFAULT_SETTINGS,
   OnboardingTracker,
   loadUserSettings,
   saveUserSettings,
-} from '../src/ui/menu.js?v=74';
-import { GameSimulation } from '../src/game.js?v=74';
+} from '../src/ui/menu.js?v=75';
+import { GameSimulation } from '../src/game.js?v=75';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -166,10 +166,10 @@ function walkFiles(dir, exts, out = []) {
   return out;
 }
 
-// ── 1. 구조 & 전역 ESM ?v=74 통일 검증 ───────────────────────────────────────
-section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=74 Consistency');
+// ── 1. 구조 & 전역 ESM ?v=75 통일 검증 ───────────────────────────────────────
+section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=75 Consistency');
 {
-  assert(VERSION === '74', `config VERSION === '74' (actual=${VERSION})`);
+  assert(VERSION === '75', `config VERSION === '75' (actual=${VERSION})`);
 
   const requiredFiles = [
     'src/snowField.js',
@@ -187,7 +187,12 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=7
     'src/entities/buriedTreasures.js',
     'src/entities/thawFoliage.js',
     'src/systems/buildMode.js',
-    'src/ui/upgradeShop.js',
+    'src/ui/stationPanel.js',
+    'src/ui/playerStationUi.js',
+    'src/ui/machineStationUi.js',
+    'src/ui/icons.js',
+    'src/entities/ch1Machines.js',
+    'src/entities/ch1MachineViews.js',
     'src/ui/menu.js',
     'test/balance-sim.mjs',
   ];
@@ -222,7 +227,7 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=7
       else badVersions.push(`${path.relative(ROOT, file)}:?v=${m[1]}`);
     }
   }
-  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=74 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
+  assert(versionCount >= 60 && badVersions.length === 0, `전역 ESM/HTML 캐시 버스팅 ?v=75 통일 (count=${versionCount}, mismatches=${badVersions.join(', ') || 'none'})`);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -246,8 +251,8 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=7
     '상단 기계식 롤러 카운터 유지 & 하단 게이지 바 0%'
   );
   assert(
-    html.includes('three/addons/') && html.includes('upgrade-shop-modal') && html.includes('milestone-toast') && html.includes('contraption-hotbar'),
-    'three/addons importmap, 강화소 모달(Tab), 마일스톤 토스트, 4슬롯 핫바 HTML 존재'
+    html.includes('three/addons/') && html.includes('player-station-modal') && html.includes('machine-station-modal') && !html.includes('upgrade-shop-modal') && html.includes('milestone-toast') && html.includes('machine-hotbar'),
+    'three/addons importmap, 거점 강화소 화면 2종, 마일스톤 토스트, 소형 기계 핫바 HTML 존재'
   );
   assert(
     !html.includes('comic-speedlines') && !css.includes('comic-speedlines') && !css.includes('comicSpeedFlash') &&
@@ -256,9 +261,9 @@ section('1. Structure, Preserved Modules, Restored c2b325c Background & ESM ?v=7
     '만화 집중선(comic-speedlines) 완전 제거 & 따뜻한 열기 비네트 펄스 대체 확인'
   );
   assert(
-    (html.match(/slot-lock-icon/g) || []).length === 4 && !css.includes('is-locked::after') &&
+    topHudSrc.includes('slot-lock-icon') && topHudSrc.includes('CH1_MACHINES.map(') && !css.includes('is-locked::after') &&
     css.includes('.hotbar-slot:not(.is-locked) .slot-lock-icon'),
-    '깨진 자물쇠 문자 제거 및 4슬롯 황동 자물쇠 SVG 교체 확인'
+    '깨진 자물쇠 문자 제거 및 핫바 황동 자물쇠 SVG 교체 확인'
   );
   assert(
     topHudSrc.includes('syncImmediate(') && topHudSrc.includes('_syncedOnce') && !topHudSrc.includes('오버차지 6초!') &&
@@ -272,7 +277,17 @@ section('2. Original Formulas (Phase 1 + 2 + 3)');
 {
   assert(TOTAL_AREA_M2 === 10_000_000 && approx(R_MIN, 0.24), 'TOTAL_AREA_M2=10,000,000 & R_MIN=0.24m');
   assert(getRemainingSnowAreaM2(2965) === 9_997_035, 'getRemainingSnowAreaM2 차감 수식 정확');
-  assert(UPGRADE_TABS.length === 4 && UPGRADE_DEFS.length === 23, `강화소 4탭 · 23종 업그레이드 정의 (tabs=${UPGRADE_TABS.length}, defs=${UPGRADE_DEFS.length})`);
+  const at = (station) => UPGRADE_DEFS.filter((u) => u.station === station);
+  assert(
+    UPGRADE_TABS.length === 3 && at('survivor').length === 17 && at('workshop').length === 12 && at('survivor').every((u) => UPGRADE_TABS.some((t) => t.id === u.tab)),
+    `생존자 정비대 3탭 17종 · 기계 공학대 설계도 3종과 전용 강화 9종 (survivor=${at('survivor').length}, workshop=${at('workshop').length})`
+  );
+  const maxOf = (id) => UPGRADE_DEFS.find((u) => u.id === id).maxLevel;
+  assert(
+    maxOf('tankCapacity') === 8 && maxOf('boilerEfficiency') === 6 && maxOf('furnaceSpeed') === 5 && maxOf('handCarryLimit') === 3 &&
+    [0, 1, 2, 3].map(getHandCarryLimit).join() === '1,2,3,4',
+    '탱크 8 · 보일러 6 · 용광로 5 · 운반 스트랩 3레벨 (1→2→3→4개)'
+  );
 
   // 모든 16종 업그레이드 비용이 getUpgradeCost(baseCost, growthRate, level) 원본 수식과 일치
   let allCostsMatch = true;
@@ -388,42 +403,28 @@ section('5. 16-Upgrade Shop, [R]/[Shift]/[G] Skills & 5 Milestones');
   sim.state.resources.steamPower = 1_000_000;
   sim.state.resources.scrap = 10_000;
 
-  // 잠긴 장치(Lv 0)는 배치 모드 진입 차단 -> 강화소에서 Lv 1 구매 시 해금
-  assert(!isContraptionUnlocked('split_gate', sim.state.upgrades), '초기 분열 게이트 잠금 상태');
-  assert(!sim.buildMode.selectSlot(1, sim), '미해금 장치 [1] 배치 모드 진입 차단');
-
-  const buy1 = sim.purchaseUpgrade('unlockSplitGate');
-  assert(buy1.purchased && buy1.level === 1 && isContraptionUnlocked('split_gate', sim.state.upgrades), '강화소에서 분열 게이트 Lv1 해금 완료');
-
-  // 해금 후 배치 + [Q/E] 15도 회전 + [X] 100% 환급
   const p = sim.state.player;
   p.x = 13; p.z = 4; p.yaw = 0; p.pitch = -0.26; // 거점 밖 빈 설원
-  assert(sim.buildMode.selectSlot(1, sim), '해금 후 [1] 배치 모드 정상 진입');
-  const deg0 = sim.buildMode.getYawDeg();
-  sim.buildMode.rotateStep(1, sim);
-  assert(sim.buildMode.getYawDeg() === (deg0 + 15) % 360, '[E] +15° 회전 정상');
-  const steamBeforePlace = sim.state.resources.steamPower;
-  const placed = sim.buildMode.tryPlace(sim);
-  sim.buildMode.cancel();
-  p.x = placed.item.x; p.z = placed.item.z - 4.0; p.yaw = 0; p.pitch = -0.15;
-  const demo = sim.buildMode.tryDemolish(sim);
-  assert(placed.placed && demo.demolished && approx(sim.state.resources.steamPower, steamBeforePlace), '장치 배치 및 [X] 철거 100% 환급 정확');
 
-  // [R] 자기장 끌어당김 해금 & 작동
+  // v75: Ch.2 장치와 원격 기술은 숨겨 두어 살 수 없다 (엔진은 레벨을 직접 넣어 확인한다)
+  const retired = ['magnetPull', 'scrapRadar', 'unlockSplitGate', 'unlockLaunchRamp', 'unlockCollector', 'unlockDispenser', 'remoteOverdrive'];
+  assert(retired.every((id) => sim.purchaseUpgrade(id).reason === 'unavailable') && !isContraptionUnlocked('split_gate', sim.state.upgrades), 'Ch.2 장치 4종 · 자석 · 탐지 강화 · 원격 오버드라이브 구매 불가');
+
+  // [R] 자기장 끌어당김 작동
   assert(!sim.performMagnetPull().pulled, '미해금 시 [R] 자기장 미작동');
-  sim.purchaseUpgrade('magnetPull');
+  sim.state.upgrades.magnetPull = 1;
   const farBall = sim.snowballPool.acquire({ x: p.x, y: 0.7, z: p.z + 10.0, vx: 0, vy: 0, vz: 0, radius: 0.6, state: SNOWBALL_STATES.FREE_ROLLING }, 0);
   const pulled = sim.performMagnetPull();
   assert(pulled.pulled && farBall.velocity.z < -12, `[R] 자기장 끌어당김 작동 (vz=${farBall.velocity.z.toFixed(1)})`);
 
   // [Shift] 열기 스키 대시 해금 & 발자국 눈 해빙
-  sim.purchaseUpgrade('thermalSkiDash');
+  sim.purchaseUpgrade('skiDash');
   const areaBeforeSki = sim.state.world.meltedAreaM2;
   for (let i = 0; i < 40; i++) sim.update(1 / 60, { forward: true, sprint: true });
   assert(sim.state.world.meltedAreaM2 > areaBeforeSki + 0.5, '[Shift] 열기 스키 대시 발자국 해빙 정상');
 
   // [G] 원격 코스 오버드라이브 해금 -> 맵 전체 활성 눈덩이 5초 오버차지 + 30초 쿨타임
-  sim.purchaseUpgrade('remoteOverdrive');
+  sim.state.upgrades.remoteOverdrive = 1;
   sim.snowballPool.acquire({ x: 30, y: 0.7, z: 30, radius: 0.7, state: SNOWBALL_STATES.FREE_ROLLING }, 0);
   const od = sim.performRemoteOverdrive();
   assert(od.activated && od.count >= 2 && approx(p.overdriveCooldown, 30.0, 0.1), `[G] 원격 코스 오버드라이브 맵 전체 ${od.count}개 5초 폭주 & 30초 쿨타임`);
@@ -496,9 +497,9 @@ section('7. Save / Load / Reset Roundtrip (Full Phase 3 State)');
   sim1.state.resources.steamPower = 10_000;
   sim1.state.resources.scrap = 1_000;
   sim1.purchaseUpgrade('unlockThermalHammer');
-  sim1.purchaseUpgrade('hammerPower');
-  sim1.purchaseUpgrade('unlockSplitGate');
-  sim1.contraptions.place('split_gate', 4, 8, Math.PI / 6, 40);
+  sim1.purchaseUpgrade('hammerForce');
+  sim1.machines.owned.heat_stake = 2;
+  sim1.machines.place('heat_stake', 18, 8, Math.PI / 6);
   const geyserSave = sim1.treasures.getById('geyser_z1_1');
   sim1.snowGrid.meltCircle(geyserSave.homeX, geyserSave.homeZ, 4.0, 10.0);
   for (let i = 0; i < 6; i++) sim1.update(0.05, {});
@@ -507,14 +508,14 @@ section('7. Save / Load / Reset Roundtrip (Full Phase 3 State)');
   const sim2 = new GameSimulation();
   assert(sim2.loadFromStorage(), 'loadFromStorage 성공');
   assert(
-    sim2.state.upgrades.hammerPower === 1 &&
-    sim2.contraptions.items.length === 1 &&
+    sim2.state.upgrades.hammerForce === 1 &&
+    sim2.machines.items.length === 1 && sim2.machines.getStock('heat_stake') === 1 &&
     sim2.treasures.getById('geyser_z1_1').unlocked === true,
-    '업그레이드·코스 장치·매립 보물 해동 상태 복원 정확'
+    '업그레이드·소형 기계·매립 보물 해동 상태 복원 정확'
   );
   sim2.resetStorage();
   assert(
-    sim2.contraptions.items.length === 0 &&
+    sim2.machines.items.length === 0 && sim2.machines.owned.heat_stake === 0 &&
     sim2.treasures.getUnlockedCoreCount() === 0 &&
     sim2.state.world.remainingSnowAreaM2 === TOTAL_AREA_M2,
     'resetStorage 전체 초기화 확인'
@@ -1146,20 +1147,20 @@ section('13. v59 Hybrid Currency, Prereq Lock & SFX Verification');
     getUpgradeCurrency('unlockSplitGate', 0) === 'scrap' &&
     getUpgradeCurrency('unlockSplitGate', 1) === 'steamPower' &&
     getUpgradeCurrency('unlockThermalHammer', 0) === 'scrap' &&
-    getUpgradeCurrency('hammerPower', 0) === 'steamPower',
+    getUpgradeCurrency('hammerForce', 0) === 'steamPower',
     '하이브리드 재화 규칙(코스 장치 Lv0=고철, Lv1+=증기 동력) 정확'
   );
 
   const v59Sim = new GameSimulation();
   v59Sim.state.resources.steamPower = 50_000;
   v59Sim.state.resources.scrap = 500;
-  assert(!isUpgradePrereqMet('hammerPower', v59Sim.state.upgrades), '선행 조건 미충족 시 hammerPower 잠금 확인');
-  const blockedBuy = v59Sim.purchaseUpgrade('hammerPower');
-  assert(!blockedBuy.purchased && blockedBuy.reason === 'prereq_not_met', '열기 망치 미해금 시 hammerPower 구매 차단 확인');
+  assert(!isUpgradePrereqMet('hammerForce', v59Sim.state.upgrades), '선행 조건 미충족 시 hammerForce 잠금 확인');
+  const blockedBuy = v59Sim.purchaseUpgrade('hammerForce');
+  assert(!blockedBuy.purchased && blockedBuy.reason === 'prereq_not_met', '열기 망치 미해금 시 hammerForce 구매 차단 확인');
 
   v59Sim.purchaseUpgrade('unlockThermalHammer');
-  const okBuy = v59Sim.purchaseUpgrade('hammerPower');
-  assert(okBuy.purchased && okBuy.currency === 'steamPower', '열기 망치 해금 후 hammerPower 증기 동력 구매 성공');
+  const okBuy = v59Sim.purchaseUpgrade('hammerForce');
+  assert(okBuy.purchased && okBuy.currency === 'steamPower', '열기 망치 해금 후 hammerForce 증기 동력 구매 성공');
 
   const sfxTest = new ProceduralSfxEngine();
   sfxTest.playEmberPop(2);
@@ -1178,7 +1179,7 @@ section('13. v59 Hybrid Currency, Prereq Lock & SFX Verification');
 // ── 14. v65 화이트아웃 상한·카메라 하한·작은 폭발 하한·고철 종류 ──────────────
 section('14. v65 Light Clamps, Camera Floor, Explosion Floor & Scrap Tiers');
 {
-  const bal = await import('../src/data/balance.js?v=74');
+  const bal = await import('../src/data/balance.js?v=75');
   const r = BALANCE.render;
 
   assert(bal.clampEmissiveIntensity(9.8) === r.emissiveMax && bal.clampEmissiveIntensity(1.9) === 1.9, '발광 세기 상한 클램프');
@@ -1290,7 +1291,7 @@ section('15. v66 Slow Growth, Mass-Speed Curve, Max-Ball Shatter & Hearth Embers
     const b = s.snowballPool.acquire({ x: 20, y: s.getSnowSurfaceY(20, 22.4) + lim * 0.88, z: 22.4, radius: lim, state: SNOWBALL_STATES.FREE_ROLLING }, 0);
     const refused = s.tryGrabSnowball('toggle');
     const heavy = s.consumeEvents().some((e) => e.type === 'snowball_too_heavy');
-    s.state.upgrades.maxSnowballSize = 1;
+    s.state.upgrades.maxBallSize = 1;
     const held = s.tryGrabSnowball('toggle');
     assert(getRollPushSpeedFactor(lim, 0, 1) === 0 && refused === null && heavy && held === b && getRollPushSpeedFactor(lim, 1, 1) > 0, `한계 크기 ${lim.toFixed(2)}m: 속도 0·못 밈, 강화하면 다시 밀림`);
   }
@@ -1534,9 +1535,9 @@ section('v70. Roll Weight, Sizzling Rim & Small Ball View');
 }
 
 // ── v71: 강화소 구매 버튼은 누르는 동안 새로 만들어지지 않는다 ───────────────
-section('v71. Upgrade Shop Click');
+section('v71. Station Panel Click');
 {
-  const { UpgradeShopUI } = await import('../src/ui/upgradeShop.js?v=74');
+  const { PlayerStationUI } = await import('../src/ui/playerStationUi.js?v=75');
   const makeEl = () => {
     const on = {};
     let html = '';
@@ -1557,9 +1558,11 @@ section('v71. Upgrade Shop Click');
     const s = new GameSimulation();
     s.state.resources.steamPower = 1000;
     s.state.resources.scrap = 0;
-    const shop = new UpgradeShopUI(s);
+    s.state.player.x = OUTPOST.survivor.x;
+    s.state.player.z = OUTPOST.survivor.z + OUTPOST.survivor.d * 0.5 + 1;
+    const shop = new PlayerStationUI(s);
     shop.open();
-    const grid = els['shop-grid'];
+    const grid = els['player-station-body'];
     const first = grid.writes;
     for (let f = 0; f < 120; f++) { s.state.resources.steamPower += 0.01; shop.render(); }
     assert(first === 1 && grid.writes === 1, '강화소를 열어 둔 120프레임 동안 카드 버튼이 그대로 유지됨');
@@ -1581,7 +1584,7 @@ section('v71. Upgrade Shop Click');
 // ── v72: 잔설 열전도 · 파편 잔설 유도 · 해빙 지면 ────────────────────────────
 section('v72. Edge Melt Conduction & Shatter Seeking');
 {
-  const b = await import('../src/data/balance.js?v=74');
+  const b = await import('../src/data/balance.js?v=75');
   const lv = [1, 2, 3, 4, 5];
   const rising = (fn) => lv.every((l) => l === 1 || fn(l) > fn(l - 1));
   assert(
@@ -1808,7 +1811,8 @@ section('20. v73 Meltwater Tank, Boiler, Frozen Parts, Zone Counter & Thermomete
   old.v = 4;
   old.state.resources = { cash: 5000, fossils: 80, crystals: 12 };
   delete old.state.furnaceState; delete old.state.carriedFrozenChunks; delete old.state.droppedChunks;
-  old.state.upgrades = { ...old.state.upgrades, payoutMagnet: 2, fossilRadar: 1 };
+  old.state.upgrades = { ...old.state.upgrades, payoutMagnet: 2, fossilRadar: 1, lavaCoreHeat: 3 };
+  delete old.state.upgrades.coreHeat; // 옛 세이브에는 새 이름이 없다
   old.excavatedMoundIds = ['fossil_z1_0'];
   const mig = new GameSimulation();
   box.set(saveKey, JSON.stringify(old));
@@ -1816,9 +1820,10 @@ section('20. v73 Meltwater Tank, Boiler, Frozen Parts, Zone Counter & Thermomete
   if (prevStorage) Object.defineProperty(globalThis, 'localStorage', prevStorage); else delete globalThis.localStorage;
   mig.update(1 / 60, {});
   const r = mig.state.resources;
+  const radarRefund = getUpgradeCostById('scrapRadar', 0); // 숨긴 탐지 강화는 고철로 돌려준다
   assert(
-    okMig && r.steamPower === convertLegacyCash(5000) && r.scrap === convertLegacyDigResource(80) && r.portableWater === 0 && r.cash === undefined && r.fossils === undefined &&
-    mig.state.carriedFrozenChunks.length === 0 && mig.state.furnaceState.status === 'IDLE' && mig.state.upgrades.boilerEfficiency === 2 && mig.state.upgrades.scrapRadar === 1 &&
+    okMig && r.steamPower === convertLegacyCash(5000) && r.scrap === convertLegacyDigResource(80) + radarRefund && r.portableWater === 0 && r.cash === undefined && r.fossils === undefined &&
+    mig.state.carriedFrozenChunks.length === 0 && mig.state.furnaceState.status === 'IDLE' && mig.state.upgrades.boilerEfficiency === 2 && mig.state.upgrades.scrapRadar === 0 && mig.state.upgrades.coreHeat === 3 &&
     mig.scrapMounds.mounds.find((m) => m.id === 'scrap_z1_0').state === MOUND_STATES.EXCAVATED,
     `옛 세이브(현금 5000·화석 80) -> ⚡ ${r.steamPower} · ⚙️ ${r.scrap}, 나머지는 빈 상태`
   );
@@ -1826,7 +1831,7 @@ section('20. v73 Meltwater Tank, Boiler, Frozen Parts, Zone Counter & Thermomete
   // (6) 화면 연결: HUD 자리와 옛 명칭 잔재
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert(['zone-bar-fill', 'valley-thermometer', 'thermo-fill', 'parts-hud', 'tank-gauge', 'tank-fill', 'chunk-chip', 'furnace-chip'].every((id) => html.includes(`id="${id}"`)), 'HUD 요소 모두 존재');
-  const uiText = ['index.html', 'style.css', 'src/ui/topHud.js', 'src/ui/upgradeShop.js', 'src/ui/menu.js'].map((x) => fs.readFileSync(path.join(ROOT, x), 'utf8')).join('');
+  const uiText = ['index.html', 'style.css', 'src/ui/topHud.js', 'src/ui/stationPanel.js', 'src/ui/playerStationUi.js', 'src/ui/machineStationUi.js', 'src/ui/menu.js'].map((x) => fs.readFileSync(path.join(ROOT, x), 'utf8')).join('');
   assert(!/화석|현금|수당|🦴|fossil|\bcash\b|crystal/i.test(uiText), '화면 파일에 현금·화석·결정 잔재 0건');
 }
 
@@ -1932,7 +1937,7 @@ section('21. v74 Outpost 01 Colliders, Single-Slot Furnace, Material Rack & Blac
   thawOne();
   assert(firstThaw.join() === 'log_03_first_thaw' && unlockedIds().length === 0, '첫 해동 기록은 한 번만');
   r.state.upgrades.unlockThermalHammer = 1; run(0.2);
-  r.state.world.restoredMachines = 1; run(0.2);
+  r.state.stats.totalCrafted = 1; run(0.2);
   assert(unlockedIds().join() === 'log_04_hammer,log_05_first_machine', '망치 해금과 첫 기계 기록');
   assert(r.getBlackboxClue().direction?.startsWith('북'), `다음 단서 방향: ${r.getBlackboxClue().text} (${r.getBlackboxClue().direction})`);
   r.state.player.x = WORLD.bridgePos.x; r.state.player.z = WORLD.bridgePos.z + 5; run(0.2);
@@ -1947,11 +1952,14 @@ section('21. v74 Outpost 01 Colliders, Single-Slot Furnace, Material Rack & Blac
   const store = new Map();
   const prev = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } });
-  r.contraptions.place('split_gate', OUTPOST.pad.x, OUTPOST.pad.z, 0, 77);
-  r.contraptions.place('split_gate', 14, 14, 0, 50);
   const steam0 = r.state.resources.steamPower;
   r.saveToStorage();
-  const [[key, json]] = [...store];
+  const [[key, plain]] = [...store];
+  const withOld = JSON.parse(plain);
+  withOld.contraptions = [{ type: 'split_gate', x: 4, z: -9, yaw: 0, paidCost: 77 }, { type: 'split_gate', x: 14, z: 14, yaw: 0, paidCost: 50 }];
+  withOld.state.upgrades.unlockSplitGate = 2;
+  const json = JSON.stringify(withOld);
+  store.set(key, json);
   const back = new GameSimulation();
   const okBack = back.loadFromStorage();
   back.update(0.1, {});
@@ -1965,11 +1973,213 @@ section('21. v74 Outpost 01 Colliders, Single-Slot Furnace, Material Rack & Blac
   const oldReplayed = older.consumeEvents().some((e) => e.type === 'blackbox_unlocked');
   if (prev) Object.defineProperty(globalThis, 'localStorage', prev); else delete globalThis.localStorage;
   assert(okBack && back.state.blackboxLogs.length === 7 && !replayed, '기록 저장 왕복, 불러온 뒤 다시 울리지 않음');
-  assert(back.contraptions.items.length === 1 && back.state.resources.steamPower === steam0 + 77, '거점 자리에 있던 옛 장치는 값을 돌려주고 치움');
+  assert(
+    back.contraptions.items.length === 0 && back.state.upgrades.unlockSplitGate === 0 &&
+    back.state.resources.steamPower === steam0 + 77 + 50 + getUpgradeCostById('unlockSplitGate', 1) &&
+    back.state.resources.scrap === r.state.resources.scrap + getUpgradeCostById('unlockSplitGate', 0),
+    'Ch.2로 미룬 장치와 해금 비용은 값을 돌려주고 치움'
+  );
   assert(okOld && older.state.blackboxLogs.length >= 6 && !oldReplayed, '블랙박스가 없던 세이브는 지난 기록을 조용히 채움');
 
   const page = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert(page.includes('id="radio-log"') && page.includes('id="rack-tip"'), '라디오 자막 바와 자재 랙 요약 자리');
+}
+
+// ── 22. v75 거점 2분할 강화소 · Ch.1 소형 기계 1~3번 ─────────────────────────
+section('22. v75 Two Stations, Heat Stake, Hand Sled & Clockwork Pinger');
+{
+  const b = await import('../src/data/balance.js?v=75');
+  const { findBlockingLandmark } = await import('../src/data/worldColliders.js?v=75');
+  const run = (s, sec, input = {}) => { for (let i = 0; i < Math.round(sec * 60); i++) s.update(1 / 60, input); };
+  const standAt = (s, id) => {
+    s.state.player.x = OUTPOST[id].x;
+    s.state.player.z = OUTPOST[id].z + OUTPOST[id].d * 0.5 + 1;
+  };
+  const rich = () => {
+    const s = new GameSimulation();
+    s.state.resources.steamPower = 50_000;
+    s.state.resources.scrap = 50_000;
+    return s;
+  };
+  const chunk = (id) => ({ id, tierId: 'frozen_bolts', tierIndex: 0, zone: 1 });
+  // 보일러 불똥이 녹이는 눈이 섞이지 않게 불똥을 끈 시뮬레이션
+  const quiet = () => Object.assign(new GameSimulation(), { _updateEmbers() {} });
+
+  // (1) [Tab] 원격 강화 차단 · 작업대별 독립 구매
+  const playerSrc = fs.readFileSync(path.join(ROOT, 'src/core/player.js'), 'utf8');
+  const bootSrc = fs.readFileSync(path.join(ROOT, 'src/game.js'), 'utf8');
+  const hudSrc = fs.readFileSync(path.join(ROOT, 'src/ui/topHud.js'), 'utf8');
+  const tabBody = bootSrc.match(/onTab: \(\) => \{([\s\S]*?)\n    \},/)[1];
+  assert(
+    playerSrc.includes('handlers.onTab') && !playerSrc.includes('onToggleShop') && !/open\(|purchase/.test(tabBody) && tabBody.includes('showFieldSummary') &&
+    hudSrc.includes('강화 및 제작은 거점 작업대 [E]에서 진행하세요'),
+    '[Tab]은 강화 화면을 열지 않고 안내와 보유 자원 요약만 표시'
+  );
+  const st = rich();
+  st.state.player.x = 30; st.state.player.z = 30;
+  assert(
+    st.purchaseAtStation('survivor', 'tankCapacity').reason === 'too_far' && st.purchaseAtStation('workshop', 'unlockHeatStake').reason === 'too_far' &&
+    st.craftMachine('heat_stake').reason === 'too_far' && st.state.resources.scrap === 50_000,
+    '필드에서는 강화도 제작도 거절됨'
+  );
+  standAt(st, 'survivor');
+  assert(
+    st.purchaseAtStation('survivor', 'tankCapacity').purchased && st.state.upgrades.tankCapacity === 1 &&
+    st.purchaseAtStation('survivor', 'unlockHeatStake').reason === 'wrong_station' && st.purchaseAtStation('workshop', 'unlockHeatStake').reason === 'too_far',
+    '생존자 정비대에서는 주인공 강화만 구매'
+  );
+  standAt(st, 'workshop');
+  assert(st.purchaseAtStation('workshop', 'sprintBoots').reason === 'wrong_station' && st.purchaseAtStation('workshop', 'heatStake_radius').reason === 'prereq_not_met', '기계 공학대에서는 기계 것만, 설계도가 먼저');
+  assert(st.craftMachine('heat_stake').reason === 'locked' && st.purchaseAtStation('workshop', 'unlockHeatStake').purchased, '설계도 해금');
+  const s0 = st.state.resources.scrap;
+  const crafts = Array.from({ length: 7 }, () => st.craftMachine('heat_stake'));
+  const paid = crafts.slice(0, 6).reduce((n, c, i) => n + b.getMachineCraftCost('heat_stake', i), 0);
+  assert(
+    crafts.filter((c) => c.crafted).length === 6 && crafts[6].reason === 'maxed' && approx(s0 - st.state.resources.scrap, paid) && st.machines.getStock('heat_stake') === 6,
+    `열기 말뚝 6대까지 제작, 값은 원본 수식 (합계 ${paid} ⚙️)`
+  );
+  assert(b.CH1_MACHINES.length === 6 && st.craftMachine('machine_4').reason === 'unavailable' && !st.buildMode.selectSlot(4, st), '핫바 6칸, 4~6번은 예정 자리');
+  st.update(1 / 60, {});
+  assert(st.state.blackboxLogs.includes('log_05_first_machine'), '첫 기계를 만들면 블랙박스 5편 해금');
+
+  // 배치 · 회전 · 회수
+  const sp = st.state.player;
+  Object.assign(sp, { x: 30, z: 30, yaw: 0, pitch: -0.5 });
+  assert(st.buildMode.selectSlot(1, st), '[1] 배치 모드 진입');
+  const deg0 = st.buildMode.getYawDeg();
+  st.buildMode.rotateStep(1, st);
+  assert(st.buildMode.getYawDeg() === (deg0 + 15) % 360, '[E] +15° 회전');
+  const put = st.buildMode.tryPlace(st);
+  st.buildMode.cancel();
+  run(st, 0.1);
+  assert(put.placed && st.machines.getStock('heat_stake') === 5 && sp.targetInfo?.kind === 'machine', '설치하면 가방에서 하나 줄고, 조준하면 회수 안내');
+  assert(st.buildMode.tryRecall(st).recalled && st.machines.getStock('heat_stake') === 6 && st.machines.items.length === 0, '[X]/[RMB] 회수하면 가방으로 돌아옴');
+
+  // (2) 열기 말뚝: 해빙과 지열 바닥 이동속도
+  const meltAfter = (up) => {
+    const s = quiet();
+    Object.assign(s.state.upgrades, up);
+    s.machines.owned.heat_stake = 1;
+    s.machines.place('heat_stake', 30, 30, 0);
+    const before = s.snowGrid.meltedAreaM2;
+    run(s, 12);
+    return { s, ratio: s.snowGrid.getLocalThawRatio(30, 30, b.getHeatStakeRadius(up.heatStake_radius || 0)), area: s.snowGrid.meltedAreaM2 - before };
+  };
+  const base = meltAfter({});
+  const fast = meltAfter({ heatStake_speed: 5 });
+  const wide = meltAfter({ heatStake_radius: 5, heatStake_speed: 5 });
+  assert(base.ratio > 0 && fast.ratio > base.ratio && wide.area > fast.area, `말뚝 둘레 해빙 12초: 기본 ${(base.ratio * 100).toFixed(0)}% · 고압 연소 ${(fast.ratio * 100).toFixed(0)}%, 범위 강화 ${fast.area.toFixed(0)} → ${wide.area.toFixed(0)} m²`);
+  assert(base.s.state.resources.portableWater === 0, '말뚝이 녹인 눈은 탱크에 담기지 않음');
+  const walkSpeed = (lv, warm) => {
+    const s = new GameSimulation();
+    s.state.upgrades.heatStake_warmGround = lv;
+    if (warm) {
+      s.machines.owned.heat_stake = 1;
+      s.machines.place('heat_stake', 30, 30, 0).warmth = 1;
+      if (lv < 1) s.machines.items[0].thawRatio = 1;
+    }
+    Object.assign(s.state.player, { x: 30, z: 28.2, yaw: 0, pitch: 0 });
+    let top = 0;
+    for (let i = 0; i < 30; i++) {
+      s.update(1 / 60, { forward: true });
+      top = Math.max(top, Math.hypot(s.state.player.vx, s.state.player.vz));
+    }
+    return top;
+  };
+  const v1 = walkSpeed(1, true);
+  const v5 = walkSpeed(5, true);
+  assert(
+    approx(v1, b.getWalkSpeed(0) * b.getHeatStakeGroundSpeedMult(1), 0.02) && approx(v5, b.getWalkSpeed(0) * b.getHeatStakeGroundSpeedMult(5), 0.02) &&
+    approx(b.getHeatStakeGroundSpeedMult(5), 1.7) && walkSpeed(5, false) < b.getWalkSpeed(0),
+    `지열 바닥 이동속도: 눈밭 ${walkSpeed(5, false).toFixed(2)} → Lv1 ${v1.toFixed(2)} → Lv5 ${v5.toFixed(2)} m/s (눈 감속 무시)`
+  );
+  assert(walkSpeed(0, true) < b.getWalkSpeed(0), '지열 경화를 올리지 않으면 바닥이 데워지지 않음');
+  const warmUp = meltAfter({ heatStake_speed: 5, heatStake_warmGround: 1 });
+  run(warmUp.s, 20);
+  assert(warmUp.s.machines.items[0].warmth === 1, '실제로 녹이고 나면 바닥이 데워짐');
+
+  // (3) 화물 썰매: 적재 · 하차 · 해동로 투입 · 예열 스키드
+  const sl = new GameSimulation();
+  sl.machines.owned.hand_sled = 1;
+  const sled = sl.machines.place('hand_sled', 30, 32, 0);
+  const lp = sl.state.player;
+  Object.assign(lp, { x: 30, z: 30.4, yaw: 0, pitch: -0.4 });
+  for (const id of ['a', 'b', 'c']) {
+    sl.state.carriedFrozenChunks = [chunk(id)];
+    assert(sl.performInteract().action === 'load_sled', `[E] 썰매에 적재 (${sled.chunks.length}/3)`);
+  }
+  sl.state.carriedFrozenChunks = [chunk('d')];
+  assert(sl.performInteract().action === 'grab_sled' && sl.machines.pullingId === sled.id && sled.chunks.length === 3, '짐칸이 차면 더 싣지 않고 손잡이를 잡음');
+  assert(!sl.machines.recall(sled.id).recalled, '짐이 실린 썰매는 회수되지 않음');
+  sl.performInteract();
+  sl.state.carriedFrozenChunks = [];
+  assert(sl.machines.pullingId === null && sl.performInteract().action === 'unload_sled' && sled.chunks.length === 2 && sl.state.carriedFrozenChunks[0].id === 'c', '손잡이를 놓고, 빈손으로 짐칸에서 [E] 하차');
+  sl.state.droppedChunks = [{ ...chunk('e'), x: sled.x + 1, z: sled.z }];
+  sl.state.carriedFrozenChunks = [];
+  assert(sl.performInteract().action === 'load_sled' && sl.state.droppedChunks.length === 0 && sled.chunks.at(-1).id === 'e' && sled.chunks.at(-1).x === undefined, '바닥에 떨어진 덩어리도 바로 적재');
+
+  const tow = (lv, runners = 0) => {
+    const s = quiet();
+    Object.assign(s.state.upgrades, { sled_heatedSkids: lv, sled_runners: runners });
+    s.machines.owned.hand_sled = 1;
+    const item = s.machines.place('hand_sled', 30, 30, 0);
+    item.chunks = [chunk('x'), chunk('y'), chunk('z')];
+    Object.assign(s.state.player, { x: 30, z: 32, yaw: 0, pitch: 0 });
+    s.grabSled();
+    const before = s.snowGrid.meltedAreaM2;
+    run(s, 4, { forward: true });
+    return { moved: item.z - 30, gap: s.state.player.z - item.z, area: s.snowGrid.meltedAreaM2 - before, water: s.state.resources.portableWater, walked: s.state.player.z - 32 };
+  };
+  const t0 = tow(0);
+  const t1 = tow(1);
+  const t4 = tow(4);
+  assert(t0.moved > 3 && t0.gap <= b.BALANCE.machines.hand_sled.ropeM + 0.05 && t0.area === 0 && t0.water === 0, `썰매가 밧줄 길이를 지키며 따라옴 (${t0.moved.toFixed(1)} m)`);
+  assert(t1.area > 1 && t1.water > 0 && t4.water > t1.water, `예열 스키드: 지나간 길 ${t1.area.toFixed(1)} m² 해빙, 탱크에 ${t1.water.toFixed(1)} L (Lv4 ${t4.water.toFixed(1)} L)`);
+  assert(tow(0, 5).walked > t0.walked * 1.2 && approx(b.getSledSkidTrail(1).widthM, 0.9) && approx(b.getSledSkidTrail(4).widthM, 1.8), '썰매날 강화로 견인이 빨라지고, 스키드 폭은 0.9 → 1.8 m');
+  assert([0, 1, 2, 3, 4].map(b.getSledCapacity).join() === '3,4,5,6,7', '짐칸 3 → 7칸');
+
+  const fu = new GameSimulation();
+  fu.machines.owned.hand_sled = 1;
+  const fz = OUTPOST.furnace.z + OUTPOST.furnace.d * 0.5;
+  const fsled = fu.machines.place('hand_sled', OUTPOST.furnace.x, fz + 3.4, Math.PI);
+  fsled.chunks = [chunk('a'), chunk('b')];
+  Object.assign(fu.state.player, { x: OUTPOST.furnace.x, z: fz + 1, yaw: Math.PI, pitch: -0.1 });
+  assert(!findBlockingLandmark(fsled.x, fsled.z, 0.5) && fu.performInteract().action !== undefined && fu.state.furnaceState.status === 'THAWING' && fsled.chunks.length === 1, '해동로 옆에 세운 썰매에서 바로 투입');
+
+  // (4) 탐지 핀: 태엽 · 빛기둥 · 균열
+  const pg = new GameSimulation();
+  pg.machines.owned.clockwork_pinger = 1;
+  const mound = pg.scrapMounds.mounds.find((m) => m.zone === 1 && m.baseHits >= 3);
+  const spot = [[2, 0], [-2, 0], [0, 2], [0, -2], [3, 3], [-3, 3]].map(([dx, dz]) => [mound.x + dx * 2, mound.z + dz * 2]).find(([x, z]) => pg.machines.validatePlacement('clockwork_pinger', x, z).valid);
+  const pin = pg.machines.place('clockwork_pinger', spot[0], spot[1], 0);
+  Object.assign(pg.state.player, { x: spot[0], z: spot[1] - 1.3, yaw: 0, pitch: -0.3 });
+  run(pg, 5);
+  assert(mound.beaconTimer <= 0 && pin.springSec === 0, '태엽을 감기 전에는 탐지하지 않음');
+  const wound = pg.performInteract();
+  assert(wound.action === 'wind_pinger' && wound.springSec === b.getPingerSpringSec(0) && b.getPingerSpringSec(0) === 25, '[E] 태엽 감기 25초');
+  run(pg, 2);
+  assert(mound.state === MOUND_STATES.SNOW_COVERED && mound.beaconTimer > 0, '도는 동안 눈 속 흙무덤을 빛기둥으로 표시');
+  let dark = 0;
+  for (let i = 0; i < 60 * 20; i++) { pg.update(1 / 60, {}); if (mound.beaconTimer <= 0) dark++; }
+  assert(dark === 0, '다음 파동까지 빛기둥이 끊기지 않음');
+  run(pg, 12);
+  assert(pin.springSec === 0 && mound.beaconTimer <= 0, '태엽이 다 풀리면 멈춤');
+  assert(b.getPingerRadius(0) === 16 && b.getPingerRadius(5) === 51 && b.getPingerSpringSec(5) === 85 && b.getPingerPulseSec(5) < b.getPingerPulseSec(0), '탐지 반경 16 → 51 m, 작동 25 → 85초, 주기 단축');
+  const hits0 = pg.scrapMounds.getRequiredHits(mound, pg);
+  pg.state.upgrades.pinger_fracture = 1;
+  const idle = pg.scrapMounds.getRequiredHits(mound, pg);
+  pg.machines.windPinger(pin, pg.state.upgrades);
+  const hits1 = pg.scrapMounds.getRequiredHits(mound, pg);
+  pg.state.upgrades.pinger_fracture = 3;
+  const hits3 = pg.scrapMounds.getRequiredHits(mound, pg);
+  assert(idle === hits0 && hits1 === hits0 - 1 && hits3 === Math.max(1, hits0 - 2), `지층 균열: 필요 타수 ${hits0} → ${hits1} → ${hits3} (도는 동안만)`);
+  pg.snowGrid.meltCircle(mound.x, mound.z, 3, 10);
+  run(pg, 0.5);
+  assert(mound.state === MOUND_STATES.EXPOSED && mound.fractured, '드러난 흙무덤에 균열 표시');
+  pg.state.carriedFrozenChunks = [];
+  let swings = 0;
+  while (mound.state === MOUND_STATES.EXPOSED && swings < 9) { pg.scrapMounds.hitMound(mound.id, pg); swings++; }
+  assert(swings === hits3 && pg.state.carriedFrozenChunks[0].tierIndex >= mound.tierIndex, `실제로 ${swings}번 만에 발굴`);
 }
 
 console.log(`\n========================================`);

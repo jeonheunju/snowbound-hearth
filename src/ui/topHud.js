@@ -7,13 +7,13 @@
  */
 
 import {
-  CONTRAPTION_ORDER,
+  CH1_MACHINES,
   TOTAL_AREA_M2,
-  getContraptionDef,
+  getMachineDef,
   getRemainingSnowAreaM2,
   getSnowballMaxActive,
   getZoneDef,
-  isContraptionUnlocked,
+  isMachineUnlocked,
   getOverchargeDurationSec,
   getOverchargeMeltMultiplier,
   getOverchargeWaterMultiplier,
@@ -23,13 +23,27 @@ import {
   FROZEN_TIERS,
   PART_DEFS,
   BALANCE,
-} from '../data/balance.js?v=74';
-import { loadUiFrames } from './frameImage.js?v=74';
+} from '../data/balance.js?v=75';
+import { loadUiFrames } from './frameImage.js?v=75';
+import { ICON_SVG } from './icons.js?v=75';
+import { BLACKBOX_LOGS } from '../data/blackboxLogs.js?v=75';
 
 const NOTICE_MS = 3800;
 const INT_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
 const TIER_NAMES = Object.fromEntries(FROZEN_TIERS.map((t) => [t.id, t.name]));
+
+const LOCK_SVG = '<svg class="slot-lock-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="#e4bc72" stroke-width="1.6" stroke-linecap="round"/><rect x="3.5" y="6.8" width="9" height="6.8" rx="1.6" fill="#c79546" stroke="#231910" stroke-width="1.2"/><circle cx="8" cy="10.1" r="1.1" fill="#231910"/></svg>';
+
+const renderHotbar = () => CH1_MACHINES.map((m, i) => `<button type="button" class="hotbar-slot" data-slot="${i + 1}" title="${m.name} [${i + 1}]"><kbd class="slot-key">${i + 1}</kbd>${LOCK_SVG}<span class="slot-icon">${ICON_SVG[m.ready ? m.id : 'machine_planned']}</span><span class="slot-count"></span></button>`).join('');
+
+const BUILD_LOCKED_TEXT = {
+  planned: () => '아직 설계 중인 기계입니다',
+  locked: (name) => `거점 기계 공학대에서 ${name} 설계도 해금 필요`,
+  not_crafted: (name) => `거점 기계 공학대에서 ${name} 제작 필요`,
+  all_placed: (name) => `${name}: 모두 설치함 — 조준 후 [X]로 회수`,
+  sled_loaded: () => '짐이 실린 썰매는 손잡이를 잡고 끌어야 합니다',
+};
 
 export class TopHud {
   constructor() {
@@ -55,11 +69,9 @@ export class TopHud {
     this._lastRackTip = '';
     this._furnaceDoneSec = 0;
     this._lastPartsHtml = null;
-    this.hotbarSlots = Array.from(document.querySelectorAll('.hotbar-slot'));
-    this.slotCostEls = {};
-    document.querySelectorAll('[data-slot-cost]').forEach((node) => {
-      this.slotCostEls[node.dataset.slotCost] = node;
-    });
+    const hotbar = document.getElementById('machine-hotbar');
+    hotbar.innerHTML = renderHotbar();
+    this.hotbarSlots = Array.from(hotbar.querySelectorAll('.hotbar-slot'));
 
     this.el = {};
     document.querySelectorAll('[data-top]').forEach((node) => {
@@ -126,8 +138,7 @@ export class TopHud {
     for (const btn of this.hotbarSlots) {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const slot = Number(btn.dataset.slot);
-        if (slot >= 1 && slot <= 4) onSelectSlot?.(slot);
+        onSelectSlot?.(Number(btn.dataset.slot));
       });
     }
   }
@@ -212,6 +223,18 @@ export class TopHud {
     }, durationMs);
   }
 
+  /** v75: 필드에서 [Tab] — 읽기 전용 자원 요약. 강화와 제작은 거점 작업대에서만 한다 */
+  showFieldSummary(sim) {
+    const { resources, blackboxLogs } = sim.state;
+    const parts = PART_DEFS.filter((d) => resources.parts[d.id] > 0).map((d) => `${d.name} ${formatAmount(resources.parts[d.id])}`);
+    this.showMilestoneToast('강화 및 제작은 거점 작업대 [E]에서 진행하세요', [
+      `⚡ ${formatAmount(resources.steamPower)}`,
+      `⚙️ ${formatAmount(resources.scrap)}`,
+      ...parts,
+      `블랙박스 ${blackboxLogs.length}/${BLACKBOX_LOGS.length}`,
+    ].join(' · '), 2600);
+  }
+
   handleEvent(ev) {
     if (ev.type === 'water_popup') {
       this.spawnBottomPopup(`+${ev.liters.toFixed(1)} L`, 'is-water');
@@ -248,33 +271,33 @@ export class TopHud {
       if (ev.treasureType === 'geothermal_geyser') {
         this.showMilestoneToast('지열 간헐천 개방!', '지나가는 눈덩이 열기 즉시 100% 재충전', 3800);
       } else if (ev.treasureType === 'roll_bot') {
-        this.showMilestoneToast('미니 열기 오토마톤 가동!', '멈춘 눈덩이를 찾아 코스 장치로 자율 운반합니다', 4200);
+        this.showMilestoneToast('미니 열기 오토마톤 가동!', '멈춘 눈덩이를 찾아 스스로 다시 굴립니다', 4200);
       }
     } else if (ev.type === 'remote_overdrive') {
       this.showMilestoneToast('원격 코스 오버드라이브!', `맵 전체 눈덩이 ${ev.count}개 · 5초간 황금 백열 폭주`, 3200);
     } else if (ev.type === 'build_locked') {
-      const def = getContraptionDef(ev.contraptionType);
-      this.showFeedback(`[Tab] 강화소에서 ${def?.name || '장치'} 해금 필요`, 1100);
+      this.showFeedback(BUILD_LOCKED_TEXT[ev.reason](getMachineDef(ev.machineType)?.name), 1700);
     } else if (ev.type === 'build_invalid') {
-      const reasonText =
-        ev.reason === 'locked'
-          ? '[Tab] 강화소에서 해금 필요'
-          : ev.reason === 'dispenser_cap'
-            ? '사출기 최대 설치 한도 도달 (강화소 확장)'
-            : ev.reason === 'insufficient_steam'
-              ? `증기 동력 부족 (필요 ${formatAmount(ev.cost)} ⚡)`
-              : ev.reason === 'limit_reached'
-                ? '최대 배치 한도 도달'
-                : ev.reason === 'blocked_landmark'
-                  ? '건물/장애물과 겹칩니다'
-                  : '설치 불가 위치';
-      this.showFeedback(reasonText, 950);
-    } else if (ev.type === 'contraption_placed') {
-      const def = getContraptionDef(ev.item?.type);
-      this.showFeedback(`${def?.name || '장치'} 배치 완료 (-${formatAmount(ev.cost)} ⚡)`, 900);
-    } else if (ev.type === 'contraption_demolished') {
-      const def = getContraptionDef(ev.item?.type);
-      this.showFeedback(`${def?.name || '장치'} 철거 · 100% 환급 (+${formatAmount(ev.refund)} ⚡)`, 1050);
+      this.showFeedback(
+        ev.reason === 'sled_loaded'
+          ? '짐을 모두 내려야 썰매를 회수할 수 있습니다'
+          : ev.reason === 'blocked_machine' ? '다른 기계와 겹칩니다' : ev.reason === 'blocked_landmark' ? '건물/장애물과 겹칩니다' : '설치 불가 위치',
+        1200
+      );
+    } else if (ev.type === 'machine_placed') {
+      this.showFeedback(`${getMachineDef(ev.machineType).name} 설치 완료`, 900);
+    } else if (ev.type === 'machine_recalled') {
+      this.showFeedback(`${getMachineDef(ev.machineType).name} 회수 — 가방에 넣음`, 1050);
+    } else if (ev.type === 'sled_loaded') {
+      this.showFeedback(`${ev.tierName} 적재 (짐 ${ev.count}개)`, 1000);
+    } else if (ev.type === 'sled_snagged') {
+      this.showFeedback('썰매가 걸려 손잡이를 놓쳤습니다', 1300);
+    } else if (ev.type === 'pinger_wound') {
+      this.showFeedback(`태엽을 감았습니다 — ${ev.springSec}초 동안 탐지`, 1500);
+    } else if (ev.type === 'pinger_stopped') {
+      this.showFeedback('탐지 핀의 태엽이 다 풀렸습니다', 1500);
+    } else if (ev.type === 'retired_refund') {
+      this.showMilestoneToast('쓰지 않게 된 장치와 강화를 환급했습니다', `⚡ +${formatAmount(ev.steamPower)} · ⚙️ +${formatAmount(ev.scrap)}`, 6500);
     } else if (ev.type === 'zone_unlocked') {
       const z = getZoneDef(ev.zone);
       if (z) this.showNotice(`${z.shortName} 진입 (융해수 ×${z.waterDepthFactor})`);
@@ -376,7 +399,8 @@ export class TopHud {
     if (this.elTankFill) this.elTankFill.style.width = `${Math.min(100, (water / cap) * 100).toFixed(1)}%`;
     this.elTank?.classList.toggle('is-warn', water >= cap * BALANCE.water.warnRatio);
     const carried = state.carriedFrozenChunks.length;
-    const sled = state.sled?.connected ? ` · 🛷 ${state.sled.chunks.length} / ${state.sled.capacity}` : '';
+    const sledInfo = sim.getSledInfo();
+    const sled = sledInfo ? ` · 🛷 ${sledInfo.count} / ${sledInfo.capacity}` : '';
     set('chunkText', `🧊 ${carried} / ${sim.getCarryLimit()}${sled}`);
     this.elChunkChip?.classList.toggle('has-chunk', carried > 0);
     if (this.elFurnace) {
@@ -450,37 +474,30 @@ export class TopHud {
       this.elHeatVignette.classList.toggle('is-hot', Boolean(held && (held.getHeatRatio() >= 0.7 || held.isOvercharged())));
     }
 
-    // 5. 하단 중앙 4슬롯 핫바 (해금/잠금 상태 + 비용) & 배치 모드 스트립 동기화
+    // 5. 하단 중앙 소형 기계 6칸 핫바 (가방에 든 수 / 보유 수) & 배치 모드 스트립
     const bm = sim.buildMode;
-    const contraptions = sim.contraptions;
-    if (bm && contraptions) {
-      const steam = resources.steamPower || 0;
+    {
       const activeSlot = bm.getSelectedSlot();
-      for (let i = 0; i < CONTRAPTION_ORDER.length; i++) {
-        const type = CONTRAPTION_ORDER[i];
-        const unlocked = isContraptionUnlocked(type, upgrades);
-        const cost = contraptions.getBuildCost(type);
-        const costEl = this.slotCostEls[type];
-        const costText = INT_FMT.format(cost);
-        if (costEl && costEl.textContent !== costText) costEl.textContent = costText;
+      CH1_MACHINES.forEach((m, i) => {
         const slotEl = this.hotbarSlots[i];
-        if (slotEl) {
-          slotEl.classList.toggle('is-locked', !unlocked);
-          slotEl.classList.toggle('is-selected', activeSlot === i + 1);
-          slotEl.classList.toggle('is-unaffordable', unlocked && steam + 1e-6 < cost);
-        }
-      }
+        const unlocked = isMachineUnlocked(m.id, upgrades);
+        const owned = sim.machines.owned[m.id] || 0;
+        const stock = unlocked ? sim.machines.getStock(m.id) : 0;
+        const text = !m.ready ? '예정' : !unlocked ? m.short : owned === 0 ? '제작 필요' : `${stock} / ${owned}`;
+        const countEl = slotEl.lastElementChild;
+        if (countEl.textContent !== text) countEl.textContent = text;
+        slotEl.classList.toggle('is-planned', !m.ready);
+        slotEl.classList.toggle('is-locked', !unlocked);
+        slotEl.classList.toggle('is-selected', activeSlot === i + 1);
+        slotEl.classList.toggle('is-empty', unlocked && stock <= 0);
+      });
 
       if (this.elBuildStrip) {
         if (bm.active && bm.selectedType) {
-          const def = getContraptionDef(bm.selectedType);
+          const def = getMachineDef(bm.selectedType);
           const pv = bm.preview;
-          const status = pv.valid
-            ? '설치 가능'
-            : pv.reason === 'insufficient_steam'
-              ? `증기 동력 부족 (${formatAmount(pv.cost)} ⚡)`
-              : '설치 불가';
-          const html = `${def?.name || ''} (${bm.getYawDeg()}°) · ${status} · <kbd>Q/E</kbd> 15° 회전 · <kbd>좌클릭</kbd> 배치 · <kbd>우클릭/ESC</kbd> 취소`;
+          const status = pv.valid ? '설치 가능' : '설치 불가';
+          const html = `${def.name} (${bm.getYawDeg()}°) · ${status} · <kbd>Q/E</kbd> 15° 회전 · <kbd>좌클릭</kbd> 배치 · <kbd>우클릭/ESC</kbd> 취소`;
           if (html !== this._lastBuildStrip) {
             this._lastBuildStrip = html;
             this.elBuildStrip.innerHTML = html;

@@ -6,7 +6,7 @@
  * 용암이 흐르는 틈과 실제로 파인 골짜기가 항상 같은 자리에 온다.
  */
 
-import { BALANCE } from '../data/balance.js?v=74';
+import { BALANCE } from '../data/balance.js?v=75';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (a, b, v) => {

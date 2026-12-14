@@ -9,13 +9,15 @@
 import {
   BALANCE,
   FROZEN_TIERS,
+  getPingerFractureHits,
+  getPingerTierUpChance,
   getScrapRequiredHits,
   getInitialSnowDepthAt,
   getTerrainSurfaceOffset,
   getZoneAtPosition,
-} from '../data/balance.js?v=74';
-import { WORLD, getGroundElevation } from '../config.js?v=74';
-import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=74';
+} from '../data/balance.js?v=75';
+import { WORLD, getGroundElevation } from '../config.js?v=75';
+import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=75';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -133,6 +135,7 @@ export class ScrapMoundManager {
         beaconTimer: 0,
         popupTimer: 0,
         hitShakeTimer: 0,
+        fractured: false, // 탐지 핀의 파동으로 금이 간 상태 (표시용)
       };
     });
     this._checkAccum = 0;
@@ -154,9 +157,13 @@ export class ScrapMoundManager {
     return n;
   }
 
-  getRemainingHits(mound, toolLevel = 0) {
-    const req = getScrapRequiredHits(mound.baseHits, toolLevel);
-    return Math.max(1, req - mound.hitsTaken);
+  /** 이 더미를 캐는 데 필요한 타수 (발굴 도구 · 탐지 핀 균열 반영) */
+  getRequiredHits(mound, sim) {
+    return getScrapRequiredHits(mound.baseHits, sim.state.upgrades.excavationTool || 0, getPingerFractureHits(sim.getFractureLevelAt(mound.x, mound.z)));
+  }
+
+  getRemainingHits(mound, sim) {
+    return Math.max(1, this.getRequiredHits(mound, sim) - mound.hitsTaken);
   }
 
   /** 시선 레이 기준 3.8m 이내 가장 가까운 EXPOSED 동결 고철 더미 탐색 */
@@ -190,7 +197,7 @@ export class ScrapMoundManager {
   }
 
   /** 반경 내 미발견(SNOW_COVERED) 잔해 최대 6곳에 음파 비콘 활성화 */
-  triggerRadarPing(ox, oz, radius, maxBeacons = BALANCE.scrapMounds.radarMaxBeacons) {
+  triggerRadarPing(ox, oz, radius, maxBeacons = BALANCE.scrapMounds.radarMaxBeacons, beaconSec = BALANCE.scrapMounds.radarBeaconDurationSec) {
     const r2 = radius * radius;
     const candidates = [];
 
@@ -205,9 +212,8 @@ export class ScrapMoundManager {
 
     candidates.sort((a, b) => a.d2 - b.d2);
     const chosen = candidates.slice(0, maxBeacons);
-    const dur = BALANCE.scrapMounds.radarBeaconDurationSec;
     for (let i = 0; i < chosen.length; i++) {
-      chosen[i].mound.beaconTimer = dur;
+      chosen[i].mound.beaconTimer = Math.max(chosen[i].mound.beaconTimer, beaconSec);
     }
     return chosen.map((c) => c.mound);
   }
@@ -218,7 +224,7 @@ export class ScrapMoundManager {
     if (!m || m.state !== MOUND_STATES.EXPOSED) return null;
 
     const toolLevel = sim.state.upgrades.excavationTool || 0;
-    const reqHits = getScrapRequiredHits(m.baseHits, toolLevel);
+    const reqHits = this.getRequiredHits(m, sim);
     m.requiredHits = reqHits;
     m.hitsTaken += 1;
     m.hitShakeTimer = 0.22;
@@ -246,15 +252,18 @@ export class ScrapMoundManager {
     m.popupTimer = 1.15;
     m.beaconTimer = 0;
 
-    const { chunk, carried } = sim._takeFrozenChunk(m);
+    // 균열이 간 더미는 가끔 한 단계 좋은 부품이 나온다
+    const lucky = Math.random() < getPingerTierUpChance(sim.getFractureLevelAt(m.x, m.z));
+    const tier = FROZEN_TIERS[Math.min(FROZEN_TIERS.length - 1, m.tierIndex + (lucky ? 1 : 0))];
+    const { chunk, carried } = sim._takeFrozenChunk({ ...m, tierId: tier.id, tierIndex: tier.tierIndex, zone: tier.zone });
     sim.state.stats.excavatedMounds = this.getExcavatedCount();
 
     sim.events.push({
       type: 'scrap_excavated',
       id: m.id,
-      tierId: m.tierId,
-      tierIndex: m.tierIndex,
-      tierName: m.tierName,
+      tierId: tier.id,
+      tierIndex: tier.tierIndex,
+      tierName: tier.name,
       toolLevel,
       zone: m.zone,
       carried,
@@ -287,6 +296,7 @@ export class ScrapMoundManager {
 
     for (let i = 0; i < this.mounds.length; i++) {
       const m = this.mounds[i];
+      if (m.state === MOUND_STATES.EXPOSED) m.fractured = sim.getFractureLevelAt(m.x, m.z) > 0;
       if (m.state !== MOUND_STATES.SNOW_COVERED) continue;
       if (Math.hypot(m.x - p.x, m.z - p.z) > 68) continue;
 
@@ -416,6 +426,35 @@ export function createFrozenChunkFactory(THREE) {
 
 const MOUND_CHUNK_SCALE = 1.9;   // 더미 속 부품은 손에 드는 크기보다 크게 보인다
 
+/** 더미 둘레 땅에 번개 모양으로 갈라진 금 7줄 */
+function createCrackGeometry(THREE) {
+  const rng = mulberry32(7501);
+  const pos = [];
+  for (let i = 0; i < 7; i++) {
+    let a = (i / 7) * Math.PI * 2 + rng() * 0.4;
+    let x = Math.cos(a) * 0.55;
+    let z = Math.sin(a) * 0.55;
+    let w = 0.055;
+    for (let s = 0; s < 4; s++) {
+      a += (rng() - 0.5) * 1.1;
+      const len = 0.2 + rng() * 0.16;
+      const nx = x + Math.cos(a) * len;
+      const nz = z + Math.sin(a) * len;
+      const ox = -Math.sin(a);
+      const oz = Math.cos(a);
+      const w2 = w * 0.62;
+      const q = [[x + ox * w, z + oz * w], [x - ox * w, z - oz * w], [nx + ox * w2, nz + oz * w2], [nx - ox * w2, nz - oz * w2]];
+      for (const k of [0, 1, 2, 2, 1, 3]) pos.push(q[k][0], 0, q[k][1]);
+      x = nx;
+      z = nz;
+      w = w2;
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return g;
+}
+
 export class ScrapMoundView {
   constructor(THREE, scene, sim) {
     this.THREE = THREE;
@@ -443,6 +482,10 @@ export class ScrapMoundView {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
+
+    // 탐지 핀 파동이 낸 달아오른 금 (모든 더미가 나눠 쓴다)
+    this.crackMat = new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+    const crackGeom = createCrackGeometry(THREE);
 
     const moundGeom = new THREE.DodecahedronGeometry(0.72, 1);
     const rockGeom = new THREE.DodecahedronGeometry(0.26, 0);
@@ -479,9 +522,14 @@ export class ScrapMoundView {
       beacon.position.y = 2.3;
       beacon.visible = false;
 
-      root.add(moundGroup, specimen, beacon);
+      const cracks = new THREE.Mesh(crackGeom, this.crackMat);
+      cracks.position.y = 0.05;
+      cracks.rotation.y = m.yaw;
+      cracks.visible = false;
+
+      root.add(moundGroup, specimen, beacon, cracks);
       this.scene.add(root);
-      this.entries.set(m.id, { root, moundGroup, specimen, beacon });
+      this.entries.set(m.id, { root, moundGroup, specimen, beacon, cracks });
     }
   }
 
@@ -489,6 +537,7 @@ export class ScrapMoundView {
     const p = this.sim.state.player;
     const maxDistSq = 95 * 95;
     const outlineRatio = BALANCE.scrapMounds.outlineMeltRatio;
+    this.crackMat.opacity = 0.62 + 0.3 * Math.sin(elapsedSec * 4.3);
 
     for (const m of this.sim.scrapMounds.mounds) {
       const entry = this.entries.get(m.id);
@@ -500,7 +549,8 @@ export class ScrapMoundView {
         continue;
       }
 
-      const { root, moundGroup, specimen, beacon } = entry;
+      const { root, moundGroup, specimen, beacon, cracks } = entry;
+      cracks.visible = m.fractured && m.state === MOUND_STATES.EXPOSED;
       const showBeacon = m.beaconTimer > 0 && m.state === MOUND_STATES.SNOW_COVERED;
 
       if (m.state === MOUND_STATES.EXCAVATED) {

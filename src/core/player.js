@@ -18,9 +18,9 @@ import {
   getRockRumbleWave,
   getStrainTremor,
   stepRollMomentum,
-} from '../data/balance.js?v=74';
-import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=74';
-import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=74';
+} from '../data/balance.js?v=75';
+import { PLAYER, WORLD, getGroundElevation } from '../config.js?v=75';
+import { findBlockingLandmark, resolveCircleAgainstLandmarks } from '../data/worldColliders.js?v=75';
 
 export function createPlayerState() {
   return {
@@ -123,7 +123,7 @@ export class PlayerController {
   }
 
   /** 순수 물리 이동 스텝 (투명 벽 없음: 부츠/스키 대시 업그레이드 연동) */
-  update(dt, inputOverride, snowGrid, events, upgrades = {}, onSkiMelt = null, pushSpeedFactor = 1) {
+  update(dt, inputOverride, snowGrid, events, upgrades = {}, onSkiMelt = null, pushSpeedFactor = 1, warmGround = null) {
     const p = this.state;
     const inp = inputOverride || this.input;
 
@@ -149,10 +149,11 @@ export class PlayerController {
       wz /= len;
     }
 
-    const bootsLvl = upgrades.snowBoots || 0;
-    const skiLvl = upgrades.thermalSkiDash || 0;
+    const bootsLvl = upgrades.sprintBoots || 0;
+    const skiLvl = upgrades.skiDash || 0;
     const curSnow = snowGrid.getDepthAtWorld(p.x, p.z);
-    const snowMult = getSnowSpeedMultiplier(curSnow, bootsLvl);
+    // v75: 열기 말뚝이 데운 바닥에서는 눈 감속이 없고 더 빠르다
+    const snowMult = warmGround ? warmGround.speedMult : getSnowSpeedMultiplier(curSnow, bootsLvl);
     const sprintMult = inp.sprint ? getSprintMultiplier(skiLvl) : 1.0;
     const speed = getWalkSpeed(bootsLvl) * sprintMult * snowMult * pushSpeedFactor;
 
@@ -210,7 +211,7 @@ export class PlayerController {
     const intended = speed * dt;
     const pushing = p.heldSnowballId != null && len > 1e-4 && intended > 1e-6 &&
       Math.hypot(p.x - prevPx, p.z - prevPz) >= intended * BALANCE.ballPush.momentumMinMoveRatio;
-    p.rollMomentum = stepRollMomentum(p.rollMomentum, dt, pushing, upgrades.maxSnowballSize || 0);
+    p.rollMomentum = stepRollMomentum(p.rollMomentum, dt, pushing, upgrades.maxBallSize || 0);
 
     const snowAfter = snowGrid.getDepthAtWorld(p.x, p.z);
     const floorY = getGroundElevation(p.x, p.z) + getPlayerFloorOffset(snowAfter);
@@ -433,7 +434,7 @@ export class PlayerController {
           handlers.onBuildCancel?.();
           return;
         }
-        handlers.onHammerSlam?.();
+        if (!handlers.onRecallAimed?.()) handlers.onHammerSlam?.();
       }
     });
 
@@ -467,7 +468,7 @@ export class PlayerController {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Tab') {
         e.preventDefault();
-        if (!e.repeat && !handlers.isPaused?.()) handlers.onToggleShop?.();
+        if (!e.repeat && !handlers.isPaused?.()) handlers.onTab?.();
         return;
       }
       if (e.code === 'Escape') {
@@ -515,6 +516,8 @@ export class PlayerController {
         case 'Digit2':
         case 'Digit3':
         case 'Digit4':
+        case 'Digit5':
+        case 'Digit6':
           e.preventDefault();
           if (!e.repeat) handlers.onSelectBuildSlot?.(Number(e.code.slice(5)));
           break;
@@ -533,7 +536,7 @@ export class PlayerController {
           break;
         case 'KeyX':
           e.preventDefault();
-          if (!e.repeat) handlers.onBuildDemolish?.();
+          if (!e.repeat) handlers.onRecall?.();
           break;
         case 'KeyV':
           e.preventDefault();
@@ -541,7 +544,7 @@ export class PlayerController {
           break;
         case 'KeyR':
           e.preventDefault();
-          if (!e.repeat) handlers.onMagnetPull?.();
+          if (!e.repeat) handlers.onHandle?.();
           break;
         case 'KeyG':
           e.preventDefault();

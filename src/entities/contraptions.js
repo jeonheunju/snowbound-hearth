@@ -36,15 +36,15 @@ import {
   getTerrainSurfaceOffset,
   clampEmissiveIntensity,
   clampLightPool,
-} from '../data/balance.js?v=74';
-import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=74';
-import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=74';
-import { SNOWBALL_STATES } from './snowball.js?v=74';
+} from '../data/balance.js?v=75';
+import { PALETTE, PLAYER, WORLD, getGroundElevation } from '../config.js?v=75';
+import { findBlockingLandmark, isOnOutpostFloor } from '../data/worldColliders.js?v=75';
+import { SNOWBALL_STATES } from './snowball.js?v=75';
 import {
   getSteampunkMaterials,
   buildPressureGauge,
   buildSnowDriftCap,
-} from '../art/steampunkMaterials.js?v=74';
+} from '../art/steampunkMaterials.js?v=75';
 
 /** 재점화 화로 바닥 흡입 링 스케일 배율 (Lv 1: 7m -> 1.0×, Lv 5: 14m -> 2.0×) */
 export function getCollectorRingScale(unlockCollectorLevel = 1) {
@@ -230,8 +230,8 @@ export class ContraptionManager {
     const pool = sim.snowballPool;
     const up = sim.state.upgrades;
     const maxActive = getSnowballMaxActive(up.maxActiveBalls || 0);
-    const maxHeat = getSnowballMaxHeat(up.lavaCoreHeat || 0);
-    const maxRadius = getMaxBallRadius(up.maxSnowballSize || 0);
+    const maxHeat = getSnowballMaxHeat(up.coreHeat || 0);
+    const maxRadius = getMaxBallRadius(up.maxBallSize || 0);
     const splitLvl = Math.max(1, up.unlockSplitGate || 0);
     const rampLvl = Math.max(1, up.unlockLaunchRamp || 0);
     const collectorLvl = Math.max(1, up.unlockCollector || 0);

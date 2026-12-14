@@ -22,10 +22,10 @@ import {
   getScorchRadius,
   getScorchStrength,
   getWakeNearFade,
-} from '../data/balance.js?v=74';
-import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=74';
-import { PLAYER } from '../config.js?v=74';
-import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=74';
+} from '../data/balance.js?v=75';
+import { paintMagmaRockMaps, displaceBoulderPositions } from '../art/magmaRock.js?v=75';
+import { PLAYER } from '../config.js?v=75';
+import { ScorchTrailField, ThermalWake } from '../scorchTrail.js?v=75';
 
 export const SNOWBALL_STATES = Object.freeze({
   CORE_THROWN: 'CORE_THROWN',
@@ -426,8 +426,8 @@ export class SnowballPool {
     this.clear();
     if (!Array.isArray(list)) return;
     const capLevel = upgrades.maxActiveBalls ?? upgrades.snowballCap ?? 0;
-    const maxRadius = getMaxBallRadius(upgrades.maxSnowballSize ?? upgrades.snowballSize ?? 0);
-    const maxHeat = getSnowballMaxHeat(upgrades.lavaCoreHeat ?? upgrades.snowballHeat ?? 0);
+    const maxRadius = getMaxBallRadius(upgrades.maxBallSize ?? upgrades.snowballSize ?? 0);
+    const maxHeat = getSnowballMaxHeat(upgrades.coreHeat ?? upgrades.snowballHeat ?? 0);
     for (const item of list) {
       if (!item || !item.position) continue;
       this.acquire(

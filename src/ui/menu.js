@@ -13,14 +13,14 @@ export const ONBOARDING_STEPS = Object.freeze([
   { id: 'strike', key: 'LMB 연타', label: '최대 크기 깨기' },
   { id: 'drain', key: 'E', label: '보일러에 탱크 비우기' },
   { id: 'dig', key: '흙무덤', label: '부품 캐기' },
-  { id: 'shop', key: 'Tab', label: '망치 해금' },
+  { id: 'shop', key: '정비대 E', label: '망치 해금' },
 ]);
 
 export const ONBOARDING_STEPS_HAMMER = Object.freeze([
   { id: 'strike', key: 'LMB', label: '망치 타격' },
   { id: 'slam', key: 'RMB', label: '폭발·탐지' },
   { id: 'radar', key: 'V', label: '음파 핑' },
-  { id: 'build', key: '1~4', label: '장치 설치' },
+  { id: 'build', key: '1~6', label: '소형 기계 놓기' },
 ]);
 
 export const DEFAULT_SETTINGS = Object.freeze({
